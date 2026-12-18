@@ -22,7 +22,8 @@ def _registry(tmp_path_factory=None):
     return REGISTRY
 
 
-BUILTIN = ["australien", "einhorn", "faultier", "island", "neuseeland", "obsidian", "spaghetti", "system", "teekanne", "thisisfine"]
+BUILTIN = ["australien", "einhorn", "faultier", "island", "lappland", "neuseeland", "obsidian", "schottland", "spaghetti", "system", "teekanne",
+           "thisisfine"]
 
 
 def test_all_builtin_plugins_load():

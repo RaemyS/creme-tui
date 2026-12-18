@@ -10,7 +10,8 @@ from creme.registry import discover
 from creme.config import Config
 from creme.testing import check_plugin
 
-THEMES = ["faultier", "spaghetti", "teekanne", "einhorn", "island", "australien", "neuseeland", "thisisfine"]
+THEMES = ["faultier", "spaghetti", "teekanne", "einhorn", "island", "australien", "neuseeland", "thisisfine",
+          "schottland", "lappland"]
 
 
 @pytest.mark.parametrize("module", THEMES)
@@ -41,7 +42,7 @@ def test_all_four_families_registered():
 @pytest.mark.parametrize("module,quip", [
     ("faultier", "Mojito"), ("spaghetti", "Arrr!"), ("teekanne", "HTTP 418"), ("einhorn", "Regenbogen"),
     ("island", "Strokkur"), ("australien", "Nazis"), ("neuseeland", "Frucht"),
-    ("thisisfine", "okay"),
+    ("thisisfine", "okay"), ("schottland", "Sonnenbrand"), ("lappland", "kalt"),
 ])
 def test_every_mascot_has_a_rare_special(module, quip):
     mascot = importlib.import_module(f"creme.plugins.{module}").MASCOT
@@ -184,3 +185,35 @@ def test_dog_burns_down_to_a_pile_of_ash_with_eyes():
     assert white in frames[-1]                                  # … mit Augen
     assert thisisfine.PALETTE["M"] in frames[-1]                # der Kaffee hat überlebt
     assert not any(ash in f for fs in thisisfine.MASCOT.frames.values() for f in fs)
+
+
+def test_highland_cow_gets_sunglasses_and_a_sunburn():
+    from creme.plugins import schottland
+    frames = schottland.MASCOT.special.frames
+    burnt, fur, shades, sun = (schottland.PALETTE[k] for k in "RFSY")
+    assert fur in frames[0] and burnt not in frames[0] and shades not in frames[0]
+    assert sun in frames[1]                                    # die Sonne kommt raus
+    assert any(shades in f and burnt not in f for f in frames)  # erst die Brille …
+    assert shades in frames[-1] and burnt in frames[-1]         # … dann krebsrot
+    assert fur not in frames[-1]                                # ganz und gar
+    assert not any(burnt in f or shades in f for fs in schottland.MASCOT.frames.values() for f in fs)
+
+
+def test_husky_gets_buried_in_snow_and_only_its_eyes_remain():
+    from creme.plugins import lappland
+    frames = lappland.MASCOT.special.frames
+    fur, iris, snow = (lappland.PALETTE[k] for k in "GBX")
+    assert fur in frames[0] and snow not in frames[0]           # sitzt da, ahnt nichts
+    buried = [f for f in frames if snow in f and fur not in f]
+    assert len(buried) >= 6                                     # lange genug begraben
+    assert any(iris in f for f in buried)                       # Augen schauen raus …
+    assert any(iris not in f for f in buried)                   # … und blinzeln
+    assert lappland.PALETTE["Q"] in frames[-1]                  # verwirrt: ?
+    assert not any(snow in f for fs in lappland.MASCOT.frames.values() for f in fs)
+
+
+def test_aurora_only_at_night():
+    from creme.plugins import lappland
+    green = lappland.PALETTE["a"]
+    assert all(green in f for f in lappland.MASCOT.frames["sleep"])
+    assert not any(green in f for f in lappland.MASCOT.frames["idle"])
