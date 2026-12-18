@@ -1,0 +1,463 @@
+"""Öffentliche Plugin-API von creme.
+
+Ein Plugin ist ein Python-Modul, das eine Variable ``plugin`` (eine :class:`Plugin`-Instanz)
+bereitstellt. Ein Plugin kann Befehle und/oder Themes beitragen::
+
+    from creme.api import Plugin, Param, CommandContext
+
+    plugin = Plugin(id="hello", name="Hallo", description="Beispiel")
+
+    @plugin.command("greet", "Grüssen", "Gibt einen Gruss aus.",
+                    params=[Param("name", "Name", default="Welt")])
+    async def greet(ctx: CommandContext) -> None:
+        ctx.success(f"Hallo {ctx.params['name']}!")
+
+Erwartete Fehler meldet ein Befehl über ``raise CommandError("…", hint="…")`` –
+sie erscheinen ohne Traceback. Alles andere wird als Plugin-Fehler inkl. Traceback geloggt.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+if TYPE_CHECKING:
+    from textual.theme import Theme
+
+__all__ = [
+    "Command",
+    "CommandContext",
+    "CommandError",
+    "Mascot",
+    "Param",
+    "Plugin",
+    "ProcessResult",
+    "Setting",
+    "ThemeSpec",
+    "open_path",
+]
+
+ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
+Level = Literal["out", "err", "cmd", "info", "step", "success", "warn", "error"]
+ParamKind = Literal["str", "int", "float", "bool"]
+SettingKind = Literal["str", "path", "int", "float", "bool", "list"]
+
+
+class CommandError(Exception):
+    """Erwarteter, verständlicher Fehler eines Befehls (ohne Traceback angezeigt)."""
+
+    def __init__(self, message: str, hint: str | None = None) -> None:
+        super().__init__(message)
+        self.hint = hint
+
+
+# --------------------------------------------------------------------------- Parameter
+
+
+@dataclass(frozen=True)
+class Param:
+    """Eingabeparameter eines Befehls; wird vor dem Ausführen per Dialog abgefragt."""
+
+    name: str
+    label: str
+    description: str = ""
+    kind: ParamKind = "str"
+    default: Any = None  # Wert oder Callable(config) -> Wert
+    required: bool = False
+    placeholder: str = ""
+
+    def default_value(self, config: dict[str, Any]) -> Any:
+        return self.default(config) if callable(self.default) else self.default
+
+    def parse(self, raw: Any) -> Any:
+        """Wandelt eine Eingabe in den Zieltyp. Wirft ValueError mit Klartext-Meldung."""
+        if self.kind == "bool":
+            return bool(raw)
+        text = "" if raw is None else str(raw).strip()
+        if not text:
+            return None  # Aufrufer setzt ggf. den Standardwert ein
+        try:
+            if self.kind == "int":
+                return int(text)
+            if self.kind == "float":
+                return float(text.replace(",", "."))
+        except ValueError:
+            kind = "ganze Zahl" if self.kind == "int" else "Zahl"
+            raise ValueError(f"„{self.label}“ muss eine {kind} sein.") from None
+        return text
+
+
+# --------------------------------------------------------------------------- Einstellungen
+
+
+@dataclass(frozen=True)
+class Setting:
+    """Dauerhafte Plugin-Einstellung, bearbeitbar über den Einstellungs-Dialog (Ctrl+E).
+
+    Hat ein Plugin mindestens eine ``required``-Einstellung, wird der Dialog bei der ersten
+    Verwendung automatisch gezeigt (Erstkonfiguration). Werte landen in ``settings.json``.
+
+    ``validate`` kann zusätzlich prüfen und gibt eine Fehlermeldung oder ``None`` zurück.
+    """
+
+    key: str
+    label: str
+    description: str = ""
+    kind: SettingKind = "str"
+    default: Any = None
+    required: bool = False
+    must_exist: bool = False  # nur 'path': Pfad muss existieren
+    validate: Callable[[Any], str | None] | None = field(default=None, compare=False)
+
+    def to_text(self, value: Any) -> str:
+        """Wert → Text für ein Eingabefeld (Listen: ein Eintrag pro Zeile)."""
+        if value is None:
+            return ""
+        if self.kind == "list":
+            return "\n".join(str(v) for v in value) if isinstance(value, (list, tuple)) else str(value)
+        return str(value)
+
+    def parse(self, raw: Any) -> Any:
+        """Eingabe → Wert inkl. Prüfung. Wirft ValueError mit Klartext-Meldung."""
+        if self.kind == "bool":
+            value: Any = bool(raw)
+        elif self.kind == "list":
+            items = raw if isinstance(raw, (list, tuple)) else str(raw or "").splitlines()
+            value = [str(i).strip() for i in items if str(i).strip()]
+            if self.required and not value:
+                raise ValueError(f"„{self.label}“ braucht mindestens einen Eintrag.")
+        else:
+            text = "" if raw is None else str(raw).strip()
+            if not text:
+                if self.required:
+                    raise ValueError(f"„{self.label}“ ist erforderlich.")
+                return None
+            if self.kind == "int":
+                try:
+                    value = int(text)
+                except ValueError:
+                    raise ValueError(f"„{self.label}“ muss eine ganze Zahl sein.") from None
+            elif self.kind == "float":
+                try:
+                    value = float(text.replace(",", "."))
+                except ValueError:
+                    raise ValueError(f"„{self.label}“ muss eine Zahl sein.") from None
+            elif self.kind == "path":
+                value = str(Path(text.strip('"')).expanduser())
+                if self.must_exist and not Path(value).exists():
+                    raise ValueError(f"„{self.label}“: Pfad existiert nicht: {value}")
+            else:
+                value = text
+        if self.validate is not None:
+            problem = self.validate(value)
+            if problem:
+                raise ValueError(f"„{self.label}“: {problem}")
+        return value
+
+
+# --------------------------------------------------------------------------- Befehle
+
+Handler = Callable[["CommandContext"], Awaitable[None]]
+
+
+@dataclass
+class Command:
+    id: str
+    title: str
+    description: str
+    handler: Handler
+    params: tuple[Param, ...] = ()
+    aliases: tuple[str, ...] = ()
+    hotkey: str | None = None
+    confirm: str | None = None  # Text einer Sicherheitsabfrage vor dem Ausführen
+    plugin: Plugin | None = field(default=None, repr=False)
+
+    @property
+    def full_id(self) -> str:
+        return f"{self.plugin.id}.{self.id}" if self.plugin else self.id
+
+
+# --------------------------------------------------------------------------- Themes
+
+
+@dataclass
+class Mascot:
+    """Animiertes Maskottchen. Frames sind Textual-Markup (``[$accent]…[/]`` erlaubt).
+
+    Zustände: ``idle``, ``working``, ``success``, ``error``, ``sleep``.
+    """
+
+    frames: dict[str, list[str]]
+    interval: dict[str, float] = field(default_factory=dict)
+    quips: dict[str, list[str]] = field(default_factory=dict)
+
+    def frames_for(self, state: str) -> list[str]:
+        return self.frames.get(state) or self.frames.get("idle") or [""]
+
+    def interval_for(self, state: str) -> float:
+        return self.interval.get(state, 0.8)
+
+
+@dataclass
+class ThemeSpec:
+    theme: Theme
+    label: str
+    description: str = ""
+    mascot: Mascot | None = None
+
+    @property
+    def name(self) -> str:
+        return self.theme.name
+
+
+# --------------------------------------------------------------------------- Plugin
+
+
+class Plugin:
+    def __init__(
+        self,
+        id: str,
+        name: str,
+        description: str = "",
+        *,
+        icon: str = "◆",
+        version: str = "0.1.0",
+        default_config: dict[str, Any] | None = None,
+        settings: Sequence[Setting] = (),
+    ) -> None:
+        if not ID_RE.match(id):
+            raise ValueError(f"Ungültige Plugin-ID {id!r} (erlaubt: a-z, 0-9, _ und -)")
+        self.id = id
+        self.name = name
+        self.description = description
+        self.icon = icon
+        self.version = version
+        self.default_config = default_config or {}
+        self.settings: tuple[Setting, ...] = tuple(settings)
+        keys = [st.key for st in self.settings]
+        if len(keys) != len(set(keys)):
+            raise ValueError(f"Doppelte Einstellungs-Schlüssel in Plugin {id!r}")
+        self.commands: list[Command] = []
+        self.themes: list[ThemeSpec] = []
+
+    def command(
+        self,
+        id: str,
+        title: str,
+        description: str,
+        *,
+        params: Sequence[Param] = (),
+        aliases: Sequence[str] = (),
+        hotkey: str | None = None,
+        confirm: str | None = None,
+    ) -> Callable[[Handler], Handler]:
+        """Decorator: registriert eine async-Funktion als Befehl."""
+        if not ID_RE.match(id):
+            raise ValueError(f"Ungültige Befehls-ID {id!r} in Plugin {self.id!r}")
+        if any(c.id == id for c in self.commands):
+            raise ValueError(f"Befehl {id!r} ist in Plugin {self.id!r} doppelt definiert")
+
+        def decorator(fn: Handler) -> Handler:
+            if not inspect.iscoroutinefunction(fn):
+                raise TypeError(f"Befehl {self.id}.{id} muss eine async-Funktion sein")
+            self.commands.append(
+                Command(id, title, description, fn, tuple(params), tuple(aliases), hotkey, confirm, self)
+            )
+            return fn
+
+        return decorator
+
+    @property
+    def defaults(self) -> dict[str, Any]:
+        """Standardwerte: default_config, ergänzt um die Defaults der Einstellungen."""
+        merged = dict(self.default_config)
+        merged.update({st.key: st.default for st in self.settings})
+        return merged
+
+    def needs_setup(self, saved: dict[str, Any] | None, effective: dict[str, Any]) -> bool:
+        """Erstkonfiguration nötig? (nie gespeichert + Pflichtfelder, oder Pflichtwert fehlt)"""
+        required = [st for st in self.settings if st.required]
+        if not required:
+            return False
+        if saved is None:
+            return True
+        return any(effective.get(st.key) in (None, "", []) for st in required)
+
+    def add_theme(self, spec: ThemeSpec) -> None:
+        self.themes.append(spec)
+
+
+# --------------------------------------------------------------------------- Laufzeit-Kontext
+
+
+class OutputSink(Protocol):
+    def __call__(self, level: Level, text: str, ansi: bool = False) -> None: ...
+
+
+@dataclass
+class ProcessResult:
+    args: list[str]
+    returncode: int
+    stdout: str
+    stderr: str
+    duration: float
+
+    @property
+    def ok(self) -> bool:
+        return self.returncode == 0
+
+
+class CommandContext:
+    """Wird jedem Befehl übergeben: Parameter, Konfiguration, Ausgabe und Prozess-Helfer.
+
+    Alles, was über den Kontext ausgegeben wird, landet in der Ausgabe-Ansicht, im Log
+    und im Verlauf.
+    """
+
+    def __init__(
+        self, command: Command, params: dict[str, Any], config: dict[str, Any], sink: OutputSink
+    ) -> None:
+        self.command = command
+        self.params = params
+        self.config = config
+        self._sink = sink
+
+    # ---- Ausgabe
+    def out(self, text: str, ansi: bool = False) -> None:
+        self._sink("out", text, ansi)
+
+    def info(self, text: str) -> None:
+        self._sink("info", text)
+
+    def step(self, text: str) -> None:
+        self._sink("step", text)
+
+    def success(self, text: str) -> None:
+        self._sink("success", text)
+
+    def warn(self, text: str) -> None:
+        self._sink("warn", text)
+
+    def error(self, text: str) -> None:
+        self._sink("error", text)
+
+    # ---- Externe Prozesse
+    async def run(
+        self,
+        args: Sequence[str],
+        *,
+        cwd: str | Path | None = None,
+        check: bool = True,
+        quiet: bool = False,
+        ansi: bool = False,
+        timeout: float | None = None,
+        env: dict[str, str] | None = None,
+    ) -> ProcessResult:
+        """Startet ein Programm, streamt stdout/stderr live in die Ausgabe.
+
+        ``quiet`` unterdrückt die Live-Ausgabe (Ergebnis bleibt im Rückgabewert).
+        ``check`` wirft CommandError bei Exit-Code ≠ 0. Abbruch (Esc) beendet den Prozess.
+        """
+        args = [str(a) for a in args]
+        exe = shutil.which(args[0])
+        if exe is None:
+            raise CommandError(
+                f"Programm nicht gefunden: {args[0]}", hint="Ist es installiert und im PATH?"
+            )
+        if not quiet:
+            self._sink("cmd", " ".join(_quote(a) for a in args))
+
+        full_env = {**os.environ, **(env or {})}
+        kwargs: dict[str, Any] = {}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        start = time.monotonic()
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                exe,
+                *args[1:],
+                cwd=str(cwd) if cwd else None,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=full_env,
+                limit=4 * 1024 * 1024,
+                **kwargs,
+            )
+        except OSError as exc:
+            raise CommandError(f"{args[0]} konnte nicht gestartet werden: {exc}") from exc
+
+        out_lines: list[str] = []
+        err_lines: list[str] = []
+
+        async def pump(stream: asyncio.StreamReader, level: Level, store: list[str]) -> None:
+            while True:
+                raw = await stream.readline()
+                if not raw:
+                    break
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                store.append(line)
+                if not quiet:
+                    self._sink(level, line, ansi)
+
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(
+                    pump(proc.stdout, "out", out_lines),  # type: ignore[arg-type]
+                    pump(proc.stderr, "err", err_lines),  # type: ignore[arg-type]
+                    proc.wait(),
+                ),
+                timeout,
+            )
+        except (asyncio.CancelledError, TimeoutError) as exc:
+            _kill(proc)
+            try:
+                await asyncio.wait_for(proc.wait(), 5)
+            except (TimeoutError, asyncio.CancelledError):
+                pass
+            if isinstance(exc, TimeoutError):
+                raise CommandError(f"Zeitüberschreitung nach {timeout:.0f}s: {args[0]}") from None
+            raise
+
+        result = ProcessResult(
+            args, proc.returncode or 0, "\n".join(out_lines), "\n".join(err_lines),
+            time.monotonic() - start,
+        )
+        if check and not result.ok:
+            raise CommandError(f"„{' '.join(args[:3])}“ fehlgeschlagen (Exit-Code {result.returncode})")
+        return result
+
+
+def _kill(proc: asyncio.subprocess.Process) -> None:
+    try:
+        proc.kill()
+    except ProcessLookupError:
+        pass
+
+
+def _quote(arg: str) -> str:
+    return f'"{arg}"' if (not arg or any(c in arg for c in ' "\'')) else arg
+
+
+def open_path(target: str | Path) -> None:
+    """Öffnet Datei, Ordner oder URI mit der Standard-Anwendung des Systems."""
+    target = str(target)
+    try:
+        if sys.platform == "win32":
+            os.startfile(target)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", target])
+        else:
+            subprocess.Popen(["xdg-open", target])
+    except OSError as exc:
+        raise CommandError(f"Konnte nicht geöffnet werden: {target} ({exc})") from exc

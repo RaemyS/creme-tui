@@ -1,0 +1,162 @@
+# creme – Leitfaden für KI-Modelle (und Menschen)
+
+Diese Datei ist **verbindlich** für jede Weiterentwicklung von creme, insbesondere für neue
+Funktions-Plugins und Themes. Lies sie vollständig, bevor du Code änderst.
+
+## 1. Zweck & Prioritäten
+
+creme ist ein persönliches Terminal-UI für den täglichen Gebrauch (Python 3.11+, [Textual](https://textual.textualize.io/)).
+Der **Kern ist nur die Basis**. Alle Funktionen kommen als **Plugins** dazu, Erscheinungsbilder als **Theme-Plugins**.
+
+Bei Zielkonflikten gilt diese Reihenfolge:
+
+1. **Stabilität**: Ein Fehler in einem Plugin darf creme nie zum Absturz bringen.
+2. **Bedienbarkeit & Übersicht**: Jeder Befehl ist auffindbar, beschrieben und verständlich.
+3. **Optik & Animation**: Erwünscht, aber nie auf Kosten von 1. und 2.
+
+UI-Texte sind **Deutsch mit Schweizer Schreibweise** (`ss` statt `ß`: „schliessen“, „grösser“).
+
+## 2. Architektur
+
+```
+src/creme/
+  api.py          ÖFFENTLICHE Plugin-API: Plugin, Command, Param, Setting, CommandContext,
+                  CommandError, ThemeSpec, Mascot, open_path. Einzige Schnittstelle für Plugins.
+  testing.py      check_plugin / check_registry (Vertragsprüfung), run_command (Tests ohne UI)
+  registry.py     Plugin-Erkennung: eingebaut, Entry-Points "creme.plugins", Benutzer-Ordner
+  runner.py       Ausführung, Fehler-Abfang, Logging jeder Ausgabezeile, Verlauf
+  settings.py     settings.json (Plugin-Einstellungen, atomar geschrieben)
+  config.py       config.toml (App-Einstellungen: Theme, Animationen, deaktivierte Plugins, Hotkeys)
+  app.py          Hauptanwendung (Layout, Ablauf: Erstkonfiguration → Parameter → Bestätigung → Lauf)
+  app.tcss        Layout-CSS, ausschliesslich mit Theme-Variablen ($primary, $surface …)
+  ui/             Widgets, Dialoge, Command-Palette-Provider
+  plugins/        eingebaute Plugins (jedes Modul mit `plugin = Plugin(...)` wird geladen)
+tests/            pytest-Suite inkl. UI-Pilot-Tests und SVG-Snapshots
+```
+
+Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
+`config.toml`, `settings.json`, `state.json`, `plugins\`, `logs\creme.log`, `logs\history.jsonl`.
+
+## 3. Rahmenbedingungen für Plugins (MUSS)
+
+1. **Nur `creme.api` importieren** (plus `creme.paths`, falls nötig). Niemals `creme.app`, `creme.ui`,
+   `creme.runner` oder `creme.registry`. Themes dürfen zusätzlich `textual.theme.Theme` nutzen.
+2. **Handler sind `async def handler(ctx)`** mit genau einem Parameter. Die Event-Loop **nie blockieren**:
+   kein `subprocess.run`, kein `time.sleep`, keine synchronen HTTP-Aufrufe. Stattdessen
+   `await ctx.run([...])`, `await asyncio.sleep()` oder `await asyncio.to_thread(fn)`.
+3. **Alle Ausgaben über `ctx`**: `ctx.out/info/step/success/warn/error`. Niemals `print()` (zerstört die TUI).
+   Nur über `ctx` landen Ausgaben in der Ansicht, in `creme.log` und im Verlauf.
+4. **Fehler:** Erwartete Probleme mit `raise CommandError("Was ist passiert", hint="Was tun")`.
+   Kein `sys.exit()`, keine Exceptions still verschlucken. Unerwartetes fängt der Runner ab und loggt es.
+5. **Externe Programme nur über `ctx.run(args_liste, cwd=, timeout=, env=, check=)`**: kein `shell=True`,
+   bei Netzwerk immer mit `timeout`. Programme laufen nicht interaktiv (stdin ist geschlossen),
+   deshalb Prompts abschalten (z.B. `GIT_TERMINAL_PROMPT=0`).
+6. **Destruktive Aktionen** (verwerfen, löschen, überschreiben) brauchen `confirm="…"` am Befehl.
+7. **Einstellungen:** Nutzerspezifische, dauerhafte Werte (Pfade, Dateilisten, Accounts) sind `Setting`s,
+   nie hartcodiert. Was für den ersten Lauf nötig ist, bekommt `required=True`. Dann zeigt creme
+   beim ersten Aufruf automatisch die **Erstkonfiguration**, später ist alles über **Ctrl+E** änderbar.
+   Werte über `ctx.config["key"]` lesen. Plugins schreiben Einstellungen **nie** selbst.
+   Mit `validate=` prüfen und eine verständliche Meldung zurückgeben.
+8. **Einmalige Eingaben pro Aufruf** sind `Param`s (Dialog vor dem Start). Ein leeres Feld bedeutet
+   Standardwert.
+9. **IDs sind stabil**: Plugin-ID, Befehls-ID, Setting-Schlüssel und Aliase sind für Nutzer sichtbar
+   und hängen an Verlauf, Hotkeys und `settings.json`. Nicht umbenennen, sondern Neues ergänzen.
+10. **Auffindbarkeit:** Jeder Befehl hat einen kurzen Titel („Notes holen“), eine Beschreibung mit
+    Wirkung und Nebenwirkungen (mindestens ein Satz) und ggf. Aliase (frühere Shell-Namen).
+11. **Hotkeys sparsam** einsetzen, nur F-Tasten. Reserviert sind: `ctrl+p/e/t/l/q`, `f1`, `enter`,
+    `escape`, `f5`–`f7` (Obsidian). Kollisionen meldet `creme check`.
+12. **Echte Nutzerdaten sind tabu**, beim Entwickeln wie in Tests. Repos, Dateien und Pfade immer
+    temporär erzeugen.
+
+## 4. Vorgehen: neues Funktions-Plugin
+
+1. Prüfe, ob die Aufgabe mit der bestehenden API lösbar ist. Den Kern nur ändern, wenn wirklich eine
+   API-Erweiterung nötig ist, und dann **rückwärtskompatibel** (siehe Abschnitt 7).
+2. Datei `src/creme/plugins/<id>.py` anlegen (eingebaut) oder `%APPDATA%\creme\plugins\<id>.py`
+   (privat, siehe den Leitfaden dort). Vorlagen: `plugins/fs24.py` (einfach), `plugins/obsidian.py`
+   (Settings, Prozesse, Fehlerfälle).
+3. Gerüst:
+
+   ```python
+   """<Name> – <ein Satz zum Zweck>."""
+   from creme.api import CommandContext, CommandError, Param, Plugin, Setting
+
+   plugin = Plugin(id="<id>", name="<Name>", description="<Zweck>", icon="<1 schmales Zeichen>",
+                   version="1.0.0", settings=[...])
+
+   @plugin.command("<cmd>", "<Titel>", "<Beschreibung inkl. Nebenwirkungen>.", aliases=[...], params=[...])
+   async def cmd(ctx: CommandContext) -> None:
+       ...
+   ```
+
+4. Reine Logik (Berechnungen, Parsing) als normale Funktionen auslagern, damit sie direkt testbar ist.
+5. Tests schreiben (Abschnitt 6), dann `uv run creme check` und `uv run pytest --cov`.
+6. README-Abschnitt nur ergänzen, wenn sich Bedienung oder Konventionen ändern.
+
+## 5. Vorgehen: neues Theme
+
+Themes sind Plugins mit `plugin.add_theme(ThemeSpec(...))`. Vorlage: `plugins/faultier.py`.
+
+- **Farben nur über `textual.theme.Theme`** (primary, secondary, accent, foreground, background,
+  surface, panel, success, warning, error, dark). `app.tcss` verwendet ausschliesslich Theme-Variablen.
+  Keine hartcodierten Farben im Kern-CSS und keine theme-spezifischen Sonderfälle im Kern.
+- **Lesbarkeit vor Stimmung:** Text auf `background`/`surface` muss gut lesbar sein. Helle Themes
+  brauchen einen dunklen `foreground`. Erfolg, Warnung und Fehler müssen klar unterscheidbar sein.
+- **Maskottchen (`Mascot`, optional):**
+  - Zustände: `idle` (Pflicht), `working`, `success`, `error`, `sleep`.
+  - Frames sind Textual-Markup mit Theme-Variablen (`[$accent]…[/]`).
+  - Höchstens **32 Zellen breit**. Alle Frames eines Zustands gleich hoch (sonst springt das Layout).
+  - **Nur schmale Zeichen**: Box-Drawing, ASCII, geometrische Formen. Keine Emoji und keine
+    East-Asian-Wide-Zeichen (z.B. `﹏︵`), die je nach Terminal verrutschen.
+  - Intervalle ≥ 0.2 s empfohlen (Minimum 0.05 s). Animationen sind dezent und lenken nicht ab.
+    `animations = false` muss weiterhin eine ruhige Oberfläche ergeben.
+  - `quips` mit kurzen, freundlichen Sprüchen pro Zustand.
+- Beide Varianten (dunkel/hell) visuell prüfen, z.B. per Snapshot-Test.
+
+## 6. Tests – Definition of Done
+
+Eine Änderung ist erst fertig, wenn **alles** davon erfüllt ist:
+
+- `uv run pytest --cov` ist grün, die Abdeckung liegt bei **≥ 85 %** (`fail_under` in `pyproject.toml`).
+- `uv run creme check` meldet keine Probleme (prüft auch eigene Plugins des Nutzers).
+- **Neues Plugin:**
+  - ID in `BUILTIN` in `tests/test_contract.py` eintragen. Der Vertragstest läuft dann automatisch.
+  - `tests/test_<id>.py` mit `creme.testing.run_command` anlegen. Er muss abdecken: den Erfolgsfall,
+    **jeden** `CommandError`-Pfad und die Validierung jeder Einstellung.
+  - Seiteneffekte nach aussen (`open_path`, `subprocess.Popen`, Netzwerk) mit `monkeypatch` ersetzen,
+    oder temporäre Ressourcen verwenden (siehe Fixture `repos` in `tests/conftest.py`).
+- **UI-Änderung:** Pilot-Test in `tests/test_app.py` bzw. `tests/test_ui_details.py`. Fixture `make_app`
+  verwenden (deterministisch: keine Animationen, feste Uhr, feste Sprüche).
+- **Snapshots** (`tests/test_snapshots.py`): Bei *gewollten* optischen Änderungen
+  `uv run pytest tests/test_snapshots.py --snapshot-update` ausführen und die Änderung bewusst
+  prüfen. **Nie** Snapshots blind aktualisieren, nur damit Tests grün werden.
+- Ein gefundener Bug bekommt zuerst einen fehlschlagenden Test, dann den Fix.
+
+## 7. Änderungen am Kern / an der API
+
+- `creme.api` ist ein Vertrag mit allen Plugins, auch mit privaten, die nicht im Repo liegen.
+  Nur **additiv** erweitern: neue optionale Parameter mit Default, keine Umbenennungen, keine
+  geänderten Signaturen. Wenn etwas unvermeidbar bricht, alte Form weiter unterstützen und das
+  in `api.py` dokumentieren.
+- Neue Plugin-Fähigkeiten in `creme.testing.check_plugin` mitprüfen und den Leitfaden
+  aktualisieren (diese Datei sowie `src/creme/guides/user_plugins.md`).
+- **Textual-Fallen:**
+  - Keine privaten Methoden oder Attribute so benennen wie Textual-Interna (`_render`, `_animate`,
+    `_update` …). Das Überschreiben bricht still. `test_no_accidental_overrides_of_textual_internals`
+    wacht darüber.
+  - In `CremeApp` Widgets über `self._q(...)` abfragen, nicht über `self.query_one`, sonst schlägt
+    es fehl, wenn ein Dialog oder die Palette offen ist.
+  - Dialoge, die auf eine Antwort warten (`push_screen_wait`), nur innerhalb von `@work`-Workern.
+- Windows ist die Hauptplattform: Pfade mit Backslash, `CREATE_NO_WINDOW` (macht `ctx.run`),
+  Ausgaben als UTF-8 mit `errors="replace"`.
+
+## 8. Befehle
+
+```powershell
+uv run creme                                       # starten
+uv run creme check                                 # alle Plugins gegen die API prüfen
+uv run pytest --cov                                # Tests + Abdeckung
+uv run pytest tests/test_snapshots.py --snapshot-update   # Snapshots bewusst erneuern
+```
+
+Nach Änderungen ist die installierte Version (`uv tool install --editable`) sofort aktuell.

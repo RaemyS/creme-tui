@@ -1,0 +1,230 @@
+"""Modale Dialoge: Parameter-Eingabe, Sicherheitsabfrage, Hilfe."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Button, Checkbox, Input, Label, Markdown, Static, TextArea
+
+from creme.api import Command, Param, Plugin, Setting
+
+
+class ParamDialog(ModalScreen[dict[str, Any] | None]):
+    """Fragt die Parameter eines Befehls ab. Enter im letzten Feld = Ausführen, Esc = Abbrechen."""
+
+    BINDINGS = [Binding("escape", "cancel", "Abbrechen")]
+
+    def __init__(self, command: Command, config: dict[str, Any]) -> None:
+        super().__init__(classes="dialog-screen")
+        self.command = command
+        self.config = config
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog"):
+            yield Label(self.command.title, classes="dialog-title")
+            yield Static(self.command.description, classes="dialog-text")
+            for p in self.command.params:
+                default = p.default_value(self.config)
+                if p.kind == "bool":
+                    yield Checkbox(p.label, bool(default), id=f"p-{p.name}")
+                else:
+                    # Leeres Feld = Standardwert (wie ein weggelassenes Argument in der Shell)
+                    hint = p.placeholder or (f"Standard: {default}" if default not in (None, "") else "")
+                    yield Label(p.label + (" *" if p.required else ""), classes="field-label")
+                    yield Input(
+                        "",
+                        placeholder=hint,
+                        id=f"p-{p.name}",
+                        type={"int": "integer", "float": "number"}.get(p.kind, "text"),
+                    )
+                if p.description:
+                    yield Static(p.description, classes="field-hint")
+                yield Static("", id=f"e-{p.name}", classes="field-error")
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Ausführen ⏎", variant="primary", id="ok")
+                yield Button("Abbrechen", id="cancel")
+
+    def on_mount(self) -> None:
+        self.query("Input, Checkbox").first().focus()
+
+    def _collect(self) -> dict[str, Any] | None:
+        values: dict[str, Any] = {}
+        ok = True
+        for p in self.command.params:
+            widget = self.query_one(f"#p-{p.name}")
+            error = self.query_one(f"#e-{p.name}", Static)
+            try:
+                value = p.parse(widget.value)  # type: ignore[attr-defined]
+                if value is None:
+                    value = p.default_value(self.config)
+                    if value is None and p.required:
+                        raise ValueError(f"„{p.label}“ ist erforderlich.")
+                values[p.name] = value
+                error.update("")
+            except ValueError as exc:
+                error.update(str(exc))
+                ok = False
+        return values if ok else None
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        inputs = list(self.query(Input))
+        if event.input is inputs[-1]:
+            self._submit()
+        else:
+            inputs[inputs.index(event.input) + 1].focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "ok":
+            self._submit()
+        else:
+            self.dismiss(None)
+
+    def _submit(self) -> None:
+        values = self._collect()
+        if values is not None:
+            self.dismiss(values)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+
+class ConfirmDialog(ModalScreen[bool]):
+    BINDINGS = [
+        Binding("escape,n", "answer(False)", "Nein"),
+        Binding("j,y", "answer(True)", "Ja"),
+    ]
+
+    def __init__(self, title: str, message: str) -> None:
+        super().__init__(classes="dialog-screen")
+        self.title_text = title
+        self.message = message
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog dialog-warning"):
+            yield Label(f"▲ {self.title_text}", classes="dialog-title")
+            yield Static(self.message, classes="dialog-text")
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Ja, fortfahren (J)", variant="warning", id="yes")
+                yield Button("Abbrechen (N)", id="no")
+
+    def on_mount(self) -> None:
+        self.query_one("#no", Button).focus()  # sicherer Default
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "yes")
+
+    def action_answer(self, value: bool) -> None:
+        self.dismiss(value)
+
+
+class HelpScreen(ModalScreen[None]):
+    BINDINGS = [Binding("escape,f1,q", "dismiss", "Schliessen")]
+
+    def __init__(self, markdown: str) -> None:
+        super().__init__(classes="dialog-screen")
+        self.markdown = markdown
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog help"):
+            yield Label("Hilfe · Esc schliesst", classes="dialog-title")
+            with VerticalScroll():
+                yield Markdown(self.markdown)
+
+
+class SettingsDialog(ModalScreen[dict[str, Any] | None]):
+    """Einstellungen eines Plugins bearbeiten. Ctrl+S speichert, Esc bricht ab."""
+
+    BINDINGS = [
+        Binding("escape", "cancel", "Abbrechen"),
+        Binding("ctrl+s", "save", "Speichern", priority=True),
+    ]
+
+    def __init__(self, plugin: Plugin, values: dict[str, Any], first_run: bool = False) -> None:
+        super().__init__(classes="dialog-screen")
+        self.plugin = plugin
+        self.values = values
+        self.first_run = first_run
+
+    def compose(self) -> ComposeResult:
+        with Vertical(classes="dialog settings"):
+            if self.first_run:
+                yield Label(f"{self.plugin.icon} {self.plugin.name} – Erstkonfiguration", classes="dialog-title")
+                yield Static("Bevor es losgeht, braucht dieses Plugin ein paar Angaben. "
+                             "Du kannst sie später jederzeit mit [b]Ctrl+E[/] ändern.", classes="dialog-text")
+            else:
+                yield Label(f"{self.plugin.icon} {self.plugin.name} – Einstellungen", classes="dialog-title")
+            with VerticalScroll(classes="settings-fields"):
+                for st in self.plugin.settings:
+                    yield from self._field(st, self.values.get(st.key, st.default))
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Standardwerte", id="defaults")
+                yield Button("Speichern (Ctrl+S)", variant="primary", id="save")
+                yield Button("Abbrechen", id="cancel")
+
+    def _field(self, st: Setting, value: Any) -> ComposeResult:
+        label = st.label + (" *" if st.required else "")
+        if st.kind == "bool":
+            yield Checkbox(label, bool(value), id=f"s-{st.key}")
+        else:
+            yield Label(label, classes="field-label")
+            if st.kind == "list":
+                yield TextArea(st.to_text(value), id=f"s-{st.key}", classes="list-field",
+                               show_line_numbers=False, soft_wrap=False)
+            else:
+                yield Input(st.to_text(value), id=f"s-{st.key}",
+                            placeholder=f"Standard: {st.to_text(st.default)}" if st.default else "")
+        if st.description:
+            yield Static(st.description, classes="field-hint")
+        yield Static("", id=f"se-{st.key}", classes="field-error")
+
+    def on_mount(self) -> None:
+        self.query("Input, TextArea, Checkbox").first().focus()
+
+    def _raw(self, st: Setting) -> Any:
+        widget = self.query_one(f"#s-{st.key}")
+        if isinstance(widget, TextArea):
+            return widget.text
+        return widget.value  # type: ignore[attr-defined]
+
+    def collect(self) -> dict[str, Any] | None:
+        result: dict[str, Any] = {}
+        ok = True
+        for st in self.plugin.settings:
+            error = self.query_one(f"#se-{st.key}", Static)
+            try:
+                result[st.key] = st.parse(self._raw(st))
+                error.update("")
+            except ValueError as exc:
+                error.update(str(exc))
+                ok = False
+        return result if ok else None
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self.focus_next()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "save":
+            self.action_save()
+        elif event.button.id == "defaults":
+            for st in self.plugin.settings:
+                widget = self.query_one(f"#s-{st.key}")
+                if isinstance(widget, TextArea):
+                    widget.text = st.to_text(st.default)
+                elif isinstance(widget, Checkbox):
+                    widget.value = bool(st.default)
+                else:
+                    widget.value = st.to_text(st.default)  # type: ignore[attr-defined]
+        else:
+            self.dismiss(None)
+
+    def action_save(self) -> None:
+        values = self.collect()
+        if values is not None:
+            self.dismiss(values)
+
+    def action_cancel(self) -> None:
+        self.dismiss(None)

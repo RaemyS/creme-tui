@@ -1,0 +1,61 @@
+<!-- creme-guide v1 – wird von creme verwaltet und bei Updates ersetzt. Eigene Notizen in eine andere Datei. -->
+# Eigene creme-Plugins – Leitfaden für KI-Modelle
+
+Dieser Ordner enthält **private Plugins** für creme. Jede `*.py`-Datei (oder jeder Ordner mit
+`__init__.py`) wird beim Start geladen. Dateien, die mit `_` oder `.` beginnen, werden ignoriert.
+
+## Rahmenbedingungen
+
+- Die vollständigen Regeln stehen in `AGENTS.md` im creme-Repository (Abschnitte 3, 5 und 6).
+  Sie gelten hier genauso.
+- Das Plugin stellt `plugin = Plugin(...)` bereit und importiert **nur** aus `creme.api`
+  (Themes zusätzlich `textual.theme.Theme`). Die API ist in `creme/api.py` dokumentiert.
+- Handler sind `async def handler(ctx)`. Die Event-Loop nicht blockieren, externe Programme über
+  `await ctx.run([...], timeout=…)` starten.
+- Ausgaben über `ctx.info/step/success/warn/error/out`, niemals `print()`.
+- Erwartete Fehler mit `raise CommandError("…", hint="…")`.
+- Nutzerspezifische Werte als `Setting` deklarieren (`required=True`, wenn sie für den ersten Lauf
+  nötig sind). Dann erscheint automatisch die Erstkonfiguration, später sind sie über Ctrl+E änderbar.
+- Destruktive Befehle brauchen `confirm="…"`.
+- Plugin-ID, Befehls-IDs, Setting-Schlüssel und Aliase nicht umbenennen.
+- Echte Daten nie zum Testen verwenden.
+
+## Minimalbeispiel
+
+```python
+"""Hallo – Beispiel-Plugin."""
+from creme.api import CommandContext, Param, Plugin, Setting
+
+plugin = Plugin(id="hallo", name="Hallo", description="Begrüsst freundlich.", icon="✿",
+                settings=[Setting("gruss", "Gruss", "Begrüssungswort.", default="Hallo", required=True)])
+
+@plugin.command("greet", "Grüssen", "Gibt einen Gruss in der Ausgabe aus.",
+                params=[Param("name", "Name", "Wen grüssen?", default="Welt")])
+async def greet(ctx: CommandContext) -> None:
+    ctx.success(f"{ctx.config['gruss']} {ctx.params['name']}!")
+```
+
+## Prüfen & Testen
+
+1. `creme check` lädt alle Plugins, auch die aus diesem Ordner, und prüft sie gegen die API:
+   Beschreibungen, Defaults, Theme-Markup, Kollisionen.
+2. Tests (empfohlen) in `tests/test_<id>.py` neben dem Plugin, ausführbar mit
+   `uv run --project <creme-repo> pytest --asyncio-mode=auto <dieser-ordner>/tests`:
+
+   ```python
+   import importlib.util, pathlib
+   from creme.testing import check_plugin, run_command
+
+   spec = importlib.util.spec_from_file_location("hallo", pathlib.Path(__file__).parents[1] / "hallo.py")
+   mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+
+   def test_vertrag():
+       assert check_plugin(mod.plugin) == []
+
+   async def test_greet():
+       res = await run_command(mod.plugin, "greet", {"name": "Ada"}, settings={"gruss": "Hoi"})
+       assert res.ok and res.has("success", "Hoi Ada!")
+   ```
+
+   (`run_command` ist async; dank `--asyncio-mode=auto` laufen solche Tests ohne Decorator.)
+3. creme neu starten. Probleme erscheinen im Tab **Plugins**, Details stehen in `logs\creme.log`.

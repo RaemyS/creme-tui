@@ -1,0 +1,90 @@
+"""Gemeinsame Fixtures. Jeder Test läuft in einem eigenen CREME_HOME (echte Daten bleiben unberührt)."""
+
+import json
+import subprocess
+from datetime import datetime
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def creme_home(tmp_path, monkeypatch):
+    home = tmp_path / "creme-home"
+    monkeypatch.setenv("CREME_HOME", str(home))
+    monkeypatch.delenv("EDITOR", raising=False)
+    from creme import paths
+    paths.ensure_dirs()
+    return home
+
+
+def git(repo, *args):
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True)
+
+
+def _identity(repo):
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "user.email", "t@example.invalid")
+    git(repo, "config", "pull.rebase", "false")
+    git(repo, "config", "core.autocrlf", "false")
+
+
+@pytest.fixture
+def repos(tmp_path):
+    """Bare-Remote plus zwei Klone (a = 'dieser PC', b = 'anderes Gerät')."""
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    a, b = tmp_path / "a", tmp_path / "b"
+    git(tmp_path, "clone", "-q", str(remote), str(a))
+    _identity(a)
+    (a / ".obsidian").mkdir()
+    (a / ".obsidian" / "workspace.json").write_text("{}\n")
+    (a / "note.md").write_text("# hi\n")
+    git(a, "add", ".")
+    git(a, "commit", "-qm", "init")
+    git(a, "push", "-q", "-u", "origin", "HEAD")
+    git(tmp_path, "clone", "-q", str(remote), str(b))
+    _identity(b)
+    return a, b
+
+
+@pytest.fixture
+def configure(creme_home):
+    """Schreibt Plugin-Einstellungen in settings.json, als hätte der Nutzer sie gespeichert."""
+    def _configure(plugin_id, **values):
+        file = creme_home / "settings.json"
+        data = json.loads(file.read_text(encoding="utf-8")) if file.exists() else {}
+        data[plugin_id] = values
+        file.write_text(json.dumps(data), encoding="utf-8")
+    return _configure
+
+
+class _FrozenDateTime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 1, 2, 9, 30, 0)
+
+
+@pytest.fixture
+def make_app(monkeypatch):
+    """Deterministische App (keine Animationen, feste Uhr, feste Sprüche) – für Snapshots & UI-Tests."""
+    import creme.app
+    import creme.ui.widgets as widgets
+    from creme.app import CremeApp
+    from creme.config import Config
+
+    monkeypatch.setattr(widgets, "datetime", _FrozenDateTime)
+    monkeypatch.setattr(creme.app, "datetime", _FrozenDateTime)
+    monkeypatch.setattr(widgets.random, "choice", lambda seq: seq[0])
+
+    def _make(**config):
+        return CremeApp(config=Config({"animations": False, **config}))
+    return _make
+
+
+async def wait_idle(app, pilot, timeout=20.0):
+    """Wartet, bis kein Befehl mehr läuft."""
+    for _ in range(int(timeout / 0.05)):
+        await pilot.pause(0.05)
+        if not app._busy:
+            return
+    raise AssertionError("Befehl wurde nicht rechtzeitig fertig")

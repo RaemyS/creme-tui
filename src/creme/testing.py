@@ -1,0 +1,211 @@
+"""Test-Werkzeuge für creme und Plugins.
+
+* :func:`check_plugin` / :func:`check_registry` – Vertragsprüfung: erkennt Inkompatibilitäten
+  zwischen Plugin und Kern-API (ungültige IDs, fehlende Beschreibungen, kaputte Defaults,
+  unlesbares Theme-Markup, Tasten-/Alias-Kollisionen …).
+* :func:`run_command` – führt einen Plugin-Befehl isoliert aus (ohne UI) und liefert
+  Ergebnis + Ausgabe, ideal für Plugin-Unit-Tests.
+
+Beispiel für einen Plugin-Test::
+
+    from creme.testing import check_plugin, run_command
+    from mein_plugin import plugin
+
+    def test_vertrag():
+        assert check_plugin(plugin) == []
+
+    async def test_greet():
+        result = await run_command(plugin, "greet", params={"name": "Ada"})
+        assert result.ok and "Ada" in result.output
+
+Alle Plugins (inkl. eigener) prüfen: ``creme check``.
+"""
+
+from __future__ import annotations
+
+import inspect
+import keyword
+from dataclasses import dataclass
+from typing import Any
+
+from creme.api import ID_RE, Plugin
+from creme.runner import OutputLine, RunRecord, execute
+
+PARAM_KINDS = {"str", "int", "float", "bool"}
+SETTING_KINDS = {"str", "path", "int", "float", "bool", "list"}
+MASCOT_STATES = ("idle", "working", "success", "error", "sleep")
+MAX_MASCOT_WIDTH = 32
+
+
+def check_plugin(plugin: Plugin) -> list[str]:
+    """Prüft ein Plugin gegen den Vertrag der Kern-API. Leere Liste = alles in Ordnung."""
+    problems: list[str] = []
+    p = f"[{getattr(plugin, 'id', '?')}]"
+
+    def bad(msg: str) -> None:
+        problems.append(f"{p} {msg}")
+
+    if not isinstance(plugin, Plugin):
+        return [f"{p} ist keine creme.api.Plugin-Instanz"]
+    if not ID_RE.match(plugin.id):
+        bad("ungültige Plugin-ID")
+    if not plugin.name.strip():
+        bad("Name fehlt")
+    if not plugin.description.strip():
+        bad("Beschreibung fehlt")
+    if not plugin.commands and not plugin.themes:
+        bad("stellt weder Befehle noch Themes bereit")
+
+    # ---- Einstellungen
+    defaults = plugin.defaults
+    for st in plugin.settings:
+        where = f"Einstellung {st.key!r}"
+        if not st.key.isidentifier() or keyword.iskeyword(st.key):
+            bad(f"{where}: Schlüssel muss ein gültiger Bezeichner sein")
+        if st.kind not in SETTING_KINDS:
+            bad(f"{where}: unbekannter Typ {st.kind!r}")
+            continue
+        if not st.label.strip():
+            bad(f"{where}: Label fehlt")
+        if st.default is not None and not st.must_exist:
+            # Default muss den eigenen Parser/Validator bestehen (Roundtrip über das Textfeld)
+            try:
+                st.parse(st.default if st.kind in ("bool", "list") else st.to_text(st.default))
+            except ValueError as exc:
+                bad(f"{where}: Standardwert ungültig – {exc}")
+        if st.validate is not None and not callable(st.validate):
+            bad(f"{where}: validate ist nicht aufrufbar")
+
+    # ---- Befehle
+    seen_aliases: set[str] = set()
+    for cmd in plugin.commands:
+        where = f"Befehl {cmd.id!r}"
+        if not ID_RE.match(cmd.id):
+            bad(f"{where}: ungültige ID")
+        if not cmd.title.strip():
+            bad(f"{where}: Titel fehlt")
+        if len(cmd.description.strip()) < 10:
+            bad(f"{where}: Beschreibung fehlt oder ist zu knapp")
+        if not inspect.iscoroutinefunction(cmd.handler):
+            bad(f"{where}: Handler ist keine async-Funktion")
+        elif len(inspect.signature(cmd.handler).parameters) != 1:
+            bad(f"{where}: Handler muss genau einen Parameter (ctx) haben")
+        if cmd.plugin is not plugin:
+            bad(f"{where}: gehört nicht zu diesem Plugin")
+        for alias in cmd.aliases:
+            if alias in seen_aliases:
+                bad(f"{where}: Alias {alias!r} doppelt")
+            seen_aliases.add(alias)
+        names = [prm.name for prm in cmd.params]
+        if len(names) != len(set(names)):
+            bad(f"{where}: doppelte Parameternamen")
+        for prm in cmd.params:
+            if not prm.name.isidentifier():
+                bad(f"{where}: Parametername {prm.name!r} ungültig")
+            if prm.kind not in PARAM_KINDS:
+                bad(f"{where}: Parameter {prm.name!r} hat unbekannten Typ {prm.kind!r}")
+            try:
+                value = prm.default_value(defaults)
+                if value is not None and prm.kind != "bool":
+                    prm.parse(value)
+            except Exception as exc:  # noqa: BLE001
+                bad(f"{where}: Default von Parameter {prm.name!r} fehlerhaft – {exc}")
+
+    # ---- Themes
+    for spec in plugin.themes:
+        problems.extend(f"{p} {m}" for m in _check_theme(spec))
+    return problems
+
+
+def _check_theme(spec: Any) -> list[str]:
+    from textual.content import Content
+
+    problems: list[str] = []
+    where = f"Theme {spec.name!r}"
+    if not spec.label.strip():
+        problems.append(f"{where}: Label fehlt")
+    try:
+        spec.theme.to_color_system()
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f"{where}: Farben ungültig – {exc}")
+    mascot = spec.mascot
+    if mascot is None:
+        return problems
+    if not mascot.frames.get("idle"):
+        problems.append(f"{where}: Maskottchen braucht mindestens Frames für 'idle'")
+    for state, frames in mascot.frames.items():
+        if state not in MASCOT_STATES:
+            problems.append(f"{where}: unbekannter Maskottchen-Zustand {state!r}")
+        heights = set()
+        for i, frame in enumerate(frames):
+            try:
+                content = Content.from_markup(frame)
+            except Exception as exc:  # noqa: BLE001
+                problems.append(f"{where}: Frame {state}[{i}] hat ungültiges Markup – {exc}")
+                continue
+            lines = content.plain.split("\n")
+            heights.add(len(lines))
+            width = max(Content(l).cell_length for l in lines)
+            if width > MAX_MASCOT_WIDTH:
+                problems.append(f"{where}: Frame {state}[{i}] ist {width} Zellen breit (max {MAX_MASCOT_WIDTH})")
+        if len(heights) > 1:
+            problems.append(f"{where}: Frames von {state!r} sind unterschiedlich hoch (Flackern)")
+    for state, value in mascot.interval.items():
+        if value < 0.05:
+            problems.append(f"{where}: Intervall für {state!r} zu klein ({value}s)")
+    return problems
+
+
+def check_registry(registry: Any) -> list[str]:
+    """Prüft alle geladenen Plugins plus Kollisionen über Plugin-Grenzen hinweg."""
+    problems = [f"Ladefehler {e.source}: {e.message}" for e in registry.errors]
+    aliases: dict[str, str] = {}
+    for loaded in registry.plugins.values():
+        problems.extend(check_plugin(loaded.plugin))
+        for cmd in loaded.plugin.commands:
+            for alias in cmd.aliases:
+                if alias in aliases and aliases[alias] != cmd.full_id:
+                    problems.append(f"Alias {alias!r} doppelt: {aliases[alias]} und {cmd.full_id}")
+                aliases[alias] = cmd.full_id
+    return problems
+
+
+@dataclass
+class CommandResult:
+    record: RunRecord
+
+    @property
+    def ok(self) -> bool:
+        return self.record.status == "ok"
+
+    @property
+    def status(self) -> str:
+        return self.record.status
+
+    @property
+    def message(self) -> str:
+        return self.record.message
+
+    @property
+    def lines(self) -> list[OutputLine]:
+        return self.record.lines
+
+    @property
+    def output(self) -> str:
+        return "\n".join(l.text for l in self.record.lines)
+
+    def has(self, level: str, text: str) -> bool:
+        return any(l.level == level and text in l.text for l in self.record.lines)
+
+
+async def run_command(
+    plugin: Plugin, command_id: str, params: dict[str, Any] | None = None,
+    settings: dict[str, Any] | None = None,
+) -> CommandResult:
+    """Führt einen Befehl ohne UI aus. ``settings`` überschreibt die Plugin-Defaults."""
+    cmd = next((c for c in plugin.commands if c.id == command_id), None)
+    if cmd is None:
+        raise KeyError(f"{plugin.id} hat keinen Befehl {command_id!r}")
+    config = {**plugin.defaults, **(settings or {})}
+    record = await execute(cmd, dict(params or {}), config, lambda _r, _l: None)
+    return CommandResult(record)

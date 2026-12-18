@@ -1,0 +1,199 @@
+"""Plugin-Erkennung und -Registrierung.
+
+Quellen (in dieser Reihenfolge):
+1. eingebaute Plugins   – Module in ``creme.plugins``
+2. installierte Pakete  – Entry-Point-Gruppe ``creme.plugins``
+3. Benutzer-Plugins     – ``<CREME_HOME>/plugins/*.py`` oder Pakete mit ``__init__.py``
+
+Ein fehlerhaftes Plugin wird übersprungen und protokolliert; creme startet trotzdem.
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import pkgutil
+import sys
+import traceback
+from dataclasses import dataclass, field
+from importlib.metadata import entry_points
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from creme import paths
+from creme.api import Command, Plugin, ThemeSpec
+from creme.config import Config
+from creme.logs import get_logger
+from creme.settings import SettingsStore
+
+log = get_logger("plugins")
+ENTRY_POINT_GROUP = "creme.plugins"
+
+
+@dataclass
+class LoadError:
+    source: str
+    message: str
+    details: str = ""
+
+
+@dataclass
+class LoadedPlugin:
+    plugin: Plugin
+    source: str
+    config: dict[str, Any]  # wirksame Werte: Defaults < config.toml < settings.json
+    toml: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Registry:
+    plugins: dict[str, LoadedPlugin] = field(default_factory=dict)
+    commands: dict[str, Command] = field(default_factory=dict)
+    themes: dict[str, ThemeSpec] = field(default_factory=dict)
+    hotkeys: dict[str, str] = field(default_factory=dict)  # Taste -> full_id
+    errors: list[LoadError] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)  # deaktivierte Plugin-IDs
+    store: SettingsStore = field(default_factory=SettingsStore)
+
+    def _effective(self, plugin: Plugin, toml: dict[str, Any]) -> dict[str, Any]:
+        merged = plugin.defaults
+        merged.update(toml)
+        merged.update(self.store.get(plugin.id) or {})
+        return merged
+
+    def needs_setup(self, plugin_id: str) -> bool:
+        loaded = self.plugins[plugin_id]
+        return loaded.plugin.needs_setup(self.store.get(plugin_id), loaded.config)
+
+    def update_settings(self, plugin_id: str, values: dict[str, Any]) -> None:
+        """Speichert Einstellungen dauerhaft und aktualisiert die wirksame Konfiguration."""
+        loaded = self.plugins[plugin_id]
+        keys = {st.key for st in loaded.plugin.settings}
+        self.store.set(plugin_id, {k: v for k, v in values.items() if k in keys})
+        loaded.config = self._effective(loaded.plugin, loaded.toml)
+
+    def config_for(self, command: Command) -> dict[str, Any]:
+        assert command.plugin is not None
+        return self.plugins[command.plugin.id].config
+
+    def add(self, plugin: Plugin, source: str, config: Config) -> None:
+        if plugin.id in config.disabled_plugins:
+            self.skipped.append(plugin.id)
+            log.info("Plugin %s deaktiviert (config)", plugin.id)
+            return
+        if plugin.id in self.plugins:
+            raise ValueError(
+                f"Plugin-ID {plugin.id!r} bereits geladen aus {self.plugins[plugin.id].source}"
+            )
+        theme_names = [t.name for t in plugin.themes]
+        clash = [n for n in theme_names if n in self.themes]
+        if clash:
+            raise ValueError(f"Theme-Name(n) bereits vergeben: {', '.join(clash)}")
+
+        toml = config.plugin_config(plugin.id, {})
+        self.plugins[plugin.id] = LoadedPlugin(plugin, source, self._effective(plugin, toml), toml)
+        for cmd in plugin.commands:
+            self.commands[cmd.full_id] = cmd
+        for spec in plugin.themes:
+            self.themes[spec.name] = spec
+        log.info(
+            "Plugin %s v%s geladen (%s): %d Befehle, %d Themes",
+            plugin.id, plugin.version, source, len(plugin.commands), len(plugin.themes),
+        )
+
+    def resolve_hotkeys(self, overrides: dict[str, str]) -> None:
+        self.hotkeys.clear()
+        for full_id, cmd in self.commands.items():
+            key = overrides.get(full_id, cmd.hotkey)
+            if not key:
+                continue
+            if key in self.hotkeys:
+                self.errors.append(
+                    LoadError(full_id, f"Taste {key} schon belegt durch {self.hotkeys[key]}")
+                )
+                continue
+            self.hotkeys[key] = full_id
+        for full_id in overrides:
+            if full_id not in self.commands:
+                self.errors.append(LoadError("config [hotkeys]", f"Unbekannter Befehl {full_id}"))
+
+    def key_for(self, full_id: str) -> str | None:
+        return next((k for k, v in self.hotkeys.items() if v == full_id), None)
+
+
+def _plugins_from_module(module: ModuleType | Any) -> list[Plugin]:
+    if isinstance(module, Plugin):
+        return [module]
+    found: list[Plugin] = []
+    candidate = getattr(module, "plugin", None)
+    if isinstance(candidate, Plugin):
+        found.append(candidate)
+    many = getattr(module, "plugins", None)
+    if isinstance(many, (list, tuple)):
+        found.extend(p for p in many if isinstance(p, Plugin))
+    if not found:
+        raise ValueError("Modul stellt keine Variable 'plugin' (creme.api.Plugin) bereit")
+    return found
+
+
+def _load_into(registry: Registry, source: str, loader: Any, config: Config) -> None:
+    try:
+        module = loader()
+        for plugin in _plugins_from_module(module):
+            registry.add(plugin, source, config)
+    except Exception as exc:  # noqa: BLE001 – Plugins dürfen den Start nie verhindern
+        details = traceback.format_exc()
+        log.error("Plugin aus %s nicht geladen: %s\n%s", source, exc, details)
+        registry.errors.append(LoadError(source, f"{type(exc).__name__}: {exc}", details))
+
+
+def _import_file(path: Path) -> ModuleType:
+    name = f"creme_user_plugins.{path.stem if path.is_file() else path.name}"
+    target = path if path.is_file() else path / "__init__.py"
+    spec = importlib.util.spec_from_file_location(
+        name, target, submodule_search_locations=[str(path)] if path.is_dir() else None
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Kann {path} nicht importieren")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
+
+
+def discover(config: Config, user_dir: Path | None = None, store: SettingsStore | None = None) -> Registry:
+    registry = Registry(store=store or SettingsStore())
+    if registry.store.error:
+        registry.errors.append(LoadError("settings.json", registry.store.error))
+
+    import creme.plugins as builtin
+
+    for info in sorted(pkgutil.iter_modules(builtin.__path__), key=lambda i: i.name):
+        if info.name.startswith("_"):
+            continue
+        mod_name = f"{builtin.__name__}.{info.name}"
+        _load_into(registry, f"eingebaut:{info.name}", lambda m=mod_name: importlib.import_module(m), config)
+
+    try:
+        eps = entry_points(group=ENTRY_POINT_GROUP)
+    except Exception as exc:  # noqa: BLE001
+        registry.errors.append(LoadError("entry points", str(exc)))
+        eps = []
+    for ep in eps:
+        _load_into(registry, f"paket:{ep.value}", ep.load, config)
+
+    user_dir = user_dir or paths.user_plugin_dir()
+    if user_dir.is_dir():
+        for path in sorted(user_dir.iterdir()):
+            if path.name.startswith(("_", ".")):
+                continue
+            if (path.is_file() and path.suffix == ".py") or (path / "__init__.py").is_file():
+                _load_into(registry, f"benutzer:{path.name}", lambda p=path: _import_file(p), config)
+
+    registry.resolve_hotkeys(config.hotkeys)
+    return registry

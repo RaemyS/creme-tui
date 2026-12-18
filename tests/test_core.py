@@ -1,0 +1,127 @@
+import asyncio
+import sys
+
+import pytest
+
+from creme.api import CommandContext, CommandError, Param, Plugin
+from creme.config import load_config
+from creme.logs import load_history
+from creme.registry import discover
+from creme.runner import execute
+
+
+def test_param_parse():
+    assert Param("n", "N", kind="int").parse(" 42 ") == 42
+    assert Param("f", "F", kind="float").parse("1013,25") == 1013.25
+    assert Param("s", "S").parse("") is None
+    with pytest.raises(ValueError, match="ganze Zahl"):
+        Param("n", "N", kind="int").parse("abc")
+
+
+def test_plugin_validation():
+    with pytest.raises(ValueError):
+        Plugin("Bad Id", "x")
+    p = Plugin("ok", "OK")
+    with pytest.raises(TypeError):
+        p.command("sync", "S", "d")(lambda ctx: None)
+
+
+def test_config_created_and_broken(creme_home):
+    cfg = load_config()
+    assert cfg.error is None and cfg.theme == "faultier"
+    (creme_home / "config.toml").write_text("theme = [kaputt", encoding="utf-8")
+    cfg = load_config()
+    assert cfg.error and cfg.theme == "faultier"
+
+
+def test_discover_builtin_and_broken_user_plugin(creme_home):
+    (creme_home / "plugins" / "broken.py").write_text("raise RuntimeError('boom')", encoding="utf-8")
+    (creme_home / "plugins" / "empty.py").write_text("x = 1", encoding="utf-8")
+    (creme_home / "plugins" / "hello.py").write_text(
+        "from creme.api import Plugin\n"
+        "plugin = Plugin('hello', 'Hallo')\n"
+        "@plugin.command('hi', 'Hi', 'sagt hi', hotkey='f5')\n"
+        "async def hi(ctx): ctx.success('hi')\n",
+        encoding="utf-8",
+    )
+    reg = discover(load_config())
+    assert "obsidian.push" in reg.commands and "hello.hi" in reg.commands
+    assert {"faultier", "faultier-hell"} <= set(reg.themes)
+    messages = " | ".join(e.message for e in reg.errors)
+    assert "boom" in messages and "keine Variable 'plugin'" in messages
+    assert "schon belegt" in messages  # f5 gehört bereits obsidian.pull
+    assert reg.hotkeys["f5"] == "obsidian.pull"
+
+
+def test_disabled_plugin(creme_home):
+    load_config()
+    (creme_home / "config.toml").write_text('[plugins]\ndisabled = ["system"]\n', encoding="utf-8")
+    reg = discover(load_config())
+    assert "system" in reg.skipped and not any(k.startswith("system.") for k in reg.commands)
+
+
+def _cmd(handler):
+    p = Plugin("t", "T")
+    p.command("c", "Test", "d")(handler)
+    return p.commands[0]
+
+
+async def _run(handler):
+    lines = []
+    rec = await execute(_cmd(handler), {}, {}, lambda r, l: lines.append(l))
+    return rec, lines
+
+
+async def test_runner_ok_and_history():
+    async def h(ctx: CommandContext):
+        ctx.info("hallo")
+        res = await ctx.run([sys.executable, "-c", "print('aus prozess')"])
+        assert res.stdout == "aus prozess"
+    rec, lines = await _run(h)
+    assert rec.status == "ok"
+    assert any(l.text == "aus prozess" and l.level == "out" for l in lines)
+    assert load_history()[-1]["status"] == "ok"
+
+
+async def test_runner_command_error_with_hint():
+    async def h(ctx):
+        raise CommandError("geht nicht", hint="so geht's")
+    rec, lines = await _run(h)
+    assert rec.status == "error" and rec.message == "geht nicht"
+    assert any("so geht's" in l.text for l in lines)
+
+
+async def test_runner_unexpected_exception():
+    async def h(ctx):
+        1 / 0
+    rec, _ = await _run(h)
+    assert rec.status == "error" and "ZeroDivisionError" in rec.message
+
+
+async def test_runner_missing_program_and_exit_code():
+    async def missing(ctx):
+        await ctx.run(["gibt-es-nicht-xyz"])
+    rec, _ = await _run(missing)
+    assert rec.status == "error" and "nicht gefunden" in rec.message
+
+    async def failing(ctx):
+        await ctx.run([sys.executable, "-c", "import sys; sys.exit(3)"])
+    rec, _ = await _run(failing)
+    assert rec.status == "error" and "Exit-Code 3" in rec.message
+
+
+async def test_runner_cancel_kills_process():
+    async def slow(ctx):
+        await ctx.run([sys.executable, "-c", "import time; time.sleep(30)"])
+    task = asyncio.create_task(_run(slow))
+    await asyncio.sleep(1.0)
+    task.cancel()
+    rec, _ = await asyncio.wait_for(task, 10)
+    assert rec.status == "cancelled"
+
+
+async def test_run_timeout():
+    async def slow(ctx):
+        await ctx.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.5)
+    rec, _ = await _run(slow)
+    assert rec.status == "error" and "Zeitüberschreitung" in rec.message

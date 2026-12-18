@@ -1,0 +1,281 @@
+"""Widgets der Hauptansicht."""
+
+from __future__ import annotations
+
+import random
+import time
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from rich.style import Style
+from rich.text import Text
+from textual.color import Color
+from textual.containers import Horizontal
+from textual.timer import Timer
+from textual.widgets import RichLog, Static, Tree
+
+from creme.api import Mascot
+from creme.runner import OutputLine, RunRecord
+
+if TYPE_CHECKING:
+    from creme.registry import Registry
+
+
+def theme_style(widget, var: str, *, bold: bool = False, dim: bool = False, italic: bool = False) -> Style:
+    """Rich-Style aus einer Theme-Variablen (z.B. 'success')."""
+    try:
+        color = Color.parse(widget.app.get_css_variables()[var]).rich_color
+    except Exception:  # noqa: BLE001 – unbekannte Variable: neutraler Stil
+        color = None
+    return Style(color=color, bold=bold, dim=dim, italic=italic)
+
+
+# --------------------------------------------------------------------------- Kopfzeile
+
+
+class TopBar(Horizontal):
+    """Logo (mit gelegentlichem Schimmer), Statuszeile, Uhr."""
+
+    SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+    LOGO = "creme"
+
+    def __init__(self, animations: bool = True) -> None:
+        super().__init__(id="topbar")
+        self.animations = animations
+        self._status = "bereit"
+        self._busy = False
+        self._tick = 0
+        self._shimmer = -1
+
+    def compose(self):
+        yield Static(id="logo")
+        yield Static(id="status")
+        yield Static(id="clock")
+
+    def on_mount(self) -> None:
+        self._render_logo()
+        self._render_status()
+        self._render_clock()
+        self.set_interval(0.12, self._tick_animation)
+        self.set_interval(1, self._render_clock)
+        if self.animations:
+            self.set_interval(9, self._start_shimmer)
+
+    def set_status(self, text: str, busy: bool = False) -> None:
+        self._status, self._busy = text, busy
+        self._render_status()
+
+    def _start_shimmer(self) -> None:
+        if self._shimmer < 0:
+            self._shimmer = 0
+
+    def _tick_animation(self) -> None:
+        self._tick += 1
+        if self._shimmer >= 0:
+            self._shimmer += 1
+            if self._shimmer > len(self.LOGO) + 2:
+                self._shimmer = -1
+            self._render_logo()
+        if self._busy:
+            self._render_status()
+
+    def _render_logo(self) -> None:
+        text = Text(" 🦥 ")
+        base = theme_style(self, "accent", bold=True)
+        glow = theme_style(self, "primary-lighten-2", bold=True)
+        for i, ch in enumerate(self.LOGO):
+            text.append(ch, glow if abs(i - self._shimmer + 1) <= 0 else base)
+        self.query_one("#logo", Static).update(text)
+
+    def _render_status(self) -> None:
+        if self._busy:
+            spin = self.SPINNER[self._tick % len(self.SPINNER)] if self.animations else "…"
+            text = Text(f"{spin} {self._status}", theme_style(self, "warning"))
+        else:
+            text = Text(self._status, theme_style(self, "foreground", dim=True))
+        self.query_one("#status", Static).update(text)
+
+    def _render_clock(self) -> None:
+        self.query_one("#clock", Static).update(datetime.now().strftime("%H:%M "))
+
+    def refresh_theme(self) -> None:
+        self._render_logo()
+        self._render_status()
+
+
+# --------------------------------------------------------------------------- Maskottchen
+
+
+class MascotView(Static):
+    """Animiertes Maskottchen mit Sprechblase. Schläft nach längerer Inaktivität ein."""
+
+    SLEEP_AFTER = 90.0
+    HOLD = {"success": 6.0, "error": 8.0}
+
+    def __init__(self, mascot: Mascot | None, animations: bool = True) -> None:
+        super().__init__(id="mascot")
+        self.mascot = mascot
+        self.animations = animations
+        self.state = "idle"
+        self._frame = 0
+        self._timer: Timer | None = None
+        self._state_since = time.monotonic()
+        self._last_poke = time.monotonic()
+        self._quip = ""
+
+    def on_mount(self) -> None:
+        self.set_interval(5, self._check_sleep)
+        self.set_state("idle")
+
+    def set_mascot(self, mascot: Mascot | None) -> None:
+        self.mascot = mascot
+        self.set_state(self.state)
+
+    def poke(self) -> None:
+        self._last_poke = time.monotonic()
+        if self.state == "sleep":
+            self.set_state("idle")
+
+    def set_state(self, state: str) -> None:
+        self.state = state
+        self._frame = 0
+        self._state_since = time.monotonic()
+        quips = self.mascot.quips.get(state, []) if self.mascot else []
+        self._quip = random.choice(quips) if quips else ""
+        if self._timer:
+            self._timer.stop()
+            self._timer = None
+        if self.animations and self.mascot:
+            self._timer = self.set_interval(self.mascot.interval_for(state), self._next_frame)
+        self._draw()
+
+    def _check_sleep(self) -> None:
+        now = time.monotonic()
+        if self.state in self.HOLD and now - self._state_since > self.HOLD[self.state]:
+            self.set_state("idle")
+        elif self.state == "idle" and now - self._last_poke > self.SLEEP_AFTER:
+            self.set_state("sleep")
+
+    def _next_frame(self) -> None:
+        self._frame += 1
+        self._draw()
+
+    def _draw(self) -> None:
+        if not self.mascot:
+            self.update(self._quip)
+            return
+        frames = self.mascot.frames_for(self.state)
+        art = frames[self._frame % len(frames)]
+        bubble = f"\n[$text-muted]»[/] [italic]{self._quip}[/]" if self._quip else ""
+        try:
+            self.update(art + bubble)
+        except Exception:  # noqa: BLE001 – kaputtes Theme-Markup darf nicht crashen
+            self.update(Text(art + bubble))
+
+
+# --------------------------------------------------------------------------- Befehlsbaum
+
+
+class CommandTree(Tree[str]):
+    """Plugins als Ordner, Befehle als Einträge. node.data = full_id (Befehl) bzw. 'plugin:<id>'."""
+
+    def __init__(self) -> None:
+        super().__init__("Befehle", id="commands")
+        self.show_root = False
+        self.guide_depth = 3
+
+    def populate(self, registry: Registry) -> None:
+        self.clear()
+        muted = theme_style(self, "foreground", dim=True)
+        for loaded in registry.plugins.values():
+            plugin = loaded.plugin
+            if not plugin.commands:
+                continue
+            node = self.root.add(
+                Text.assemble((f"{plugin.icon} ", theme_style(self, "primary")), (plugin.name, Style(bold=True))),
+                data=f"plugin:{plugin.id}",
+                expand=True,
+            )
+            for cmd in plugin.commands:
+                label = Text(cmd.title)
+                key = registry.key_for(cmd.full_id)
+                extra = " ".join(filter(None, [cmd.aliases[0] if cmd.aliases else "", key.upper() if key else ""]))
+                if extra:
+                    label.append(f"  {extra}", muted)
+                node.add_leaf(label, data=cmd.full_id)
+        if self.root.children and self.root.children[0].children:
+            first = self.root.children[0].children[0]
+            self.call_after_refresh(self.move_cursor, first)
+
+
+# --------------------------------------------------------------------------- Ausgabe
+
+
+class OutputView(RichLog):
+    """Ausgabe aller Läufe; merkt sich die Zeilen, um beim Theme-Wechsel neu zu färben."""
+
+    MAX_ENTRIES = 5000
+    ICONS = {"info": "› ", "step": "▸ ", "success": "✔ ", "warn": "▲ ", "error": "✖ ", "cmd": "$ "}
+
+    def __init__(self) -> None:
+        super().__init__(id="output", wrap=True, markup=False, highlight=False, min_width=20)
+        self._entries: list[tuple[str, object]] = []
+
+    def _style(self, level: str) -> Style:
+        return {
+            "info": theme_style(self, "accent"),
+            "step": theme_style(self, "primary", bold=True),
+            "success": theme_style(self, "success", bold=True),
+            "warn": theme_style(self, "warning"),
+            "error": theme_style(self, "error", bold=True),
+            "cmd": theme_style(self, "secondary", italic=True),
+            "err": theme_style(self, "foreground", dim=True),
+        }.get(level, Style())
+
+    def _render_entry(self, kind: str, payload: object) -> None:
+        if kind == "rule":
+            title, when = payload  # type: ignore[misc]
+            text = Text("\n")
+            text.append(f"━━ {title} ", theme_style(self, "primary", bold=True))
+            text.append(f"· {when} ", theme_style(self, "foreground", dim=True))
+            text.append("━" * 40, theme_style(self, "panel-lighten-2"))
+            self.write(text)
+            return
+        line: OutputLine = payload  # type: ignore[assignment]
+        if line.ansi:
+            body = Text.from_ansi(line.text)
+        else:
+            body = Text(line.text, self._style(line.level))
+        prefix = self.ICONS.get(line.level)
+        if prefix:
+            body = Text.assemble((prefix, self._style(line.level)), body)
+        elif line.level in ("out", "err"):
+            body = Text.assemble("  ", body)
+        self.write(body)
+
+    def _add(self, kind: str, payload: object) -> None:
+        self._entries.append((kind, payload))
+        if len(self._entries) > self.MAX_ENTRIES:
+            self._entries = self._entries[-self.MAX_ENTRIES:]
+        self._render_entry(kind, payload)
+
+    def add_rule(self, title: str, when: datetime) -> None:
+        self._add("rule", (title, when.strftime("%H:%M:%S")))
+
+    def add_line(self, line: OutputLine) -> None:
+        self._add("line", line)
+
+    def show_record(self, record: RunRecord) -> None:
+        self.clear_all()
+        self.add_rule(f"Verlauf: {record.title}", record.started)
+        for line in record.lines:
+            self.add_line(line)
+
+    def clear_all(self) -> None:
+        self._entries.clear()
+        self.clear()
+
+    def rerender(self) -> None:
+        self.clear()
+        for kind, payload in self._entries:
+            self._render_entry(kind, payload)
