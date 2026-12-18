@@ -66,7 +66,7 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
     Aliase sind **nur Suchbegriffe**: Ctrl+P findet sie, angezeigt werden sie bloss in der F1-Hilfe.
     Die Befehlsliste zeigt Titel und F-Taste; der Titel muss also für sich allein verständlich sein.
 11. **Hotkeys sparsam** einsetzen, nur F-Tasten. Reserviert sind: `ctrl+p/e/t/l/q`, `f1`, `enter`,
-    `escape`, `f5`–`f7` (Obsidian), `ctrl+@` (gehaltene Ctrl-Taste, Easter Egg). Kollisionen meldet `creme check`.
+    `escape`, `f5`–`f7` (Obsidian). Kollisionen meldet `creme check`.
 12. **Echte Nutzerdaten sind tabu**, beim Entwickeln wie in Tests. Repos, Dateien und Pfade immer
     temporär erzeugen.
 
@@ -140,9 +140,9 @@ Themes sind Plugins. Vorlage: `plugins/faultier.py`.
     mit Wahrscheinlichkeit `chance` (≤ 0,25, Richtwert 0,04 ≈ alle paar Minuten). Seine Frames
     gehören **nicht** in die normalen Zustände und sind so hoch wie die idle-Frames.
     `creme check` meldet fehlende oder zu häufige Spezialauftritte.
-    Zum Ansehen (und als Easter Egg): **Ctrl mindestens 5 s gedrückt halten** erzwingt den
-    Auftritt, gleich lang wie beim Zufall (`creme.ui.hold`). Das funktioniert nur, wo das
-    Terminal reine Modifier-Tasten meldet (Windows-Konsole/Windows Terminal: Strom von `ctrl+@`).
+    Zum Ansehen (und als Easter Egg): **5-mal schnell hintereinander aufs Maskottchen klicken**
+    erzwingt den Auftritt, gleich lang wie beim Zufall (`creme.ui.clicks`). Reine Modifier-
+    Tasten (z.B. Ctrl halten) melden Terminals nicht zuverlässig – dafür nicht verwenden.
   - Weitere Vorlagen: `plugins/spaghetti.py` (prozedural, Kostüm-Frames), `plugins/teekanne.py`
     (Sterne, Einlagen), `plugins/einhorn.py` (Theme-Variablen in der Palette, z.B. `$panel`).
 - Beide Varianten (dunkel/hell) visuell prüfen, z.B. per Snapshot-Test.

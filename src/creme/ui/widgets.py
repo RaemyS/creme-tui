@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING
 
 from rich.style import Style
 from rich.text import Text
+from textual import events
 from textual.color import Color
+from textual.message import Message
 from textual.containers import Horizontal
 from textual.timer import Timer
 from rich.table import Table
@@ -18,6 +20,7 @@ from textual.widgets.option_list import Option
 
 from creme.api import Mascot
 from creme.runner import OutputLine, RunRecord
+from creme.ui.clicks import ClickCounter
 
 if TYPE_CHECKING:
     from creme.registry import Registry
@@ -119,6 +122,10 @@ class MascotView(Static):
 
     SLEEP_AFTER = 90.0
     HOLD = {"success": 6.0, "error": 8.0}
+    SPECIAL_CLICKS = 5  # Easter Egg: so oft schnell hintereinander klicken → Spezialauftritt
+
+    class SpecialRequested(Message):
+        """Easter Egg ausgelöst – die App entscheidet, ob es gerade passt (nicht während Befehlen)."""
 
     def __init__(self, mascot: Mascot | None, animations: bool = True) -> None:
         super().__init__(id="mascot")
@@ -130,6 +137,13 @@ class MascotView(Static):
         self._state_since = time.monotonic()
         self._last_poke = time.monotonic()
         self._quip = ""
+        self._clicks = ClickCounter(self.SPECIAL_CLICKS)
+        self._clock = time.monotonic  # für Tests austauschbar
+
+    def on_click(self, event: events.Click) -> None:
+        self.poke()
+        if self._clicks.feed(self._clock()):
+            self.post_message(self.SpecialRequested())
 
     def on_mount(self) -> None:
         self.set_interval(5, self._check_sleep)
