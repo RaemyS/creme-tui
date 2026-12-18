@@ -1,0 +1,273 @@
+"""Selbst-Update über git – nur mit temporären Repos, nie mit dem echten creme-Repo."""
+
+import sys
+
+import pytest
+
+import creme.__main__ as main_mod
+from conftest import git, wait_idle
+from creme import updater
+from creme.config import Config, load_config
+from creme.testing import run_command
+from creme.ui.dialogs import ConfirmDialog
+from creme.ui.widgets import CommandMenu, OutputView
+
+
+def _identity(repo):
+    for key, value in (("user.name", "t"), ("user.email", "t@example.invalid"), ("core.autocrlf", "false")):
+        git(repo, "config", key, value)
+
+
+def commit(repo, name, text, msg):
+    (repo / name).write_text(text)
+    git(repo, "add", name)
+    git(repo, "commit", "-qm", msg)
+
+
+@pytest.fixture
+def creme_repos(tmp_path):
+    """Remote (main) plus zwei Klone: 'installiert' (wie creme beim Nutzer) und 'dev' (anderer PC)."""
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    installed, dev = tmp_path / "installed", tmp_path / "dev"
+    git(tmp_path, "clone", "-q", str(remote), str(installed))
+    _identity(installed)
+    git(installed, "checkout", "-q", "-b", "main")
+    commit(installed, "pyproject.toml", "[project]\n", "init")
+    git(installed, "push", "-q", "-u", "origin", "main")
+    git(tmp_path, "clone", "-q", str(remote), str(dev))
+    _identity(dev)
+    return installed, dev
+
+
+def publish(dev, *changes):
+    for name, text, msg in changes:
+        commit(dev, name, text, msg)
+    git(dev, "push", "-q", "origin", "main")
+
+
+# --------------------------------------------------------------------------- Prüfung
+
+
+async def test_check_reports_new_commits(creme_repos):
+    installed, dev = creme_repos
+    assert await updater.check(installed) is None  # aktuell
+    publish(dev, ("a.txt", "a", "Erste Änderung"), ("b.txt", "b", "Zweite Änderung"))
+    info = await updater.check(installed)
+    assert info is not None
+    assert info.commits == ["Zweite Änderung", "Erste Änderung"]
+    assert info.repo == installed and info.branch == "main"
+
+
+async def test_check_skips_other_branch(creme_repos):
+    installed, dev = creme_repos
+    publish(dev, ("a.txt", "a", "neu"))
+    git(installed, "checkout", "-q", "-b", "feature")
+    assert await updater.check(installed) is None
+
+
+async def test_check_without_remote_returns_none(creme_repos, tmp_path):
+    installed, _ = creme_repos
+    git(installed, "remote", "set-url", "origin", str(tmp_path / "gibts-nicht.git"))
+    assert await updater.check(installed) is None
+
+
+async def test_check_outside_repo_returns_none(tmp_path):
+    assert await updater.check(tmp_path) is None
+
+
+async def test_git_missing_or_timeout_never_raises(tmp_path, monkeypatch):
+    async def broken(*_a, **_k):
+        raise FileNotFoundError("git")
+    monkeypatch.setattr(updater.asyncio, "create_subprocess_exec", broken)
+    assert await updater._git(tmp_path, "status") == (-1, "")
+
+
+async def test_git_timeout(creme_repos):
+    installed, _ = creme_repos
+    # „git hash-object --stdin“ wartet auf stdin – DEVNULL beendet es sofort, daher ein echtes Warten:
+    code, _ = await updater._git(installed, "-c", "alias.wait=!sleep 5", "wait", timeout=0.3)
+    assert code == -1
+
+
+def test_find_repo_points_at_checkout():
+    repo = updater.find_repo()
+    # Tests laufen aus dem Quell-Checkout (editable); sonst wäre None korrekt
+    assert repo is None or (repo / "src" / "creme" / "updater.py").is_file()
+
+
+def test_find_repo_none_without_git(tmp_path, monkeypatch):
+    fake = tmp_path / "site" / "creme" / "__init__.py"
+    fake.parent.mkdir(parents=True)
+    fake.write_text("")
+    monkeypatch.setattr(updater.creme, "__file__", str(fake))
+    assert updater.find_repo() is None
+
+
+def test_config_update_check():
+    assert Config({}).update_check is True
+    assert Config({"update": {"check": False}}).update_check is False
+    assert Config({"update": "kaputt"}).update_check is True
+    assert load_config().update_check is True  # Vorlage enthält [update] check = true
+
+
+# --------------------------------------------------------------------------- Befehl
+
+
+def _command(installed, commits=("neu",)):
+    return updater.make_command(updater.UpdateInfo(installed, "main", list(commits)))
+
+
+async def test_update_command_pulls(creme_repos):
+    installed, dev = creme_repos
+    publish(dev, ("a.txt", "a", "Neue Funktion"))
+    cmd = _command(installed, ["Neue Funktion"])
+    assert cmd.full_id == updater.UPDATE_ID
+    assert "1 neue Änderung " in cmd.description and "Neue Funktion" in cmd.description
+    res = await run_command(cmd.plugin, "update")
+    assert res.ok, res.output
+    assert (installed / "a.txt").read_text() == "a"
+    assert "Neue Funktion" in res.output
+    assert "Abhängigkeiten" not in res.output
+
+
+async def test_update_warns_about_dependency_changes(creme_repos):
+    installed, dev = creme_repos
+    publish(dev, ("pyproject.toml", "[project]\nname='x'\n", "Abhängigkeit neu"))
+    res = await run_command(_command(installed).plugin, "update")
+    assert res.ok
+    assert "uv tool install --editable . --force" in res.output
+
+
+async def test_update_already_current(creme_repos):
+    installed, _ = creme_repos
+    res = await run_command(_command(installed).plugin, "update")
+    assert res.ok and "Bereits aktuell" in res.output
+
+
+async def test_update_refuses_dirty_worktree(creme_repos):
+    installed, dev = creme_repos
+    publish(dev, ("a.txt", "a", "neu"))
+    (installed / "pyproject.toml").write_text("lokal geändert\n")
+    res = await run_command(_command(installed).plugin, "update")
+    assert not res.ok and "Lokale Änderungen" in res.message
+    assert not (installed / "a.txt").exists()
+
+
+async def test_update_fails_when_diverged(creme_repos):
+    installed, dev = creme_repos
+    publish(dev, ("a.txt", "a", "remote"))
+    commit(installed, "b.txt", "b", "lokal")
+    res = await run_command(_command(installed).plugin, "update")
+    assert not res.ok and "git pull fehlgeschlagen" in res.message
+
+
+def test_description_preview_is_short(tmp_path):
+    cmd = _command(tmp_path, [f"c{i}" for i in range(5)])
+    assert "5 neue Änderungen" in cmd.description and "c3" not in cmd.description and "…" in cmd.description
+
+
+# --------------------------------------------------------------------------- Oberfläche
+
+
+async def test_app_offers_update_and_restarts(make_app, creme_repos, monkeypatch):
+    installed, dev = creme_repos
+    publish(dev, ("a.txt", "a", "Neue Funktion"))
+    monkeypatch.setattr(updater, "find_repo", lambda: installed)
+    app = make_app(update={"check": True})
+    async with app.run_test(size=(110, 40)) as pilot:
+        for _ in range(200):
+            await pilot.pause(0.05)
+            if app._update is not None:
+                break
+        assert app._selected_id() == updater.UPDATE_ID  # hervorgehoben zuoberst und ausgewählt
+        assert app._q(CommandMenu).get_option_at_index(0).id == "plugin:creme"
+        app.theme = "faultier-hell"  # Neuaufbau beim Theme-Wechsel behält den Eintrag
+        await pilot.pause()
+        assert app._selected_id() == updater.UPDATE_ID
+
+        await pilot.press("enter")
+        for _ in range(200):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, ConfirmDialog):
+                break
+        assert isinstance(app.screen, ConfirmDialog)
+        assert (installed / "a.txt").exists()
+        assert updater.UPDATE_ID not in app.registry.commands  # Eintrag verschwindet nach dem Update
+        await pilot.press("j")
+        await pilot.pause()
+    assert app.return_code == updater.RESTART_CODE
+
+
+async def test_app_update_decline_restart(make_app, creme_repos, monkeypatch):
+    installed, dev = creme_repos
+    publish(dev, ("a.txt", "a", "neu"))
+    monkeypatch.setattr(updater, "find_repo", lambda: installed)
+    app = make_app(update={"check": True})
+    async with app.run_test(size=(110, 40)) as pilot:
+        for _ in range(200):
+            await pilot.pause(0.05)
+            if app._update is not None:
+                break
+        app.request_run(updater.UPDATE_ID)
+        for _ in range(200):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, ConfirmDialog):
+                break
+        await pilot.press("n")
+        await wait_idle(app, pilot)
+        assert app.return_code is None
+        assert updater.UPDATE_ID not in [o.id for o in app._q(CommandMenu)._options]
+        assert "aktualisiert" in "\n".join(str(p) for _k, p in app._q(OutputView)._entries)
+
+
+async def test_app_without_update_shows_nothing(make_app, creme_repos, monkeypatch):
+    installed, _ = creme_repos
+    monkeypatch.setattr(updater, "find_repo", lambda: installed)
+    app = make_app(update={"check": True})
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause(1.0)
+        assert app._update is None
+        assert app._selected_id() == "obsidian.pull"
+
+
+async def test_app_update_check_errors_are_contained(make_app, monkeypatch):
+    def boom():
+        raise RuntimeError("kaputt")
+    monkeypatch.setattr(updater, "find_repo", boom)
+    app = make_app(update={"check": True})
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause(0.3)
+        assert app._update is None and app.is_running
+
+
+# --------------------------------------------------------------------------- Neustart
+
+
+def test_relaunch_loops_until_normal_exit(monkeypatch):
+    codes = iter([updater.RESTART_CODE, 0])
+    calls = []
+
+    def fake_call(args, env):
+        calls.append((args, env[main_mod.RESTART_ENV]))
+        return next(codes)
+    monkeypatch.setattr(main_mod.subprocess, "call", fake_call)
+    assert main_mod.relaunch() == 0
+    assert calls == [([sys.executable, "-m", "creme"], "1")] * 2
+
+
+def test_main_relaunches_after_restart_code(monkeypatch):
+    import creme.app
+
+    class FakeApp:
+        return_code = updater.RESTART_CODE
+
+        def run(self):
+            pass
+    monkeypatch.setattr(creme.app, "CremeApp", FakeApp)
+    monkeypatch.setattr(main_mod, "relaunch", lambda: 7)
+    monkeypatch.setattr(sys, "argv", ["creme"])
+    monkeypatch.delenv(main_mod.RESTART_ENV, raising=False)
+    assert main_mod.main() == 7
+    monkeypatch.setenv(main_mod.RESTART_ENV, "1")  # Kindprozess meldet nur zurück
+    assert main_mod.main() == updater.RESTART_CODE

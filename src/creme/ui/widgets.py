@@ -18,7 +18,7 @@ from rich.table import Table
 from textual.widgets import OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
-from creme.api import Mascot
+from creme.api import Command, Mascot
 from creme.runner import OutputLine, RunRecord
 from creme.ui.clicks import ClickCounter
 
@@ -247,9 +247,19 @@ class CommandMenu(OptionList):
     def __init__(self) -> None:
         super().__init__(id="commands")
 
-    def populate(self, registry: Registry) -> None:
+    def populate(self, registry: Registry, update: Command | None = None) -> None:
+        """``update``: verfügbares Update, erscheint hervorgehoben zuoberst (und wird ausgewählt).
+
+        Ausnahme zur Farbregel oben: Dieser Eintrag ist in der Warnfarbe des Themes gefärbt,
+        die App baut die Liste bei einem Theme-Wechsel deshalb neu auf.
+        """
         keep = self.selected_id
         options: list[Option] = []
+        if update is not None:
+            options.append(Option(Text("⬆  UPDATE VERFÜGBAR"), id="plugin:creme", disabled=True))
+            options.append(Option(Text(f"   {update.title}", theme_style(self, "warning", bold=True)),
+                                  id=update.full_id))
+            keep = update.full_id
         for loaded in registry.plugins.values():
             plugin = loaded.plugin
             if not plugin.commands:

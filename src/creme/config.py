@@ -23,6 +23,11 @@ theme = "faultier"
 # Kleine Animationen (Maskottchen, Logo). false = ruhige Oberfläche.
 animations = true
 
+# Beim Start im Hintergrund prüfen, ob origin/main neuer ist (nur bei Installation aus git).
+# Dann erscheint oben in der Befehlsliste „creme aktualisieren“.
+[update]
+check = true
+
 [plugins]
 # Plugin-IDs, die nicht geladen werden sollen, z.B. ["system"]
 disabled = []
@@ -52,6 +57,11 @@ class Config:
     @property
     def animations(self) -> bool:
         return bool(self.data.get("animations", True))
+
+    @property
+    def update_check(self) -> bool:
+        value = self.data.get("update", {})
+        return bool(value.get("check", True)) if isinstance(value, dict) else True
 
     @property
     def disabled_plugins(self) -> set[str]:

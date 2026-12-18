@@ -83,7 +83,8 @@ def make_app(monkeypatch, creme_home):
     monkeypatch.setattr(widgets.random, "choice", lambda seq: seq[0])
 
     def _make(**config):
-        return CremeApp(config=Config({"animations": False, **config}))
+        # Update-Prüfung aus: Tests fetchen nie das echte creme-Repo (gezielt: test_updater.py)
+        return CremeApp(config=Config({"animations": False, "update": {"check": False}, **config}))
     return _make
 
 

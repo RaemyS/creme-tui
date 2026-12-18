@@ -16,7 +16,7 @@ from textual.screen import Screen
 from textual.widgets import DataTable, Footer, Markdown, OptionList, Static, TabbedContent, TabPane
 from textual.worker import Worker
 
-from creme import __version__, paths
+from creme import __version__, paths, updater
 from creme.api import Command
 from creme.config import Config, load_config
 from creme.logs import get_logger, load_history, setup_logging
@@ -73,6 +73,7 @@ class CremeApp(App[int]):
         self.history: list[RunRecord] = []
         self._worker: Worker | None = None
         self._busy = False
+        self._update: Command | None = None  # verfügbares Update (Hintergrund-Prüfung beim Start)
         for spec in self.registry.themes.values():
             self.register_theme(spec.theme)
         self.theme = self._initial_theme()
@@ -142,6 +143,8 @@ class CremeApp(App[int]):
         self._refresh_plugins_info()
         self.theme_changed_signal.subscribe(self, self._on_theme_changed)
         self._show_welcome()
+        if self.config.update_check:
+            self._check_updates()
         log.info("creme %s gestartet (%d Plugins, %d Befehle)",
                  __version__, len(self.registry.plugins), len(self.registry.commands))
         if self.config.error:
@@ -192,6 +195,8 @@ class CremeApp(App[int]):
         self._q(MascotView).set_mascot(self._mascot())
         self._q(OutputView).rerender()
         self._q(TopBar).refresh_theme()
+        if self._update is not None:  # Update-Eintrag ist in Theme-Farbe gefärbt
+            self._q(CommandMenu).populate(self.registry, self._update)
         self._update_detail()
 
     def action_pick_theme(self) -> None:
@@ -213,6 +218,40 @@ class CremeApp(App[int]):
         yield SystemCommand("Hilfe", "Alle Befehle, Tastenkürzel und Pfade anzeigen (F1)", self.action_help)
         yield SystemCommand("Ausgabe leeren", "Leert die Ausgabe-Ansicht (Ctrl+L)", self.action_clear_output)
         yield SystemCommand("Beenden", "creme beenden (Ctrl+Q)", self.action_quit)
+
+    # ------------------------------------------------------------------ Update
+
+    @work(exclusive=True, group="update", exit_on_error=False)
+    async def _check_updates(self) -> None:
+        """Hintergrund-Prüfung: Ist origin/main neuer, erscheint „creme aktualisieren“ zuoberst."""
+        try:
+            repo = updater.find_repo()
+            info = await updater.check(repo) if repo else None
+            if info is None:
+                return
+            self._update = cmd = updater.make_command(info)
+            self.registry.commands[cmd.full_id] = cmd  # auch über Ctrl+P auffindbar
+            self._q(CommandMenu).populate(self.registry, cmd)
+            self._update_detail()
+            n = len(info.commits)
+            self.notify(f"{n} neue Änderung{'en' if n != 1 else ''} – oben in der Liste „{cmd.title}“.",
+                        title="Update verfügbar", timeout=8)
+        except Exception:  # noqa: BLE001 – Update-Prüfung ist nie ein Grund für Fehler
+            log.exception("Update-Prüfung fehlgeschlagen")
+
+    async def _after_update(self) -> None:
+        """Nach erfolgreichem Update: Eintrag entfernen und Neustart anbieten (im Worker)."""
+        if self._update is not None:
+            self.registry.commands.pop(self._update.full_id, None)
+            self._update = None
+            self._q(CommandMenu).populate(self.registry)
+        if await self.push_screen_wait(ConfirmDialog(
+                "Neu starten?", "creme wurde aktualisiert. Die Änderungen wirken erst nach einem "
+                                "Neustart. Jetzt neu starten?")):
+            log.info("Neustart nach Update")
+            self.exit(return_code=updater.RESTART_CODE)
+        else:
+            self._q(TopBar).set_status("Aktualisiert – Neustart beim nächsten Öffnen")
 
     # ------------------------------------------------------------------ Auswahl & Details
 
@@ -321,6 +360,8 @@ class CremeApp(App[int]):
 
             record = await execute(cmd, params, config, lambda _r, line: out.add_line(line))
             self._finish(record)
+            if record.command_id == updater.UPDATE_ID and record.status == "ok":
+                await self._after_update()
         except Exception:  # noqa: BLE001 – UI-Ablauf darf die App nie beenden
             log.exception("Fehler im Ausführungsablauf von %s", cmd.full_id)
             self.notify("Interner Fehler – Details in creme.log", severity="error")

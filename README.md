@@ -17,6 +17,15 @@ Systemweit als Befehl `creme` (editierbar, Änderungen am Code wirken sofort):
 uv tool install --editable C:\Projects\tools\creme-tui
 ```
 
+### Updates
+
+Läuft creme aus dem git-Klon (wie oben), prüft es beim Start im Hintergrund, ob `origin/main`
+neuer ist. Dann steht **„creme aktualisieren“** hervorgehoben zuoberst in der Befehlsliste. Der Befehl
+führt `git pull --ff-only` aus (bei lokalen Änderungen bricht er ab) und bietet danach einen Neustart an.
+Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.toml` mit `[update] check = false`.
+Ändern sich die Abhängigkeiten (`pyproject.toml`, `uv.lock`), weist creme darauf hin, dass
+`uv tool install --editable . --force` nötig ist.
+
 ## Bedienung
 
 | Taste | Aktion |

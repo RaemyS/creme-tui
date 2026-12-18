@@ -2,7 +2,29 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
+
+RESTART_ENV = "CREME_RESTARTED"  # gesetzt in neu gestarteten Prozessen
+
+
+def relaunch() -> int:
+    """Startet creme in einem frischen Prozess neu (neuer Code nach einem Update).
+
+    Neu gestartete Prozesse starten selbst nicht weiter, sondern melden den Wunsch über den
+    Exit-Code an diesen Prozess zurück. So stapeln sich bei mehreren Updates keine Prozesse.
+    """
+    from creme.updater import RESTART_CODE
+
+    env = {**os.environ, RESTART_ENV: "1"}
+    while True:
+        try:
+            code = subprocess.call([sys.executable, "-m", "creme"], env=env)
+        except KeyboardInterrupt:  # pragma: no cover – Ctrl+C landet beim Kind
+            return 130
+        if code != RESTART_CODE:
+            return code
 
 
 def check() -> int:
@@ -50,7 +72,12 @@ def main() -> int:
 
         app = CremeApp()
         app.run()
-        return app.return_code or 0
+        code = app.return_code or 0
+        from creme.updater import RESTART_CODE
+
+        if code == RESTART_CODE and not os.environ.get(RESTART_ENV):
+            return relaunch()
+        return code
     except Exception:  # letzte Verteidigungslinie: nie ohne Log-Eintrag sterben
         log.exception("Unbehandelter Fehler – creme wird beendet")
         print(f"creme ist abgestürzt. Details: {paths.log_dir() / 'creme.log'}", file=sys.stderr)

@@ -64,7 +64,9 @@ class Registry:
         return merged
 
     def needs_setup(self, plugin_id: str) -> bool:
-        loaded = self.plugins[plugin_id]
+        loaded = self.plugins.get(plugin_id)
+        if loaded is None:  # z.B. der Update-Befehl des Kerns, kein geladenes Plugin
+            return False
         return loaded.plugin.needs_setup(self.store.get(plugin_id), loaded.config)
 
     def update_settings(self, plugin_id: str, values: dict[str, Any]) -> None:
@@ -76,7 +78,8 @@ class Registry:
 
     def config_for(self, command: Command) -> dict[str, Any]:
         assert command.plugin is not None
-        return self.plugins[command.plugin.id].config
+        loaded = self.plugins.get(command.plugin.id)
+        return loaded.config if loaded else dict(command.plugin.defaults)
 
     def add(self, plugin: Plugin, source: str, config: Config) -> None:
         if plugin.id in config.disabled_plugins:
