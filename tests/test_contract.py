@@ -91,3 +91,23 @@ def test_cli_check(capsys, creme_home):
     assert "keine Probleme" in capsys.readouterr().out
     (creme_home / "plugins" / "bad.py").write_text("raise ImportError('nope')", encoding="utf-8")
     assert check() == 1
+
+
+def test_checker_validates_choice_params():
+    p = Plugin("wahl", "Wahl", "Auswahl-Parameter prüfen")
+
+    @p.command("x", "X", "Befehl mit fehlerhaften Auswahl-Parametern.", params=[
+        Param("ohne", "Ohne", kind="choice"),
+        Param("falsch", "Falsch", kind="choice", choices=[("a", "A")], default="b"),
+        Param("viele", "Viele", kind="multi", choices=[("a", "A")], default=["a", "z"]),
+        Param("text", "Text", choices=[("a", "A")]),
+        Param("ok", "Ok", kind="multi", choices=lambda cfg: [], default=["egal"]),
+    ])
+    async def x(ctx): ...
+
+    problems = "\n".join(check_plugin(p))
+    assert "'ohne' vom Typ 'choice' braucht choices" in problems
+    assert "Parameter 'falsch' fehlerhaft" in problems
+    assert "Parameter 'viele' fehlerhaft" in problems
+    assert "'text': choices nur bei Typ" in problems
+    assert "'ok'" not in problems  # Funktionen sind erst zur Laufzeit prüfbar

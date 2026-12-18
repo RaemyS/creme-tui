@@ -137,3 +137,27 @@ def test_pixel_art_half_blocks():
     assert "on" in pixel_art(["A", "B"], {"A": "#111111", "B": "#222222"})
     with pytest.raises(ValueError, match="Palette"):
         pixel_art(["X"], {})
+
+
+def test_param_choice_and_multi():
+    opts = [("beta", "Beta"), ("rc", "RC")]
+    choice = Param("env", "Environment", kind="choice", choices=opts)
+    assert choice.parse("rc", opts) == "rc"
+    assert choice.parse(None, opts) is None and choice.parse("", opts) is None
+    assert choice.parse("egal") == "egal"  # ohne Optionen keine Prüfung
+    with pytest.raises(ValueError, match="ungültige Auswahl"):
+        choice.parse("prod", opts)
+
+    multi = Param("svc", "Services", kind="multi", choices=opts)
+    assert multi.parse(["beta", "rc"], opts) == ["beta", "rc"]
+    assert multi.parse(None, opts) == [] and multi.parse("rc", opts) == ["rc"]
+    with pytest.raises(ValueError, match="unbekannte Auswahl x"):
+        multi.parse(["x"], opts)
+    with pytest.raises(ValueError, match="mindestens eine Auswahl"):
+        Param("svc", "Services", kind="multi", required=True).parse([], opts)
+
+
+def test_param_choices_from_function_get_config():
+    p = Param("reg", "Registry", kind="choice", choices=lambda cfg: [(k, cfg[k]) for k in ("a", "b")])
+    assert p.resolve_choices({"a": "https://a", "b": 2}) == [("a", "https://a"), ("b", "2")]
+    assert Param("x", "X").resolve_choices({}) == []

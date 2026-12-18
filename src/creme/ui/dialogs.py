@@ -14,52 +14,115 @@ from textual.widgets import (Button, Checkbox, Input, Label, Markdown, RadioButt
 from creme.api import Command, Param, Plugin, Setting
 
 
+def resolve_param_choices(
+    command: Command, config: dict[str, Any]
+) -> tuple[dict[str, list[tuple[str, str]]], dict[str, str]]:
+    """Optionen aller Auswahl-Parameter auflösen (darf blockieren → im Thread aufrufen).
+
+    Liefert (Optionen je Parameter, Fehlermeldung je Parameter). Eine fehlerhafte
+    ``choices``-Funktion ergibt eine leere Liste statt eines Absturzes.
+    """
+    choices: dict[str, list[tuple[str, str]]] = {}
+    errors: dict[str, str] = {}
+    for p in command.params:
+        if p.kind not in ("choice", "multi"):
+            continue
+        try:
+            choices[p.name] = p.resolve_choices(config)
+        except Exception as exc:  # noqa: BLE001 – Plugin-Code darf den Dialog nie verhindern
+            choices[p.name] = []
+            errors[p.name] = f"Auswahl konnte nicht geladen werden: {exc}"
+    return choices, errors
+
+
 class ParamDialog(ModalScreen[dict[str, Any] | None]):
-    """Fragt die Parameter eines Befehls ab. Enter im letzten Feld = Ausführen, Esc = Abbrechen."""
+    """Fragt die Parameter eines Befehls ab. Enter im letzten Feld oder Ctrl+S = Ausführen, Esc = Abbrechen."""
 
-    BINDINGS = [Binding("escape", "cancel", "Abbrechen")]
+    BINDINGS = [
+        Binding("escape", "cancel", "Abbrechen"),
+        Binding("ctrl+s", "submit", "Ausführen", priority=True),
+    ]
 
-    def __init__(self, command: Command, config: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        command: Command,
+        config: dict[str, Any],
+        choices: dict[str, list[tuple[str, str]]] | None = None,
+        choice_errors: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(classes="dialog-screen")
         self.command = command
         self.config = config
+        if choices is None:
+            choices, choice_errors = resolve_param_choices(command, config)
+        self.choices = choices
+        self.choice_errors = choice_errors or {}
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
             yield Label(self.command.title, classes="dialog-title")
             yield Static(self.command.description, classes="dialog-text")
             for p in self.command.params:
-                default = p.default_value(self.config)
-                if p.kind == "bool":
-                    yield Checkbox(p.label, bool(default), id=f"p-{p.name}")
-                else:
-                    # Leeres Feld = Standardwert (wie ein weggelassenes Argument in der Shell)
-                    hint = p.placeholder or (f"Standard: {default}" if default not in (None, "") else "")
-                    yield Label(p.label + (" *" if p.required else ""), classes="field-label")
-                    yield Input(
-                        "",
-                        placeholder=hint,
-                        id=f"p-{p.name}",
-                        type={"int": "integer", "float": "number"}.get(p.kind, "text"),
-                    )
-                if p.description:
-                    yield Static(p.description, classes="field-hint")
-                yield Static("", id=f"e-{p.name}", classes="field-error")
+                yield from self._field(p, p.default_value(self.config))
             with Horizontal(classes="dialog-buttons"):
                 yield Button("Ausführen ⏎", variant="primary", id="ok")
                 yield Button("Abbrechen", id="cancel")
 
+    def _field(self, p: Param, default: Any) -> ComposeResult:
+        if p.kind == "bool":
+            yield Checkbox(p.label, bool(default), id=f"p-{p.name}")
+        elif p.kind in ("choice", "multi"):
+            options = self.choices.get(p.name, [])
+            yield Label(p.label + (" *" if p.required else ""), classes="field-label")
+            widget: RadioSet | SelectionList[str]
+            if p.kind == "choice":
+                widget = RadioSet(*(RadioButton(text, value=(v == str(default))) for v, text in options),
+                                  id=f"p-{p.name}", classes="choice-field")
+            else:
+                chosen = {str(v) for v in (default or [])}
+                widget = SelectionList[str](*((text, v, v in chosen) for v, text in options),
+                                            id=f"p-{p.name}", classes="multi-field")
+            widget.disabled = not options
+            yield widget
+            if p.name in self.choice_errors:
+                yield Static(self.choice_errors[p.name], classes="field-error")
+            elif not options:
+                yield Static("Keine Auswahl verfügbar.", classes="field-hint")
+        else:
+            # Leeres Feld = Standardwert (wie ein weggelassenes Argument in der Shell)
+            hint = p.placeholder or (f"Standard: {default}" if default not in (None, "") else "")
+            yield Label(p.label + (" *" if p.required else ""), classes="field-label")
+            yield Input(
+                "",
+                placeholder=hint,
+                id=f"p-{p.name}",
+                type={"int": "integer", "float": "number"}.get(p.kind, "text"),
+            )
+        if p.description:
+            yield Static(p.description, classes="field-hint")
+        yield Static("", id=f"e-{p.name}", classes="field-error")
+
     def on_mount(self) -> None:
-        self.query("Input, Checkbox").first().focus()
+        fields = [w for w in self.query("Input, Checkbox, RadioSet, SelectionList") if not w.disabled]
+        (fields[0] if fields else self.query_one("#ok", Button)).focus()
+
+    def _raw(self, p: Param) -> Any:
+        widget = self.query_one(f"#p-{p.name}")
+        if isinstance(widget, RadioSet):
+            options = self.choices.get(p.name, [])
+            index = widget.pressed_index
+            return options[index][0] if 0 <= index < len(options) else None
+        if isinstance(widget, SelectionList):
+            return list(widget.selected)
+        return widget.value  # type: ignore[attr-defined]
 
     def _collect(self) -> dict[str, Any] | None:
         values: dict[str, Any] = {}
         ok = True
         for p in self.command.params:
-            widget = self.query_one(f"#p-{p.name}")
             error = self.query_one(f"#e-{p.name}", Static)
             try:
-                value = p.parse(widget.value)  # type: ignore[attr-defined]
+                value = p.parse(self._raw(p), self.choices.get(p.name) if p.kind in ("choice", "multi") else None)
                 if value is None:
                     value = p.default_value(self.config)
                     if value is None and p.required:
@@ -88,6 +151,9 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         values = self._collect()
         if values is not None:
             self.dismiss(values)
+
+    def action_submit(self) -> None:
+        self._submit()
 
     def action_cancel(self) -> None:
         self.dismiss(None)

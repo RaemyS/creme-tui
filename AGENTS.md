@@ -61,7 +61,10 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    Werte über `ctx.config["key"]` lesen. Plugins schreiben Einstellungen **nie** selbst.
    Mit `validate=` prüfen und eine verständliche Meldung zurückgeben.
 8. **Einmalige Eingaben pro Aufruf** sind `Param`s (Dialog vor dem Start). Ein leeres Feld bedeutet
-   Standardwert.
+   Standardwert. Steht die Menge möglicher Werte fest (Environment, Services, Ziel), **auswählen statt
+   tippen lassen**: `kind="choice"` (ein Wert) bzw. `kind="multi"` (Liste, auch leer) mit
+   `choices=[(wert, text), …]` oder `choices=lambda config: [...]`. Eine solche Funktion läuft vor
+   dem Dialog in einem Thread, darf also z.B. ein Programm per `subprocess` fragen, gibt aber nichts aus.
 9. **IDs sind stabil**: Plugin-ID, Befehls-ID, Setting-Schlüssel und Aliase sind für Nutzer sichtbar
    und hängen an Verlauf, Hotkeys und `settings.json`. Nicht umbenennen, sondern Neues ergänzen.
 10. **Auffindbarkeit:** Jeder Befehl hat einen kurzen Titel („Notes holen“), eine Beschreibung mit

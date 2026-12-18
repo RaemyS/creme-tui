@@ -31,7 +31,7 @@ from typing import Any
 from creme.api import ID_RE, Plugin
 from creme.runner import OutputLine, RunRecord, execute
 
-PARAM_KINDS = {"str", "int", "float", "bool"}
+PARAM_KINDS = {"str", "int", "float", "bool", "choice", "multi"}
 SETTING_KINDS = {"str", "path", "int", "float", "bool", "list", "choice", "multi"}
 MASCOT_STATES = ("idle", "working", "success", "error", "sleep")
 MAX_MASCOT_WIDTH = 32
@@ -128,6 +128,19 @@ def check_plugin(plugin: Plugin) -> list[str]:
                 bad(f"{where}: Parametername {prm.name!r} ungültig")
             if prm.kind not in PARAM_KINDS:
                 bad(f"{where}: Parameter {prm.name!r} hat unbekannten Typ {prm.kind!r}")
+            if prm.kind in ("choice", "multi"):
+                if prm.choices is None:
+                    bad(f"{where}: Parameter {prm.name!r} vom Typ {prm.kind!r} braucht choices")
+                elif not callable(prm.choices):  # Funktionen erst zur Laufzeit prüfbar
+                    try:
+                        value = prm.default_value(defaults)
+                        if value is not None:
+                            prm.parse(value, prm.resolve_choices(defaults))
+                    except Exception as exc:  # noqa: BLE001
+                        bad(f"{where}: Default von Parameter {prm.name!r} fehlerhaft – {exc}")
+                continue
+            if prm.choices is not None:
+                bad(f"{where}: Parameter {prm.name!r}: choices nur bei Typ 'choice' oder 'multi'")
             try:
                 value = prm.default_value(defaults)
                 if value is not None and prm.kind != "bool":

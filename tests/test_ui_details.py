@@ -208,3 +208,26 @@ def test_no_widget_class_name_collides_with_textual():
                         if isinstance(v, type) and issubclass(v, DOMNode) and v.__module__.startswith("creme")]]
     clashes = sorted(c.__name__ for c in ours if c.__name__ in textual_names)
     assert clashes == []
+
+
+async def test_command_menu_sorts_plugins_by_name(make_app, creme_home):
+    """Plugins erscheinen alphabetisch nach Anzeigename (unabhängig von der Herkunft),
+    die Befehle innerhalb eines Plugins in der vom Plugin definierten Reihenfolge."""
+    (creme_home / "plugins" / "aaa.py").write_text(
+        "from creme.api import Plugin\nplugin = Plugin('aaa', 'Zebra', 'Steht trotz ID zuletzt.')\n"
+        "@plugin.command('zwei', 'Zweiter', 'Wurde zuerst definiert.')\nasync def zwei(ctx): ...\n"
+        "@plugin.command('eins', 'Erster', 'Wurde danach definiert.')\nasync def eins(ctx): ...\n",
+        encoding="utf-8")
+    (creme_home / "plugins" / "zzz.py").write_text(
+        "from creme.api import Plugin\nplugin = Plugin('zzz', 'alpha', 'Kleinschreibung zählt nicht.')\n"
+        "@plugin.command('go', 'Los', 'Ein einfacher Befehl.')\nasync def go(ctx): ...\n",
+        encoding="utf-8")
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        menu = app.query_one("#commands")
+        ids = [menu.get_option_at_index(i).id for i in range(menu.option_count)]
+        headers = [i.removeprefix("plugin:") for i in ids if i and i.startswith("plugin:")]
+        names = [app.registry.plugins[h].plugin.name.casefold() for h in headers]
+        assert names == sorted(names) and headers[0] == "zzz" and headers[-1] == "aaa"
+        assert ids.index("aaa.zwei") < ids.index("aaa.eins")

@@ -51,9 +51,13 @@ __all__ = [
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 Level = Literal["out", "err", "cmd", "info", "step", "success", "warn", "error"]
-ParamKind = Literal["str", "int", "float", "bool"]
+ParamKind = Literal["str", "int", "float", "bool", "choice", "multi"]
 SettingKind = Literal["str", "path", "int", "float", "bool", "list", "choice", "multi"]
 Choices = Sequence[tuple[str, str]]  # (Wert, Anzeigetext)
+
+
+def _normalize_choices(raw: Choices | None) -> list[tuple[str, str]]:
+    return [(str(v), str(label)) for v, label in (raw or ())]
 
 
 class CommandError(Exception):
@@ -69,7 +73,16 @@ class CommandError(Exception):
 
 @dataclass(frozen=True)
 class Param:
-    """Eingabeparameter eines Befehls; wird vor dem Ausführen per Dialog abgefragt."""
+    """Eingabeparameter eines Befehls; wird vor dem Ausführen per Dialog abgefragt.
+
+    Auswahl statt Tippen: ``kind="choice"`` (genau ein Wert, Liste mit Optionsfeldern) bzw.
+    ``kind="multi"`` (beliebig viele Werte, Liste mit Häkchen; Ergebnis ist eine Liste, auch leer).
+    ``choices`` sind (Wert, Anzeigetext)-Paare oder eine Funktion ``choices(config)``, die sie
+    liefert. Eine solche Funktion läuft vor dem Dialog in einem Hintergrund-Thread: Sie darf also
+    langsam sein (z.B. ein Programm aufrufen), aber nichts ausgeben. Wirft sie eine Exception,
+    zeigt der Dialog eine leere Liste mit Fehlerhinweis. ``default`` wählt vor (bei ``multi`` eine
+    Liste). Ohne Auswahl gilt wie bei Textfeldern der Standardwert.
+    """
 
     name: str
     label: str
@@ -78,14 +91,39 @@ class Param:
     default: Any = None  # Wert oder Callable(config) -> Wert
     required: bool = False
     placeholder: str = ""
+    choices: Choices | Callable[[dict[str, Any]], Choices] | None = field(default=None, compare=False)
 
     def default_value(self, config: dict[str, Any]) -> Any:
         return self.default(config) if callable(self.default) else self.default
 
-    def parse(self, raw: Any) -> Any:
-        """Wandelt eine Eingabe in den Zieltyp. Wirft ValueError mit Klartext-Meldung."""
+    def resolve_choices(self, config: dict[str, Any]) -> list[tuple[str, str]]:
+        """Optionen als (Wert, Anzeigetext). Ruft eine ``choices``-Funktion mit der Konfiguration auf."""
+        raw = self.choices(config) if callable(self.choices) else self.choices
+        return _normalize_choices(raw)
+
+    def parse(self, raw: Any, choices: Choices | None = None) -> Any:
+        """Wandelt eine Eingabe in den Zieltyp. Wirft ValueError mit Klartext-Meldung.
+
+        Bei ``choice``/``multi`` prüft ``choices`` (die aufgelösten Optionen) die Auswahl.
+        """
         if self.kind == "bool":
             return bool(raw)
+        if self.kind in ("choice", "multi"):
+            allowed = None if choices is None else {v for v, _ in _normalize_choices(choices)}
+            if self.kind == "multi":
+                items = list(raw) if isinstance(raw, (list, tuple, set)) else ([] if raw in (None, "") else [raw])
+                value = [str(i) for i in items]
+                unknown = [v for v in value if allowed is not None and v not in allowed]
+                if unknown:
+                    raise ValueError(f"„{self.label}“: unbekannte Auswahl {', '.join(unknown)}.")
+                if self.required and not value:
+                    raise ValueError(f"„{self.label}“ braucht mindestens eine Auswahl.")
+                return value
+            if raw in (None, ""):
+                return None  # Aufrufer setzt ggf. den Standardwert ein
+            if allowed is not None and str(raw) not in allowed:
+                raise ValueError(f"„{self.label}“: ungültige Auswahl {raw!r}.")
+            return str(raw)
         text = "" if raw is None else str(raw).strip()
         if not text:
             return None  # Aufrufer setzt ggf. den Standardwert ein

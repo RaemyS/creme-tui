@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import datetime
 from collections.abc import Iterable
@@ -23,7 +24,7 @@ from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
 from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, pick_random
-from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog
+from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, resolve_param_choices
 from creme.ui.palette import CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
 
@@ -344,7 +345,13 @@ class CremeApp(App[int]):
             config = self.registry.config_for(cmd)
             params: dict[str, Any] = {}
             if cmd.params:
-                result = await self.push_screen_wait(ParamDialog(cmd, config))
+                choices, choice_errors = {}, {}
+                if any(p.kind in ("choice", "multi") for p in cmd.params):
+                    # choices-Funktionen dürfen langsam sein (z.B. Programme fragen) → im Thread
+                    topbar.set_status(f"{cmd.title}: Auswahl wird geladen …", busy=True)
+                    choices, choice_errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
+                    topbar.set_status("")
+                result = await self.push_screen_wait(ParamDialog(cmd, config, choices, choice_errors))
                 if result is None:
                     return
                 params = result

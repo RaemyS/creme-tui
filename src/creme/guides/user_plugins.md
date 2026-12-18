@@ -18,6 +18,10 @@ Dieser Ordner enthält **private Plugins** für creme. Jede `*.py`-Datei (oder j
 - Erwartete Fehler mit `raise CommandError("…", hint="…")`.
 - Nutzerspezifische Werte als `Setting` deklarieren (`required=True`, wenn sie für den ersten Lauf
   nötig sind). Dann erscheint automatisch die Erstkonfiguration, später sind sie über Ctrl+E änderbar.
+- Eingaben pro Aufruf sind `Param`s. Feste Wertemengen als Auswahl statt Texteingabe:
+  `Param("env", "Environment", kind="choice", choices=[("beta", "Beta"), ("rc", "RC")])`,
+  mehrere Werte mit `kind="multi"` (ergibt eine Liste). `choices` darf eine Funktion
+  `choices(config)` sein; sie läuft vor dem Dialog in einem Thread und darf langsam sein.
 - Destruktive Befehle brauchen `confirm="…"`.
 - Themes immer als Familie mit dunkler **und** heller Variante:
   `plugin.add_theme_family("id", "Name", dark=Theme(..., dark=True), light=Theme(..., dark=False))`.

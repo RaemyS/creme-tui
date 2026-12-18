@@ -260,7 +260,9 @@ class CommandMenu(OptionList):
             options.append(Option(Text(f"   {update.title}", theme_style(self, "warning", bold=True)),
                                   id=update.full_id))
             keep = update.full_id
-        for loaded in registry.plugins.values():
+        # Plugins alphabetisch nach Anzeigename, Befehle in der Reihenfolge des Plugins
+        by_name = sorted(registry.plugins.values(), key=lambda l: (l.plugin.name.casefold(), l.plugin.id))
+        for loaded in by_name:
             plugin = loaded.plugin
             if not plugin.commands:
                 continue

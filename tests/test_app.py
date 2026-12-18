@@ -16,7 +16,7 @@ async def test_start_navigation_help(make_app):
     async with app.run_test(size=(110, 36)) as pilot:
         await pilot.pause()
         assert app.theme == "faultier"
-        assert app._selected_id() == "obsidian.pull"  # erstes Plugin mit Befehlen (eingebaute vor eigenen)
+        assert app._selected_id() == "demo.double"  # erstes Plugin mit Befehlen, alphabetisch nach Name
         await pilot.press("f1"); await pilot.pause()
         assert isinstance(app.screen, HelpScreen)
         await pilot.press("escape"); await pilot.pause()
@@ -189,3 +189,69 @@ async def test_history_replay(make_app):
         app.query_one("#tabs").active = "tab-history"; await pilot.pause()
         app.query_one("#history").focus(); await pilot.press("enter"); await pilot.pause()
         assert "1000 × 2 = 2000" in output(app)
+
+
+WAHL_PLUGIN = '''
+from creme.api import Param, Plugin
+plugin = Plugin('wahl', 'Wahl', 'Auswahl-Parameter.')
+
+def services(cfg):
+    return [('api', 'API'), ('web', 'Web'), ('db', 'Datenbank')]
+
+def kaputt(cfg):
+    raise RuntimeError('docker fehlt')
+
+@plugin.command('go', 'Auswählen', 'Zeigt die gewählten Werte an.', hotkey='f9', params=[
+    Param('env', 'Environment', kind='choice', choices=[('beta', 'Beta'), ('rc', 'RC')], required=True),
+    Param('svc', 'Services', kind='multi', choices=services, default=['web']),
+    Param('extra', 'Extra', kind='multi', choices=kaputt),
+])
+async def go(ctx):
+    ctx.success(f"{ctx.params['env']}|{','.join(ctx.params['svc'])}|{ctx.params['extra']}")
+
+@plugin.command('leer', 'Ohne Optionen', 'Nur ein Auswahl-Parameter ohne Optionen.', hotkey='f10', params=[
+    Param('env', 'Environment', kind='choice', choices=[], default='beta'),
+])
+async def leer(ctx):
+    ctx.success(f"env={ctx.params['env']}")
+'''
+
+
+async def test_param_dialog_with_choices(make_app, creme_home):
+    from textual.widgets import RadioSet, SelectionList
+
+    (creme_home / "plugins" / "wahl.py").write_text(WAHL_PLUGIN, encoding="utf-8")
+    app = make_app()
+    async with app.run_test(size=(110, 50)) as pilot:
+        await pilot.press("f9")
+        for _ in range(40):  # Optionen werden im Thread geladen
+            await pilot.pause(0.05)
+            if isinstance(app.screen, ParamDialog):
+                break
+        dlg = app.screen
+        assert isinstance(dlg, ParamDialog)
+        assert isinstance(app.focused, RadioSet)  # erstes Feld ist die Auswahl
+        assert list(dlg.query_one("#p-svc", SelectionList).selected) == ["web"]  # Default vorgewählt
+        assert dlg.query_one("#p-extra", SelectionList).disabled
+        assert "docker fehlt" in "\n".join(str(s.render()) for s in dlg.query(".field-error"))
+
+        await pilot.press("ctrl+s"); await pilot.pause()  # Pflichtauswahl fehlt
+        assert isinstance(app.screen, ParamDialog)
+        assert "erforderlich" in str(dlg.query_one("#e-env").render())
+
+        await pilot.press("down", "enter")  # RC wählen
+        dlg.query_one("#p-svc", SelectionList).select("db")
+        await pilot.press("ctrl+s")
+        await wait_idle(app, pilot)
+        assert "rc|web,db|[]" in output(app)
+
+        await pilot.press("f10")
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, ParamDialog):
+                break
+        assert "Keine Auswahl verfügbar" in "\n".join(str(s.render()) for s in app.screen.query(".field-hint"))
+        assert app.focused is app.screen.query_one("#ok")
+        await pilot.press("enter")
+        await wait_idle(app, pilot)
+        assert "env=beta" in output(app)

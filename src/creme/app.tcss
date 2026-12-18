@@ -114,4 +114,4 @@ Footer { background: $panel; }
 .settings-fields { height: 1fr; }
 .list-field { height: 7; }
 .multi-field { height: auto; max-height: 10; }
-.settings RadioSet { width: 100%; }
+.settings RadioSet, .choice-field { width: 100%; }
