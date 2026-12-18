@@ -41,7 +41,7 @@ Screen {
 #commands { border: none; }
 #commands:focus { background: $surface; border: none; background-tint: transparent; }
 #commands > .option-list--option { padding: 0 1; }
-#commands > .option-list--option-disabled { color: $text; }
+#commands > .option-list--option-disabled { color: $secondary; text-style: bold; }
 #commands > .option-list--option-hover { background: $primary 12%; }
 #commands > .option-list--option-highlighted { background: $primary 22%; color: $text; text-style: bold; }
 #commands:focus > .option-list--option-highlighted { background: $primary 38%; }

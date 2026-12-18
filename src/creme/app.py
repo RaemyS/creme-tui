@@ -24,7 +24,7 @@ from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
 from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog
 from creme.ui.palette import CommandsProvider, SettingsProvider, ThemesProvider
-from creme.ui.widgets import CommandList, MascotView, OutputView, TopBar
+from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
 
 log = get_logger("app")
 
@@ -98,7 +98,7 @@ class CremeApp(App[int]):
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
                 yield Static("BEFEHLE", classes="section-title")
-                yield CommandList()
+                yield CommandMenu()
                 yield MascotView(self._mascot(), animations=anim)
             with Vertical(id="main"):
                 yield Static(id="detail")
@@ -112,7 +112,7 @@ class CremeApp(App[int]):
         yield Footer()
 
     def on_mount(self) -> None:
-        commands = self._q(CommandList)
+        commands = self._q(CommandMenu)
         commands.populate(self.registry)
         commands.focus()
         table = self._q("#history", DataTable)
@@ -170,7 +170,6 @@ class CremeApp(App[int]):
         self._q(MascotView).set_mascot(self._mascot())
         self._q(OutputView).rerender()
         self._q(TopBar).refresh_theme()
-        self._q(CommandList).populate(self.registry)
         self._update_detail()
 
     def action_pick_theme(self) -> None:
@@ -209,7 +208,7 @@ class CremeApp(App[int]):
             self.request_run(data)
 
     def _selected_id(self) -> str | None:
-        return self._q(CommandList).selected_id
+        return self._q(CommandMenu).selected_id
 
     def _update_detail(self) -> None:
         detail = self._q("#detail", Static)

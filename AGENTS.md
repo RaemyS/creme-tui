@@ -153,6 +153,10 @@ Eine Änderung ist erst fertig, wenn **alles** davon erfüllt ist:
   - Keine privaten Methoden oder Attribute so benennen wie Textual-Interna (`_render`, `_animate`,
     `_update` …). Das Überschreiben bricht still. `test_no_accidental_overrides_of_textual_internals`
     wacht darüber.
+  - Eigene Widget-Klassen **nie wie Textual-Widgets benennen** (z.B. `CommandList`, `Header`,
+    `Footer`). CSS-Typselektoren gelten nach Klassenname, fremde Styles greifen dann mit.
+    So verschwand die Befehlsliste nach einem Theme-Wechsel.
+    `test_no_widget_class_name_collides_with_textual` wacht darüber.
   - In `CremeApp` Widgets über `self._q(...)` abfragen, nicht über `self.query_one`, sonst schlägt
     es fehl, wenn ein Dialog oder die Palette offen ist.
   - Dialoge, die auf eine Antwort warten (`push_screen_wait`), nur innerhalb von `@work`-Workern.

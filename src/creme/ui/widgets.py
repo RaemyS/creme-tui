@@ -97,12 +97,18 @@ class TopBar(Horizontal):
             text = Text(self._status, theme_style(self, "foreground", dim=True))
         self.query_one("#status", Static).update(text)
 
+    WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
     def _render_clock(self) -> None:
-        self.query_one("#clock", Static).update(datetime.now().strftime("%H:%M "))
+        now = datetime.now()
+        text = Text(f"{self.WEEKDAYS[now.weekday()]} {now:%d.%m.%Y}  ", theme_style(self, "foreground", dim=True))
+        text.append(f"{now:%H:%M} ", theme_style(self, "foreground"))
+        self.query_one("#clock", Static).update(text)
 
     def refresh_theme(self) -> None:
         self._render_logo()
         self._render_status()
+        self._render_clock()
 
 
 # --------------------------------------------------------------------------- Maskottchen
@@ -168,7 +174,7 @@ class MascotView(Static):
             return
         frames = self.mascot.frames_for(self.state)
         art = frames[self._frame % len(frames)]
-        bubble = f"\n[$text-muted]»[/] [italic]{self._quip}[/]" if self._quip else ""
+        bubble = f"\n\n[$text-muted]»[/] [italic]{self._quip}[/]" if self._quip else ""
         try:
             self.update(art + bubble)
         except Exception:  # noqa: BLE001 – kaputtes Theme-Markup darf nicht crashen
@@ -178,11 +184,18 @@ class MascotView(Static):
 # --------------------------------------------------------------------------- Befehlsliste
 
 
-class CommandList(OptionList):
+class CommandMenu(OptionList):
     """Befehle gruppiert nach Plugin: Abschnittskopf, eingerückte Befehle, Leerzeile dazwischen.
 
     Kopfzeilen und Abstände sind deaktivierte Einträge – die Navigation überspringt sie.
     Option-ID = full_id des Befehls.
+
+    Die Einträge enthalten bewusst keine Theme-Farben: Farben kommen per CSS aus den
+    Theme-Variablen, ein Theme-Wechsel braucht keinen Neuaufbau.
+
+    Achtung Name: NICHT „CommandList“ – so heisst die Ergebnisliste der Textual-Palette.
+    CSS-Typselektoren gelten nach Klassenname; deren Regeln (max-height: 70vh …) liessen
+    diese Liste nach einem Theme-Wechsel verschwinden.
     """
 
     def __init__(self) -> None:
@@ -190,8 +203,6 @@ class CommandList(OptionList):
 
     def populate(self, registry: Registry) -> None:
         keep = self.selected_id
-        muted = theme_style(self, "foreground", dim=True)
-        head = theme_style(self, "secondary", bold=True)
         options: list[Option] = []
         for loaded in registry.plugins.values():
             plugin = loaded.plugin
@@ -199,15 +210,14 @@ class CommandList(OptionList):
                 continue
             if options:
                 options.append(Option("", disabled=True))
-            options.append(Option(Text.assemble((f"{plugin.icon}  ", theme_style(self, "primary")),
-                                                (plugin.name.upper(), head)),
+            options.append(Option(Text(f"{plugin.icon}  {plugin.name.upper()}"),
                                   id=f"plugin:{plugin.id}", disabled=True))
             for cmd in plugin.commands:
                 row = Table.grid(expand=True, padding=0)
                 row.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
                 row.add_column(justify="right", no_wrap=True)
                 key = registry.key_for(cmd.full_id)
-                row.add_row(Text("   " + cmd.title), Text(key.upper() if key else "", muted))
+                row.add_row(Text("   " + cmd.title), Text(key.upper() if key else "", "dim"))
                 options.append(Option(row, id=cmd.full_id))
         self.set_options(options)
         if not self.select_command(keep or ""):

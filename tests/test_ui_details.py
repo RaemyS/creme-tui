@@ -78,7 +78,7 @@ def test_no_accidental_overrides_of_textual_internals():
     from creme.app import CremeApp
     from creme.ui import dialogs, widgets
 
-    classes = [CremeApp, widgets.TopBar, widgets.MascotView, widgets.CommandList, widgets.OutputView,
+    classes = [CremeApp, widgets.TopBar, widgets.MascotView, widgets.CommandMenu, widgets.OutputView,
                dialogs.ParamDialog, dialogs.ConfirmDialog, dialogs.HelpScreen, dialogs.SettingsDialog]
     clashes = []
     for cls in classes:
@@ -159,3 +159,52 @@ def test_mascot_frames_are_pixel_art_and_consistent():
             lines = Content.from_markup(f).plain.split("\n")
             sizes.add((len(lines), max(len(l) for l in lines)))
     assert sizes == {(11, 24)}  # alle Frames gleich gross → kein Springen
+
+
+async def test_command_list_survives_theme_switch_via_palette(make_app):
+    """Regression: Nach einem Theme-Wechsel über Ctrl+T war die Befehlsliste leer."""
+    from textual.widgets import OptionList
+    app = make_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause()
+        app.query_one("#commands").select_command("obsidian.push")
+        await pilot.press("ctrl+t"); await pilot.pause(0.4)
+        await pilot.press(*"hell"); await pilot.pause(0.4)
+        await pilot.press("enter"); await pilot.pause(0.5)
+        assert app.theme == "faultier-hell"
+        lst = app.query_one("#commands", OptionList)
+        assert lst.option_count > 10
+        assert app._selected_id() == "obsidian.push"          # Auswahl bleibt erhalten
+        screen_text = "\n".join("".join(seg.text for seg in strip)
+                                for strip in app.screen._compositor.render_strips())
+        assert "Notes holen" in screen_text and "OBSIDIAN NOTES" in screen_text
+
+
+def test_no_widget_class_name_collides_with_textual():
+    """Textual-CSS-Typselektoren gelten nach Klassenname. Heisst ein eigenes Widget wie ein
+    Textual-Widget (z.B. „CommandList“ der Palette), greifen fremde Styles – so verschwand die
+    Befehlsliste nach einem Theme-Wechsel."""
+    import importlib
+    import pkgutil
+
+    import textual
+    from textual.dom import DOMNode
+    from creme.app import CremeApp
+    from creme.ui import dialogs, widgets
+
+    for info in pkgutil.walk_packages(textual.__path__, "textual."):
+        try:
+            importlib.import_module(info.name)
+        except Exception:  # noqa: BLE001 – optionale Module ohne Abhängigkeiten
+            pass
+
+    def subclasses(cls):
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from subclasses(sub)
+
+    textual_names = {c.__name__ for c in subclasses(DOMNode) if c.__module__.startswith("textual")}
+    ours = [CremeApp, *[v for m in (widgets, dialogs) for v in vars(m).values()
+                        if isinstance(v, type) and issubclass(v, DOMNode) and v.__module__.startswith("creme")]]
+    clashes = sorted(c.__name__ for c in ours if c.__name__ in textual_names)
+    assert clashes == []
