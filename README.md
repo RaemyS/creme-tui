@@ -38,7 +38,10 @@ uv tool install --editable C:\Projects\tools\creme-tui
 | ✎ **Obsidian Notes** | Notes holen (`ndown`), Notes hochladen (`nup`), Konflikte lösen (`nfix`), Status, In Obsidian öffnen |
 | ✈ **Flight Simulator 24** | Luftdruck hPa → inHg (`fs24-convert-pressure`), inHg → hPa |
 | ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen |
-| ❦ **Faultier-Themes** | „Faultier (dunkel)“ und „Faultier (hell)“ mit animiertem Maskottchen |
+| ❦ **Faultier-Themes** | „Faultier (dunkel/hell)“, Standard-Theme mit dem Faultier am Ast |
+| ∿ **Spaghettimonster-Themes** | Das Fliegende Spaghettimonster, ab und an als Pirat (Dreispitz, Augenklappe, Hakenhand, Holzbein – „Arrr!“) |
+| ⌓ **Teekannen-Themes** | Russells Teekanne im Orbit, antwortet ab und an mit HTTP 418 |
+| ✧ **Einhorn-Themes** | Das Unsichtbare Rosa Einhorn – meistens nur ein Schimmer |
 
 ### Einstellungen & Erstkonfiguration
 

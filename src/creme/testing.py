@@ -182,6 +182,11 @@ def _check_theme(spec: Any) -> list[str]:
                 problems.append(f"{where}: Frame {state}[{i}] ist {width} Zellen breit (max {MAX_MASCOT_WIDTH})")
         if len(heights) > 1:
             problems.append(f"{where}: Frames von {state!r} sind unterschiedlich hoch (Flackern)")
+    for state, mapping in mascot.frame_quips.items():
+        count = len(mascot.frames.get(state, []))
+        bad_idx = [i for i in mapping if not 0 <= i < count]
+        if state not in mascot.frames or bad_idx:
+            problems.append(f"{where}: frame_quips für {state!r} verweist auf fehlende Frames {bad_idx}")
     for state, value in mascot.interval.items():
         if value < 0.05:
             problems.append(f"{where}: Intervall für {state!r} zu klein ({value}s)")

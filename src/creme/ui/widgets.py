@@ -174,7 +174,8 @@ class MascotView(Static):
             return
         frames = self.mascot.frames_for(self.state)
         art = frames[self._frame % len(frames)]
-        bubble = f"\n\n[$text-muted]»[/] [italic]{self._quip}[/]" if self._quip else ""
+        quip = self.mascot.quip_for(self.state, self._frame) or self._quip
+        bubble = f"\n\n[$text-muted]»[/] [italic]{quip}[/]" if quip else ""
         try:
             self.update(art + bubble)
         except Exception:  # noqa: BLE001 – kaputtes Theme-Markup darf nicht crashen

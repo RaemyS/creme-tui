@@ -131,7 +131,11 @@ Themes sind Plugins. Vorlage: `plugins/faultier.py`.
     East-Asian-Wide-Zeichen (z.B. `﹏︵`), die je nach Terminal verrutschen.
   - Intervalle ≥ 0.2 s empfohlen (Minimum 0.05 s). Animationen sind dezent und lenken nicht ab.
     `animations = false` muss weiterhin eine ruhige Oberfläche ergeben.
-  - `quips` mit kurzen, freundlichen Sprüchen pro Zustand.
+  - `quips` mit kurzen, freundlichen Sprüchen pro Zustand. Soll ein bestimmter Frame immer
+    denselben Text zeigen (z.B. Piratenmodus → „Arrr!“), `frame_quips={"idle": {12: "Arrr!"}}`
+    verwenden. `creme check` prüft, ob die Frame-Indizes existieren.
+  - Weitere Vorlagen: `plugins/spaghetti.py` (prozedural, Kostüm-Frames), `plugins/teekanne.py`
+    (Sterne, Einlagen), `plugins/einhorn.py` (Theme-Variablen in der Palette, z.B. `$panel`).
 - Beide Varianten (dunkel/hell) visuell prüfen, z.B. per Snapshot-Test.
 
 ## 6. Tests – Definition of Done

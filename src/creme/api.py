@@ -227,6 +227,13 @@ class Mascot:
     frames: dict[str, list[str]]
     interval: dict[str, float] = field(default_factory=dict)
     quips: dict[str, list[str]] = field(default_factory=dict)
+    # Optional: fester Spruch für einzelne Frames, z.B. {"idle": {12: "Arrr!"}}. Solange ein
+    # solcher Frame zu sehen ist, ersetzt er den zufälligen Spruch des Zustands.
+    frame_quips: dict[str, dict[int, str]] = field(default_factory=dict)
+
+    def quip_for(self, state: str, frame: int) -> str | None:
+        frames = self.frames_for(state)
+        return self.frame_quips.get(state if state in self.frames else "idle", {}).get(frame % len(frames))
 
     def frames_for(self, state: str) -> list[str]:
         return self.frames.get(state) or self.frames.get("idle") or [""]

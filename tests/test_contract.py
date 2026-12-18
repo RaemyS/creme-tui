@@ -22,7 +22,7 @@ def _registry(tmp_path_factory=None):
     return REGISTRY
 
 
-BUILTIN = ["faultier", "fs24", "obsidian", "system"]
+BUILTIN = ["einhorn", "faultier", "fs24", "obsidian", "spaghetti", "system", "teekanne"]
 
 
 def test_all_builtin_plugins_load():
