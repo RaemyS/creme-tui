@@ -42,6 +42,7 @@ uv tool install --editable C:\Projects\tools\creme-tui
 | ∿ **Spaghettimonster-Themes** | Das Fliegende Spaghettimonster mit wackelnden Nudelärmchen |
 | ⌓ **Teekannen-Themes** | Russells Teekanne im Orbit zwischen Erde und Mars |
 | ✧ **Einhorn-Themes** | Das Unsichtbare Rosa Einhorn – meistens nur ein Schimmer |
+| ᐃ **Island-Themes** | Nordlicht und Gletscher – mit einem Papageitaucher auf dem Lavafelsen |
 
 Jedes Maskottchen hat einen seltenen Spezialauftritt, der überraschen soll. Was genau passiert,
 wird hier nicht verraten.

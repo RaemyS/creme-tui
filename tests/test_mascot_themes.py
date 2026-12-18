@@ -10,7 +10,7 @@ from creme.registry import discover
 from creme.config import Config
 from creme.testing import check_plugin
 
-THEMES = ["faultier", "spaghetti", "teekanne", "einhorn"]
+THEMES = ["faultier", "spaghetti", "teekanne", "einhorn", "island"]
 
 
 @pytest.mark.parametrize("module", THEMES)
@@ -40,6 +40,7 @@ def test_all_four_families_registered():
 
 @pytest.mark.parametrize("module,quip", [
     ("faultier", "Mojito"), ("spaghetti", "Arrr!"), ("teekanne", "HTTP 418"), ("einhorn", "Regenbogen"),
+    ("island", "Strokkur"),
 ])
 def test_every_mascot_has_a_rare_special(module, quip):
     mascot = importlib.import_module(f"creme.plugins.{module}").MASCOT
@@ -139,3 +140,15 @@ async def test_special_triggers_rarely_after_idle_cycle(make_app, monkeypatch):
             assert view.state == "idle"                    # nur am Ende eines Durchlaufs
         view._next_frame()
         assert view.state == "special" and "418" in str(view.render())
+
+
+def test_puffin_is_launched_out_of_the_picture():
+    from creme.plugins import island
+    frames = island.MASCOT.special.frames
+    beak = island.PALETTE["B"]
+    water = island.PALETTE["A"]
+    assert beak in frames[0]                                  # steht zuerst auf dem Felsen
+    assert any(water in f and beak in f for f in frames)      # Geysir hebt ihn an
+    gone = [f for f in frames if beak not in f]
+    assert gone and any(water in f for f in gone)             # weg – nur noch Wasser
+    assert island.PALETTE["q"] in frames[-1]                  # zum Schluss schwebt eine Feder
