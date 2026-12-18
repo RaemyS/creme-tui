@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 from textual.theme import Theme
 
-from creme.api import Mascot, Plugin, ThemeSpec, pixel_art
+from creme.api import Mascot, Plugin, pixel_art
 
 plugin = Plugin(
     id="faultier",
@@ -253,9 +253,11 @@ MASCOT = Mascot(
 
 # --------------------------------------------------------------------------- Themes
 
-plugin.add_theme(ThemeSpec(
-    Theme(
-        name="faultier",
+plugin.add_theme_family(
+    "faultier",
+    "Faultier",
+    dark=Theme(
+        name="faultier",        # Name bleibt stabil (gespeicherte Theme-Wahl)
         primary="#9CCB7A",      # Moos
         secondary="#C49A6C",    # Fell
         accent="#F4DDB0",       # Creme
@@ -268,13 +270,7 @@ plugin.add_theme(ThemeSpec(
         error="#F07A6A",
         dark=True,
     ),
-    label="Faultier (dunkel)",
-    description="Waldnacht mit Moos und Creme.",
-    mascot=MASCOT,
-))
-
-plugin.add_theme(ThemeSpec(
-    Theme(
+    light=Theme(
         name="faultier-hell",
         primary="#4E7A34",
         secondary="#8A5E3B",
@@ -288,7 +284,7 @@ plugin.add_theme(ThemeSpec(
         error="#BF4336",
         dark=False,
     ),
-    label="Faultier (hell)",
-    description="Sonniger Morgen am Ast – hoher Kontrast.",
+    dark_description="Waldnacht mit Moos und Creme.",
+    light_description="Sonniger Morgen am Ast – hoher Kontrast.",
     mascot=MASCOT,
-))
+)

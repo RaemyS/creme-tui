@@ -106,22 +106,35 @@ async def greet(ctx: CommandContext) -> None:
 
 ## Ein Theme schreiben
 
-Themes sind ebenfalls Plugins (siehe `src/creme/plugins/faultier.py`):
+Themes sind ebenfalls Plugins (siehe `src/creme/plugins/faultier.py`). **Jedes Theme braucht
+eine dunkle und eine helle Variante**, sonst wird es nicht geladen:
 
 ```python
 from textual.theme import Theme
-from creme.api import Plugin, ThemeSpec, Mascot
+from creme.api import Plugin, Mascot, pixel_art
 
-plugin = Plugin(id="mein-theme", name="Mein Theme")
-plugin.add_theme(ThemeSpec(
-    Theme(name="nacht", primary="#88C0D0", secondary="#B48EAD", accent="#EBCB8B",
-          background="#1E222A", surface="#252A33", panel="#2E3440", dark=True),
-    label="Nacht",
-    mascot=Mascot(frames={"idle": ["(•ᴗ•)", "(-ᴗ-)"]}, quips={"idle": ["Hi!"]}),
-))
+plugin = Plugin(id="nacht", name="Nacht-Theme", description="Kühles Blau.")
+plugin.add_theme_family(
+    "nacht", "Nacht",
+    dark=Theme(name="nacht", primary="#88C0D0", accent="#EBCB8B", foreground="#E5E9F0",
+               background="#1E222A", surface="#252A33", panel="#2E3440", dark=True),
+    light=Theme(name="nacht-hell", primary="#3B6E8F", accent="#A0721D", foreground="#1E222A",
+                background="#F2F4F8", surface="#E6EAF0", panel="#D8DEE9", dark=False),
+    mascot=Mascot(frames={"idle": [pixel_art([".AA.", "AAAA"], {"A": "#88C0D0"})]}),
+)
 ```
 
-Maskottchen-Zustände: `idle`, `working`, `success`, `error`, `sleep`. Frames sind Textual-Markup (`[$accent]…[/]`). Mit `animations = false` in der config.toml bleibt die Oberfläche ruhig.
+- Maskottchen-Zustände: `idle`, `working`, `success`, `error`, `sleep`. Für Pixel-Art gibt es `pixel_art(raster, palette)`.
+- Der Kontrast Schrift/Hintergrund muss mindestens 4,5:1 betragen. `creme check` prüft das.
+- Mit `animations = false` in der config.toml bleibt die Oberfläche ruhig.
+
+### Zufalls-Theme
+
+Unter Ctrl+P → **„Einstellungen: Darstellung“** (oder in der Theme-Auswahl Ctrl+T →
+„Zufall & Ausschlüsse …“) lässt sich einstellen:
+- ob bei jedem Start zufällig ein Theme gewählt wird,
+- welche Varianten in Frage kommen: hell und dunkel, nur dunkel oder nur hell,
+- welche Themes vom Zufall ausgeschlossen sind.
 
 ## Tests & Qualität
 

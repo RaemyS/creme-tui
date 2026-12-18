@@ -32,9 +32,28 @@ from creme.api import ID_RE, Plugin
 from creme.runner import OutputLine, RunRecord, execute
 
 PARAM_KINDS = {"str", "int", "float", "bool"}
-SETTING_KINDS = {"str", "path", "int", "float", "bool", "list"}
+SETTING_KINDS = {"str", "path", "int", "float", "bool", "list", "choice", "multi"}
 MASCOT_STATES = ("idle", "working", "success", "error", "sleep")
 MAX_MASCOT_WIDTH = 32
+MIN_CONTRAST = 4.5  # WCAG AA für normalen Text
+
+
+def theme_contrast(theme: Any) -> float | None:
+    """Kontrastverhältnis foreground/background eines Themes (None, wenn nicht gesetzt)."""
+    from textual.color import Color
+
+    if not theme.foreground or not theme.background:
+        return None
+
+    def luminance(c: Color) -> float:
+        def ch(v: int) -> float:
+            v = v / 255
+            return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+        return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+
+    a, b = luminance(Color.parse(theme.foreground)), luminance(Color.parse(theme.background))
+    hi, lo = max(a, b), min(a, b)
+    return (hi + 0.05) / (lo + 0.05)
 
 
 def check_plugin(plugin: Plugin) -> list[str]:
@@ -67,10 +86,15 @@ def check_plugin(plugin: Plugin) -> list[str]:
             continue
         if not st.label.strip():
             bad(f"{where}: Label fehlt")
+        if st.kind in ("choice", "multi") and st.choices is None:
+            bad(f"{where}: Typ {st.kind!r} braucht choices")
+            continue
+        if st.kind in ("choice", "multi") and callable(st.choices):
+            continue  # Auswahl steht erst zur Laufzeit fest → Default nicht prüfbar
         if st.default is not None and not st.must_exist:
             # Default muss den eigenen Parser/Validator bestehen (Roundtrip über das Textfeld)
             try:
-                st.parse(st.default if st.kind in ("bool", "list") else st.to_text(st.default))
+                st.parse(st.default if st.kind in ("bool", "list", "multi") else st.to_text(st.default))
             except ValueError as exc:
                 bad(f"{where}: Standardwert ungültig – {exc}")
         if st.validate is not None and not callable(st.validate):
@@ -111,7 +135,10 @@ def check_plugin(plugin: Plugin) -> list[str]:
             except Exception as exc:  # noqa: BLE001
                 bad(f"{where}: Default von Parameter {prm.name!r} fehlerhaft – {exc}")
 
-    # ---- Themes
+    # ---- Themes: Pflicht ist je Familie genau eine dunkle und eine helle Variante
+    from creme.themes import validate_families
+
+    problems.extend(f"{p} {m}" for m in validate_families(plugin.themes)[1])
     for spec in plugin.themes:
         problems.extend(f"{p} {m}" for m in _check_theme(spec))
     return problems
@@ -128,6 +155,11 @@ def _check_theme(spec: Any) -> list[str]:
         spec.theme.to_color_system()
     except Exception as exc:  # noqa: BLE001
         problems.append(f"{where}: Farben ungültig – {exc}")
+    else:
+        ratio = theme_contrast(spec.theme)
+        if ratio is not None and ratio < MIN_CONTRAST:
+            problems.append(f"{where}: Kontrast Schrift/Hintergrund nur {ratio:.1f}:1 "
+                            f"(mindestens {MIN_CONTRAST}:1 für gute Lesbarkeit)")
     mascot = spec.mascot
     if mascot is None:
         return problems

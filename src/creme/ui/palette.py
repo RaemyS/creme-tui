@@ -41,7 +41,7 @@ class CommandsProvider(Provider):
 class ThemesProvider(Provider):
     def _entries(self):
         app: CremeApp = self.app  # type: ignore[assignment]
-        for spec in app.registry.themes.values():
+        for spec in sorted(app.registry.themes.values(), key=lambda s: (s.family_label.lower(), s.variant)):
             mark = " ●" if app.theme == spec.name else ""
             yield f"Theme: {spec.label}{mark}", spec.description, spec.name
 
@@ -49,6 +49,8 @@ class ThemesProvider(Provider):
         app: CremeApp = self.app  # type: ignore[assignment]
         for text, help_text, name in self._entries():
             yield DiscoveryHit(text, lambda n=name: app.apply_theme(n), help=help_text)
+        yield DiscoveryHit("Theme: Zufall & Ausschlüsse …", app.action_appearance,
+                           help="Einstellungen: Zufälliges Theme beim Start, Varianten, Ausschlüsse")
 
     async def search(self, query: str) -> Hits:
         app: CremeApp = self.app  # type: ignore[assignment]
@@ -58,11 +60,17 @@ class ThemesProvider(Provider):
             if score > 0:
                 yield Hit(score, matcher.highlight(text), lambda n=name: app.apply_theme(n),
                           text=text, help=help_text)
+        extra = "Theme: Zufall & Ausschlüsse …"
+        if (score := matcher.match(extra)) > 0:
+            yield Hit(score * 0.9, matcher.highlight(extra), app.action_appearance, text=extra,
+                      help="Einstellungen: Zufälliges Theme beim Start, Varianten, Ausschlüsse")
 
 
 class SettingsProvider(Provider):
     def _entries(self):
         app: CremeApp = self.app  # type: ignore[assignment]
+        yield ("Einstellungen: ◐ Darstellung (Zufalls-Theme)",
+               "Zufälliges Theme bei jedem Start, Varianten (hell/dunkel), Themes ausschliessen", "creme")
         for loaded in app.registry.plugins.values():
             p = loaded.plugin
             if p.settings:
@@ -72,7 +80,7 @@ class SettingsProvider(Provider):
     async def discover(self) -> Hits:
         app: CremeApp = self.app  # type: ignore[assignment]
         for text, help_text, pid in self._entries():
-            yield DiscoveryHit(text, lambda i=pid: app.action_settings(i), help=help_text)
+            yield DiscoveryHit(text, lambda i=pid: self._open(i), help=help_text)
 
     async def search(self, query: str) -> Hits:
         app: CremeApp = self.app  # type: ignore[assignment]
@@ -80,5 +88,12 @@ class SettingsProvider(Provider):
         for text, help_text, pid in self._entries():
             score = matcher.match(text)
             if score > 0:
-                yield Hit(score, matcher.highlight(text), lambda i=pid: app.action_settings(i),
+                yield Hit(score, matcher.highlight(text), lambda i=pid: self._open(i),
                           text=text, help=help_text)
+
+    def _open(self, plugin_id: str) -> None:
+        app: CremeApp = self.app  # type: ignore[assignment]
+        if plugin_id == "creme":
+            app.action_appearance()
+        else:
+            app.action_settings(plugin_id)

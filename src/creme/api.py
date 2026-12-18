@@ -51,7 +51,8 @@ __all__ = [
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 Level = Literal["out", "err", "cmd", "info", "step", "success", "warn", "error"]
 ParamKind = Literal["str", "int", "float", "bool"]
-SettingKind = Literal["str", "path", "int", "float", "bool", "list"]
+SettingKind = Literal["str", "path", "int", "float", "bool", "list", "choice", "multi"]
+Choices = Sequence[tuple[str, str]]  # (Wert, Anzeigetext)
 
 
 class CommandError(Exception):
@@ -119,6 +120,13 @@ class Setting:
     required: bool = False
     must_exist: bool = False  # nur 'path': Pfad muss existieren
     validate: Callable[[Any], str | None] | None = field(default=None, compare=False)
+    # nur 'choice' (genau ein Wert) und 'multi' (Liste von Werten): erlaubte Werte als
+    # (Wert, Anzeigetext). Darf eine Funktion sein, wenn die Auswahl erst zur Laufzeit feststeht.
+    choices: Choices | Callable[[], Choices] | None = field(default=None, compare=False)
+
+    def resolve_choices(self) -> list[tuple[str, str]]:
+        raw = self.choices() if callable(self.choices) else (self.choices or ())
+        return [(str(v), str(label)) for v, label in raw]
 
     def to_text(self, value: Any) -> str:
         """Wert → Text für ein Eingabefeld (Listen: ein Eintrag pro Zeile)."""
@@ -132,6 +140,24 @@ class Setting:
         """Eingabe → Wert inkl. Prüfung. Wirft ValueError mit Klartext-Meldung."""
         if self.kind == "bool":
             value: Any = bool(raw)
+        elif self.kind == "choice":
+            allowed = [v for v, _ in self.resolve_choices()]
+            value = None if raw in (None, "") else str(raw)
+            if value is None:
+                if self.required:
+                    raise ValueError(f"„{self.label}“: bitte eine Option wählen.")
+                return None
+            if value not in allowed:
+                raise ValueError(f"„{self.label}“: ungültige Auswahl {value!r}.")
+        elif self.kind == "multi":
+            allowed = {v for v, _ in self.resolve_choices()}
+            items = list(raw) if isinstance(raw, (list, tuple, set)) else ([] if not raw else [raw])
+            value = [str(i) for i in items]
+            unknown = [v for v in value if v not in allowed]
+            if unknown:
+                raise ValueError(f"„{self.label}“: unbekannte Auswahl {', '.join(unknown)}.")
+            if self.required and not value:
+                raise ValueError(f"„{self.label}“ braucht mindestens eine Auswahl.")
         elif self.kind == "list":
             items = raw if isinstance(raw, (list, tuple)) else str(raw or "").splitlines()
             value = [str(i).strip() for i in items if str(i).strip()]
@@ -255,14 +281,25 @@ def pixel_art(rows: Sequence[str], palette: dict[str, str], transparent: str = "
 
 @dataclass
 class ThemeSpec:
+    """Eine Theme-Variante. Jedes Theme ist eine *Familie* aus genau einer dunklen und einer
+    hellen Variante – am einfachsten mit :meth:`Plugin.add_theme_family` anlegen.
+    Unvollständige Familien werden beim Laden abgewiesen."""
+
     theme: Theme
     label: str
     description: str = ""
     mascot: Mascot | None = None
+    family: str | None = None       # gemeinsame ID beider Varianten, z.B. "faultier"
+    family_label: str = ""          # Anzeigename der Familie, z.B. "Faultier"
 
     @property
     def name(self) -> str:
         return self.theme.name
+
+    @property
+    def variant(self) -> str:
+        """'dark' oder 'light' – abgeleitet aus Theme.dark."""
+        return "dark" if self.theme.dark else "light"
 
 
 # --------------------------------------------------------------------------- Plugin
@@ -339,7 +376,27 @@ class Plugin:
         return any(effective.get(st.key) in (None, "", []) for st in required)
 
     def add_theme(self, spec: ThemeSpec) -> None:
+        """Einzelne Variante hinzufügen (mit ``family``). Bevorzugt: :meth:`add_theme_family`."""
         self.themes.append(spec)
+
+    def add_theme_family(
+        self,
+        family: str,
+        label: str,
+        *,
+        dark: Theme,
+        light: Theme,
+        description: str = "",
+        dark_description: str = "",
+        light_description: str = "",
+        mascot: Mascot | None = None,
+    ) -> None:
+        """Ein Theme mit dunkler und heller Variante registrieren (Pflicht für jedes Theme)."""
+        if not ID_RE.match(family):
+            raise ValueError(f"Ungültige Theme-Familien-ID {family!r}")
+        for theme, variant, text in ((dark, "dunkel", dark_description), (light, "hell", light_description)):
+            self.themes.append(ThemeSpec(theme, f"{label} ({variant})", text or description, mascot,
+                                         family=family, family_label=label))
 
 
 # --------------------------------------------------------------------------- Laufzeit-Kontext

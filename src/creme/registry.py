@@ -26,6 +26,7 @@ from creme.api import Command, Plugin, ThemeSpec
 from creme.config import Config
 from creme.logs import get_logger
 from creme.settings import SettingsStore
+from creme.themes import validate_families
 
 log = get_logger("plugins")
 ENTRY_POINT_GROUP = "creme.plugins"
@@ -91,15 +92,26 @@ class Registry:
         if clash:
             raise ValueError(f"Theme-Name(n) bereits vergeben: {', '.join(clash)}")
 
+        # Nur vollständige Theme-Familien (hell + dunkel) werden registriert. Unvollständige
+        # werden gemeldet, die übrigen Bestandteile des Plugins bleiben nutzbar.
+        valid_themes, theme_problems = validate_families(plugin.themes)
+        known_families = {s.family for s in self.themes.values()}
+        for family in {s.family for s in valid_themes} & known_families:
+            theme_problems.append(f"Theme-Familie {family!r} ist bereits von einem anderen Plugin belegt.")
+            valid_themes = [s for s in valid_themes if s.family != family]
+        for message in theme_problems:
+            log.error("Plugin %s (%s): %s", plugin.id, source, message)
+            self.errors.append(LoadError(f"{source} (Theme)", message))
+
         toml = config.plugin_config(plugin.id, {})
         self.plugins[plugin.id] = LoadedPlugin(plugin, source, self._effective(plugin, toml), toml)
         for cmd in plugin.commands:
             self.commands[cmd.full_id] = cmd
-        for spec in plugin.themes:
+        for spec in valid_themes:
             self.themes[spec.name] = spec
         log.info(
-            "Plugin %s v%s geladen (%s): %d Befehle, %d Themes",
-            plugin.id, plugin.version, source, len(plugin.commands), len(plugin.themes),
+            "Plugin %s v%s geladen (%s): %d Befehle, %d Theme-Varianten",
+            plugin.id, plugin.version, source, len(plugin.commands), len(valid_themes),
         )
 
     def resolve_hotkeys(self, overrides: dict[str, str]) -> None:

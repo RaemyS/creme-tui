@@ -97,15 +97,27 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
 
 ## 5. Vorgehen: neues Theme
 
-Themes sind Plugins mit `plugin.add_theme(ThemeSpec(...))`. Vorlage: `plugins/faultier.py`.
+Themes sind Plugins. Vorlage: `plugins/faultier.py`.
+
+- **Pflicht: Jedes Theme ist eine Familie mit genau einer dunklen UND einer hellen Variante.**
+  Am einfachsten mit `plugin.add_theme_family("id", "Name", dark=Theme(..., dark=True),
+  light=Theme(..., dark=False), mascot=...)`. Unvollständige Familien werden beim Laden **nicht
+  registriert** und im Tab „Plugins“ gemeldet. `creme check` und die Vertragstests prüfen das.
+  Familien-IDs und `Theme.name` beider Varianten sind stabil (gespeicherte Wahl, Ausschlüsse).
+- Die Varianten werden über `Theme.dark` erkannt. Die Zufallsauswahl beim Start (Einstellung
+  „Darstellung“) filtert danach. Jedes Theme muss deshalb in beiden Varianten vollwertig nutzbar sein.
 
 - **Farben nur über `textual.theme.Theme`** (primary, secondary, accent, foreground, background,
   surface, panel, success, warning, error, dark). `app.tcss` verwendet ausschliesslich Theme-Variablen.
   Keine hartcodierten Farben im Kern-CSS und keine theme-spezifischen Sonderfälle im Kern.
 - **Lesbarkeit vor Stimmung:** Text auf `background`/`surface` muss gut lesbar sein. Helle Themes
   brauchen einen dunklen `foreground`. Erfolg, Warnung und Fehler müssen klar unterscheidbar sein.
+  `foreground`/`background` müssen mindestens **4,5:1 Kontrast** haben (WCAG AA). Wird das
+  unterschritten, meldet `creme check` es.
 - **Maskottchen (`Mascot`, optional):**
   - Zustände: `idle` (Pflicht), `working`, `success`, `error`, `sleep`.
+  - Ein Maskottchen gilt für beide Varianten. Es muss also auf hellem wie dunklem Hintergrund
+    funktionieren (Kontur verwenden!).
   - Frames sind Textual-Markup mit Theme-Variablen (`[$accent]…[/]`). Für Pixel-Art den Helfer
     `creme.api.pixel_art(raster, palette)` verwenden: Er macht aus 2 Pixeln pro Zelle Halbblöcke,
     transparente Pixel bleiben durchsichtig. Vorlage mit Kontur, Ausdrücken und Effekten:

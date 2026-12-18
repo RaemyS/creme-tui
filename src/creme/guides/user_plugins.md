@@ -17,6 +17,9 @@ Dieser Ordner enthält **private Plugins** für creme. Jede `*.py`-Datei (oder j
 - Nutzerspezifische Werte als `Setting` deklarieren (`required=True`, wenn sie für den ersten Lauf
   nötig sind). Dann erscheint automatisch die Erstkonfiguration, später sind sie über Ctrl+E änderbar.
 - Destruktive Befehle brauchen `confirm="…"`.
+- Themes immer als Familie mit dunkler **und** heller Variante:
+  `plugin.add_theme_family("id", "Name", dark=Theme(..., dark=True), light=Theme(..., dark=False))`.
+  Unvollständige Themes werden nicht geladen. Der Kontrast Schrift/Hintergrund muss ≥ 4,5:1 sein.
 - Plugin-ID, Befehls-IDs, Setting-Schlüssel und Aliase nicht umbenennen.
 - Echte Daten nie zum Testen verwenden.
 

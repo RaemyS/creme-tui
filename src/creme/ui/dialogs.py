@@ -8,7 +8,8 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Checkbox, Input, Label, Markdown, Static, TextArea
+from textual.widgets import (Button, Checkbox, Input, Label, Markdown, RadioButton, RadioSet,
+                             SelectionList, Static, TextArea)
 
 from creme.api import Command, Param, Plugin, Setting
 
@@ -174,6 +175,16 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
             if st.kind == "list":
                 yield TextArea(st.to_text(value), id=f"s-{st.key}", classes="list-field",
                                show_line_numbers=False, soft_wrap=False)
+            elif st.kind == "choice":
+                yield RadioSet(*(RadioButton(text, value=(v == value)) for v, text in st.resolve_choices()),
+                               id=f"s-{st.key}")
+            elif st.kind == "multi":
+                chosen = set(value or [])
+                options = [(text, v, v in chosen) for v, text in st.resolve_choices()]
+                widget = SelectionList[str](*options, id=f"s-{st.key}", classes="multi-field")
+                if not options:
+                    widget.disabled = True
+                yield widget
             else:
                 yield Input(st.to_text(value), id=f"s-{st.key}",
                             placeholder=f"Standard: {st.to_text(st.default)}" if st.default else "")
@@ -182,13 +193,35 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
         yield Static("", id=f"se-{st.key}", classes="field-error")
 
     def on_mount(self) -> None:
-        self.query("Input, TextArea, Checkbox").first().focus()
+        self.query("Input, TextArea, Checkbox, RadioSet, SelectionList").first().focus()
 
     def _raw(self, st: Setting) -> Any:
         widget = self.query_one(f"#s-{st.key}")
         if isinstance(widget, TextArea):
             return widget.text
+        if isinstance(widget, RadioSet):
+            index = widget.pressed_index
+            choices = st.resolve_choices()
+            return choices[index][0] if 0 <= index < len(choices) else None
+        if isinstance(widget, SelectionList):
+            return list(widget.selected)
         return widget.value  # type: ignore[attr-defined]
+
+    def _set_widget(self, st: Setting, value: Any) -> None:
+        widget = self.query_one(f"#s-{st.key}")
+        if isinstance(widget, TextArea):
+            widget.text = st.to_text(value)
+        elif isinstance(widget, Checkbox):
+            widget.value = bool(value)
+        elif isinstance(widget, RadioSet):
+            for button, (v, _text) in zip(widget.query(RadioButton), st.resolve_choices()):
+                button.value = v == value
+        elif isinstance(widget, SelectionList):
+            widget.deselect_all()
+            for v in value or []:
+                widget.select(v)
+        else:
+            widget.value = st.to_text(value)  # type: ignore[attr-defined]
 
     def collect(self) -> dict[str, Any] | None:
         result: dict[str, Any] = {}
@@ -211,13 +244,7 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
             self.action_save()
         elif event.button.id == "defaults":
             for st in self.plugin.settings:
-                widget = self.query_one(f"#s-{st.key}")
-                if isinstance(widget, TextArea):
-                    widget.text = st.to_text(st.default)
-                elif isinstance(widget, Checkbox):
-                    widget.value = bool(st.default)
-                else:
-                    widget.value = st.to_text(st.default)  # type: ignore[attr-defined]
+                self._set_widget(st, st.default)
         else:
             self.dismiss(None)
 

@@ -113,3 +113,5 @@ Footer { background: $panel; }
 .dialog.settings { width: 90; height: 92%; }
 .settings-fields { height: 1fr; }
 .list-field { height: 7; }
+.multi-field { height: auto; max-height: 10; }
+.settings RadioSet { width: 100%; }

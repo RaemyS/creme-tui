@@ -22,6 +22,7 @@ from creme.config import Config, load_config
 from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
+from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, pick_random
 from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog
 from creme.ui.palette import CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
@@ -86,7 +87,26 @@ class CremeApp(App[int]):
         base = stack[0]
         return base.query_one(selector, expect_type) if expect_type else base.query_one(selector)
 
+    @property
+    def appearance(self):
+        """Darstellungs-Einstellungen (Zufalls-Theme) – Pseudo-Plugin für den Einstellungs-Dialog."""
+        return appearance_settings(lambda: self.registry)
+
+    def appearance_values(self) -> dict[str, Any]:
+        return appearance_values(self.registry.store.get(APPEARANCE_ID))
+
     def _initial_theme(self) -> str:
+        self._theme_note: tuple[str, str] | None = None
+        values = self.appearance_values()
+        if values["random_theme"]:
+            spec = pick_random(list(self.registry.themes.values()),
+                               values["random_variants"], values["random_exclude"])
+            if spec is not None:
+                log.info("Zufalls-Theme: %s", spec.name)
+                self._theme_note = (f"Zufalls-Theme heute: {spec.label}", "information")
+                return spec.name
+            self._theme_note = ("Zufalls-Theme: keine passende Variante – alle ausgeschlossen? "
+                                "Ctrl+P → „Einstellungen: Darstellung“.", "warning")
         for candidate in (self.state.get("theme"), self.config.theme, "faultier"):
             if candidate and candidate in self.registry.themes:
                 return candidate
@@ -126,6 +146,8 @@ class CremeApp(App[int]):
                  __version__, len(self.registry.plugins), len(self.registry.commands))
         if self.config.error:
             self.notify(self.config.error, title="Konfiguration", severity="error", timeout=12)
+        if self._theme_note:
+            self.notify(self._theme_note[0], severity=self._theme_note[1], timeout=5)  # type: ignore[arg-type]
         if self.registry.errors:
             self.notify(f"{len(self.registry.errors)} Problem(e) beim Laden – siehe Tab „Plugins“.",
                         title="Plugins", severity="warning", timeout=10)
@@ -326,6 +348,26 @@ class CremeApp(App[int]):
         self._refresh_plugins_info()
         return True
 
+    async def _edit_appearance(self) -> bool:
+        values = await self.push_screen_wait(SettingsDialog(self.appearance, self.appearance_values()))
+        if values is None:
+            return False
+        try:
+            self.registry.store.set(APPEARANCE_ID, values)
+        except OSError as exc:
+            log.exception("Darstellung nicht gespeichert")
+            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            return False
+        hint = " Das Zufalls-Theme wirkt ab dem nächsten Start." if values.get("random_theme") else ""
+        self.notify(f"Darstellung gespeichert.{hint}", timeout=4)
+        return True
+
+    def action_appearance(self) -> None:
+        if self._busy:
+            self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
+            return
+        self._settings_flow(APPEARANCE_ID)
+
     def action_settings(self, plugin_id: str | None = None) -> None:
         if plugin_id is None:
             sel = self._selected_id() or ""
@@ -346,7 +388,10 @@ class CremeApp(App[int]):
     @work(exclusive=True, group="settings", exit_on_error=False)
     async def _settings_flow(self, plugin_id: str) -> None:
         try:
-            await self._edit_settings(plugin_id)
+            if plugin_id == APPEARANCE_ID:
+                await self._edit_appearance()
+            else:
+                await self._edit_settings(plugin_id)
         except Exception:  # noqa: BLE001
             log.exception("Fehler im Einstellungs-Dialog")
             self.notify("Interner Fehler – Details in creme.log", severity="error")
@@ -459,6 +504,7 @@ class CremeApp(App[int]):
             "| Enter | Ausgewählten Befehl ausführen |",
             "| Ctrl+P | Befehle suchen (Titel, Alias wie *nup*, ID) |",
             "| Ctrl+E | Einstellungen des gewählten Plugins |",
+            "| Ctrl+P → „Darstellung“ | Zufalls-Theme beim Start, Varianten, Ausschlüsse |",
             "| Ctrl+T | Theme wechseln |",
             "| Esc | Laufenden Befehl abbrechen / Dialog schliessen |",
             "| Ctrl+L | Ausgabe leeren |",
