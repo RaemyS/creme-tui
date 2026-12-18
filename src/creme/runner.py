@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from creme.api import Command, CommandContext, CommandError, Level
+from creme.api import Clipboard, Command, CommandContext, CommandError, Level
 from creme.logs import MAX_HISTORY_LINES, append_history, get_logger
 
 log = get_logger("run")
@@ -76,6 +76,7 @@ async def execute(
     params: dict[str, Any],
     config: dict[str, Any],
     on_line: LineListener,
+    clipboard: Clipboard | None = None,
 ) -> RunRecord:
     """Führt einen Befehl aus. Wirft nie – auch ein Abbruch liefert einen RunRecord."""
     record = RunRecord(
@@ -97,7 +98,7 @@ async def execute(
             log.exception("Ausgabe konnte nicht angezeigt werden")
 
     log.info("[%s] START %s params=%r", record.id, command.full_id, params)
-    ctx = CommandContext(command, params, config, sink)
+    ctx = CommandContext(command, params, config, sink, clipboard)
     start = time.monotonic()
     try:
         await command.handler(ctx)

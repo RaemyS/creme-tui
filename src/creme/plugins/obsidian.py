@@ -97,22 +97,36 @@ async def _lines(ctx: CommandContext, repo: Path, *args: str) -> list[str]:
     return [l.strip() for l in res.stdout.splitlines() if l.strip()]
 
 
+# Git-Meldungen je nach Spracheinstellung des Rechners: Englisch und Deutsch erkennen.
+UP_TO_DATE = ("Already up to date", "Bereits aktuell")
+WOULD_OVERWRITE = ("would be overwritten", "überschrieben werden")
+MERGE_CONFLICT = ("CONFLICT", "KONFLIKT", "unmerged", "nicht zusammengeführte")
+AUTH_FAILED = ("Authentication", "Authentifizierung", "terminal prompts disabled")
+PUSH_REJECTED = ("rejected", "fetch first", "non-fast-forward")
+
+
+def git_says(text: str, markers: tuple[str, ...]) -> bool:
+    """True, wenn die Git-Ausgabe eine der Meldungen enthält (Gross-/Kleinschreibung egal)."""
+    folded = " ".join(text.split()).casefold()  # Zeilenumbrüche mitten in der Meldung ignorieren
+    return any(m.casefold() in folded for m in markers)
+
+
 async def _pull(ctx: CommandContext, repo: Path) -> None:
     ctx.step("Änderungen holen (git pull)")
     res = await _git(ctx, repo, "pull", network=True, check=False)
     text = res.stdout + res.stderr
     if res.ok:
-        if "Already up to date" in text or "Bereits aktuell" in text:
+        if git_says(text, UP_TO_DATE):
             ctx.success("Notes sind bereits aktuell.")
         else:
             ctx.success("Notes aktualisiert.")
         return
-    if "would be overwritten" in text:
+    if git_says(text, WOULD_OVERWRITE):
         raise CommandError("Lokale, nicht committete Änderungen blockieren den Pull.",
                            hint="Workspace-Dateien? → „Konflikte lösen“ (nfix). Notizen? → erst „Notes hochladen“ (nup).")
-    if "CONFLICT" in text or "unmerged" in text.lower():
+    if git_says(text, MERGE_CONFLICT):
         raise CommandError("Merge-Konflikt beim Pull.", hint="Befehl „Konflikte lösen“ (nfix) ausführen.")
-    if "Authentication" in text or "terminal prompts disabled" in text:
+    if git_says(text, AUTH_FAILED):
         raise CommandError("Anmeldung am Git-Server fehlgeschlagen.", hint="Zugangsdaten im Git Credential Manager prüfen.")
     raise CommandError(f"git pull fehlgeschlagen (Exit-Code {res.returncode}).")
 
@@ -176,7 +190,7 @@ async def push(ctx: CommandContext) -> None:
     res = await _git(ctx, repo, "push", network=True, check=False)
     if not res.ok:
         text = res.stdout + res.stderr
-        if "rejected" in text or "fetch first" in text or "non-fast-forward" in text:
+        if git_says(text, PUSH_REJECTED):
             raise CommandError("Push abgelehnt – auf dem Server gibt es neuere Änderungen.",
                                hint="Erst „Notes holen“ (ndown), dann erneut hochladen.")
         raise CommandError(f"git push fehlgeschlagen (Exit-Code {res.returncode}).")

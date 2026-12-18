@@ -13,6 +13,8 @@ Dieser Ordner enthält **private Plugins** für creme. Jede `*.py`-Datei (oder j
 - Handler sind `async def handler(ctx)`. Die Event-Loop nicht blockieren, externe Programme über
   `await ctx.run([...], timeout=…)` starten.
 - Ausgaben über `ctx.info/step/success/warn/error/out`, niemals `print()`.
+- Text in die Zwischenablage: `await ctx.copy_to_clipboard(text)` (gibt `False` zurück, wenn es
+  nicht geht). In Tests mit `run_command` steht der Text in `result.clipboard`.
 - Erwartete Fehler mit `raise CommandError("…", hint="…")`.
 - Nutzerspezifische Werte als `Setting` deklarieren (`required=True`, wenn sie für den ersten Lauf
   nötig sind). Dann erscheint automatisch die Erstkonfiguration, später sind sie über Ctrl+E änderbar.

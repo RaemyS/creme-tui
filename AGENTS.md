@@ -51,6 +51,9 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
 5. **Externe Programme nur über `ctx.run(args_liste, cwd=, timeout=, env=, check=)`**: kein `shell=True`,
    bei Netzwerk immer mit `timeout`. Programme laufen nicht interaktiv (stdin ist geschlossen),
    deshalb Prompts abschalten (z.B. `GIT_TERMINAL_PROMPT=0`).
+   **Zwischenablage** nur über `await ctx.copy_to_clipboard(text)` (liefert `False`, wenn es nicht
+   geht; dann weiterlaufen und höchstens warnen). In Tests landet der Text in `result.clipboard`,
+   die echte Zwischenablage bleibt unberührt.
 6. **Destruktive Aktionen** (verwerfen, löschen, überschreiben) brauchen `confirm="…"` am Befehl.
 7. **Einstellungen:** Nutzerspezifische, dauerhafte Werte (Pfade, Dateilisten, Accounts) sind `Setting`s,
    nie hartcodiert. Was für den ersten Lauf nötig ist, bekommt `required=True`. Dann zeigt creme

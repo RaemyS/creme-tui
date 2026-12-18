@@ -16,7 +16,7 @@ from textual.screen import Screen
 from textual.widgets import DataTable, Footer, Markdown, OptionList, Static, TabbedContent, TabPane
 from textual.worker import Worker
 
-from creme import __version__, paths, updater
+from creme import __version__, clipboard, paths, updater
 from creme.api import Command
 from creme.config import Config, load_config
 from creme.logs import get_logger, load_history, setup_logging
@@ -358,7 +358,9 @@ class CremeApp(App[int]):
             mascot.set_state("working")
             topbar.set_status(f"{cmd.title} läuft …  (Esc bricht ab)", busy=True)
 
-            record = await execute(cmd, params, config, lambda _r, line: out.add_line(line))
+            record = await execute(
+                cmd, params, config, lambda _r, line: out.add_line(line), self._copy_for_plugin
+            )
             self._finish(record)
             if record.command_id == updater.UPDATE_ID and record.status == "ok":
                 await self._after_update()
@@ -371,6 +373,15 @@ class CremeApp(App[int]):
             self._busy = False
             self._worker = None
             self.refresh_bindings()
+
+    async def _copy_for_plugin(self, text: str) -> bool:
+        """Zwischenablage für ``ctx.copy_to_clipboard``: Systemprogramm, sonst OSC 52."""
+        if await clipboard.copy_native(text):
+            return True
+        if not clipboard.osc52_supported():
+            return False
+        self.copy_to_clipboard(text)
+        return True
 
     async def _edit_settings(self, plugin_id: str, first_run: bool = False) -> bool:
         """Zeigt den Einstellungs-Dialog (muss in einem Worker laufen). True = gespeichert."""

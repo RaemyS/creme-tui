@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import inspect
 import keyword
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from creme.api import ID_RE, Plugin
@@ -232,6 +232,7 @@ def check_registry(registry: Any) -> list[str]:
 @dataclass
 class CommandResult:
     record: RunRecord
+    clipboard: list[str] = field(default_factory=list)  # Texte aus ctx.copy_to_clipboard
 
     @property
     def ok(self) -> bool:
@@ -259,12 +260,23 @@ class CommandResult:
 
 async def run_command(
     plugin: Plugin, command_id: str, params: dict[str, Any] | None = None,
-    settings: dict[str, Any] | None = None,
+    settings: dict[str, Any] | None = None, clipboard: bool = True,
 ) -> CommandResult:
-    """Führt einen Befehl ohne UI aus. ``settings`` überschreibt die Plugin-Defaults."""
+    """Führt einen Befehl ohne UI aus. ``settings`` überschreibt die Plugin-Defaults.
+
+    Die echte Zwischenablage bleibt unberührt: Kopierte Texte landen in ``result.clipboard``.
+    ``clipboard=False`` simuliert, dass Kopieren nicht möglich ist.
+    """
     cmd = next((c for c in plugin.commands if c.id == command_id), None)
     if cmd is None:
         raise KeyError(f"{plugin.id} hat keinen Befehl {command_id!r}")
     config = {**plugin.defaults, **(settings or {})}
-    record = await execute(cmd, dict(params or {}), config, lambda _r, _l: None)
-    return CommandResult(record)
+    copied: list[str] = []
+
+    async def fake_clipboard(text: str) -> bool:
+        if clipboard:
+            copied.append(text)
+        return clipboard
+
+    record = await execute(cmd, dict(params or {}), config, lambda _r, _l: None, fake_clipboard)
+    return CommandResult(record, copied)

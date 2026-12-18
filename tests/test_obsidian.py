@@ -6,7 +6,10 @@ from pathlib import Path
 import pytest
 
 from conftest import git
-from creme.plugins.obsidian import DEFAULT_CONFLICT_FILES, plugin
+from creme.plugins.obsidian import (
+    AUTH_FAILED, DEFAULT_CONFLICT_FILES, MERGE_CONFLICT, PUSH_REJECTED, UP_TO_DATE, WOULD_OVERWRITE,
+    git_says, plugin,
+)
 from creme.testing import run_command
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git fehlt")
@@ -19,6 +22,48 @@ async def run(cmd_id, repo, params=None, **settings):
 
 def setting(key):
     return next(s for s in plugin.settings if s.key == key)
+
+
+@pytest.fixture(params=["en", "de"])
+def git_lang(request, monkeypatch):
+    """Git-Meldungen auf Englisch bzw. Deutsch (fremde Rechner können beides eingestellt haben).
+
+    Fehlt die deutsche Übersetzung von Git, antwortet Git englisch: Der Test bleibt gültig.
+    """
+    if request.param == "de":
+        monkeypatch.setenv("LC_ALL", "de_CH.UTF-8")
+        monkeypatch.setenv("LANGUAGE", "de")
+    else:
+        monkeypatch.setenv("LC_ALL", "C")
+        monkeypatch.setenv("LANGUAGE", "en")
+    return request.param
+
+
+# Echte Git-Ausgaben (Git 2.43) in beiden Sprachen
+GIT_TEXTS = [
+    (UP_TO_DATE, "Already up to date."),
+    (UP_TO_DATE, "Bereits aktuell."),
+    (WOULD_OVERWRITE, "error: Your local changes to the following files would be overwritten by merge:"),
+    (WOULD_OVERWRITE, "error: Ihre lokalen Änderungen in den folgenden Dateien würden durch den Merge\n"
+                      "überschrieben werden:"),
+    (MERGE_CONFLICT, "CONFLICT (content): Merge conflict in f"),
+    (MERGE_CONFLICT, "KONFLIKT (Inhalt): Merge-Konflikt in f"),
+    (MERGE_CONFLICT, "error: Pulling is not possible because you have unmerged files."),
+    (MERGE_CONFLICT, "error: Pullen ist nicht möglich, weil Sie nicht zusammengeführte Dateien haben."),
+    (AUTH_FAILED, "fatal: Authentication failed for 'https://example.com/x.git/'"),
+    (AUTH_FAILED, "fatal: Authentifizierung fehlgeschlagen für 'https://example.com/x.git/'"),
+    (AUTH_FAILED, "fatal: could not read Username for 'https://example.com': terminal prompts disabled"),
+    (PUSH_REJECTED, " ! [rejected]        main -> main (non-fast-forward)"),
+    (PUSH_REJECTED, " ! [rejected]        main -> main (fetch first)"),
+]
+
+
+@pytest.mark.parametrize(("markers", "text"), GIT_TEXTS)
+def test_git_messages_in_both_languages(markers, text):
+    assert git_says(text, markers)
+    others = [m for m in (UP_TO_DATE, WOULD_OVERWRITE, MERGE_CONFLICT, AUTH_FAILED, PUSH_REJECTED)
+              if m is not markers]
+    assert not any(git_says(text, m) for m in others), "Meldung wird mehrdeutig erkannt"
 
 
 # ---- Einstellungen
@@ -61,7 +106,7 @@ async def test_not_a_repo(tmp_path):
     assert res.status == "error" and "Kein Git-Repository" in res.message
 
 
-async def test_push_then_pull(repos):
+async def test_push_then_pull(repos, git_lang):
     a, b = repos
     (a / "new.md").write_text("x\n")
     res = await run("push", a, {"message": "von test"})
@@ -83,7 +128,7 @@ async def test_push_without_changes(repos):
     assert res.ok and "nichts zu committen" in res.output
 
 
-async def test_push_rejected_gives_hint(repos):
+async def test_push_rejected_gives_hint(repos, git_lang):
     a, b = repos
     (b / "b.md").write_text("b\n"); git(b, "add", "."); git(b, "commit", "-qm", "b"); git(b, "push", "-q")
     (a / "a.md").write_text("a\n")
@@ -91,7 +136,7 @@ async def test_push_rejected_gives_hint(repos):
     assert res.status == "error" and "abgelehnt" in res.message and res.has("info", "Notes holen")
 
 
-async def test_pull_blocked_by_local_change_then_fix(repos):
+async def test_pull_blocked_by_local_change_then_fix(repos, git_lang):
     a, b = repos
     (b / WS).write_text('{"b":1}\n'); git(b, "commit", "-qam", "b"); git(b, "push", "-q")
     (a / WS).write_text('{"lokal":1}\n')
@@ -102,7 +147,7 @@ async def test_pull_blocked_by_local_change_then_fix(repos):
     assert res.has("info", "Lokale Änderung verworfen") and (a / WS).read_text().strip() == '{"b":1}'
 
 
-async def test_fix_resolves_merge_conflict(repos):
+async def test_fix_resolves_merge_conflict(repos, git_lang):
     a, b = repos
     (b / WS).write_text('{"b":1}\n'); git(b, "commit", "-qam", "b"); git(b, "push", "-q")
     (a / WS).write_text('{"a":1}\n'); git(a, "commit", "-qam", "a")

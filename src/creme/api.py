@@ -451,6 +451,9 @@ class ProcessResult:
         return self.returncode == 0
 
 
+Clipboard = Callable[[str], Awaitable[bool]]
+
+
 class CommandContext:
     """Wird jedem Befehl übergeben: Parameter, Konfiguration, Ausgabe und Prozess-Helfer.
 
@@ -459,12 +462,35 @@ class CommandContext:
     """
 
     def __init__(
-        self, command: Command, params: dict[str, Any], config: dict[str, Any], sink: OutputSink
+        self,
+        command: Command,
+        params: dict[str, Any],
+        config: dict[str, Any],
+        sink: OutputSink,
+        clipboard: Clipboard | None = None,
     ) -> None:
         self.command = command
         self.params = params
         self.config = config
         self._sink = sink
+        self._clipboard = clipboard
+
+    # ---- Zwischenablage
+    async def copy_to_clipboard(self, text: str) -> bool:
+        """Kopiert Text in die Zwischenablage des Systems (additiv ergänzt, optional).
+
+        Liefert False, wenn das nicht möglich war (z.B. ohne UI oder ohne passendes Programm).
+        Der Befehl sollte dann weiterlaufen und höchstens eine Warnung ausgeben.
+        In der App wird zuerst ein Programm des Systems versucht (clip, pbcopy, wl-copy, xclip,
+        xsel), sonst OSC 52 ans Terminal. Unter ``creme.testing.run_command`` landet der Text
+        in ``CommandResult.clipboard``.
+        """
+        if self._clipboard is None:
+            return False
+        try:
+            return bool(await self._clipboard(str(text)))
+        except Exception:  # noqa: BLE001 – Zwischenablage ist nie ein Grund für einen Absturz
+            return False
 
     # ---- Ausgabe
     def out(self, text: str, ansi: bool = False) -> None:
