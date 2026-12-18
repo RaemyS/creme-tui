@@ -10,7 +10,7 @@ from creme.registry import discover
 from creme.config import Config
 from creme.testing import check_plugin
 
-THEMES = ["faultier", "spaghetti", "teekanne", "einhorn", "island", "australien", "neuseeland"]
+THEMES = ["faultier", "spaghetti", "teekanne", "einhorn", "island", "australien", "neuseeland", "thisisfine"]
 
 
 @pytest.mark.parametrize("module", THEMES)
@@ -41,6 +41,7 @@ def test_all_four_families_registered():
 @pytest.mark.parametrize("module,quip", [
     ("faultier", "Mojito"), ("spaghetti", "Arrr!"), ("teekanne", "HTTP 418"), ("einhorn", "Regenbogen"),
     ("island", "Strokkur"), ("australien", "Nazis"), ("neuseeland", "Frucht"),
+    ("thisisfine", "okay"),
 ])
 def test_every_mascot_has_a_rare_special(module, quip):
     mascot = importlib.import_module(f"creme.plugins.{module}").MASCOT
@@ -172,3 +173,14 @@ def test_kiwi_turns_into_a_sliced_fruit_and_back():
     sliced = [f for f in frames if flesh in f]
     assert sliced and all(beak not in f and seed in f for f in sliced)
     assert not any(flesh in f for fs in neuseeland.MASCOT.frames.values() for f in fs)
+
+
+def test_dog_burns_down_to_a_pile_of_ash_with_eyes():
+    from creme.plugins import thisisfine
+    frames = thisisfine.MASCOT.special.frames
+    fur, ash, white = (thisisfine.PALETTE[k] for k in "YAW")
+    assert fur in frames[0] and ash not in frames[0]           # sitzt da, alles gut
+    assert fur not in frames[-1] and ash in frames[-1]          # nur noch Asche …
+    assert white in frames[-1]                                  # … mit Augen
+    assert thisisfine.PALETTE["M"] in frames[-1]                # der Kaffee hat überlebt
+    assert not any(ash in f for fs in thisisfine.MASCOT.frames.values() for f in fs)

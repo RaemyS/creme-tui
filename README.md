@@ -45,6 +45,7 @@ uv tool install --editable C:\Projects\tools\creme-tui
 | ᐃ **Island-Themes** | Nordlicht und Gletscher – mit einem Papageitaucher auf dem Lavafelsen |
 | ⁂ **Australien-Themes** | Rotes Outback und Wattle-Gold – mit einem Känguru (samt Beutel) |
 | ❧ **Neuseeland-Themes** | Silberfarn und Pounamu-Grün – mit einem Kiwi, der im Boden stochert |
+| ᐂ **This-is-fine-Themes** | Rauch und Glut – mit einem Hund, der in aller Ruhe Kaffee trinkt |
 
 Jedes Maskottchen hat einen seltenen Spezialauftritt, der überraschen soll. Was genau passiert,
 wird hier nicht verraten.
