@@ -38,27 +38,30 @@ BODY = set("BbdeNPGgcnhuapk")
 
 Grid = list[list[str]]
 
-# Känguru in Seitenansicht, Blick nach rechts, auf Hinterbeinen und Schwanz
+# Känguru in Seitenansicht, Blick nach rechts: schmaler Kopf mit langer Schnauze, spitze Ohren,
+# nach vorn geneigter Oberkörper mit kurzen Ärmchen, mächtige Keule, langer Fuss, dicker Schwanz
 ROO = [
-    "..........BB.BB.........",
-    "..........BdBBdB........",
-    "...........BBBBB........",
-    "..........BBBBBBBB......",
-    "..........BBeBBBBBBN....",
-    "..........BBBBBBBBBB....",
-    "...........BBBbbb.......",
-    "..........BBBbbbbB......",
-    "..........BBBbbbbBB.....",
-    ".........BBBBbbbb.BB....",
-    "........BBBBBbbbb..P....",
-    ".......BBBBBBBbbB.......",
-    "......BBBBBBBBBBB.......",
-    "...BBBBBB...BBBB........",
-    "BBBBB.......BBBBBBBB....",
+    "..............d.d.......",
+    "..............dBdB......",
+    "...............dBdB.....",
+    "...............BBBBB....",
+    "..............BBBeBBBB..",
+    "..............BBBBBBBBN.",
+    ".............BBBBBBbbb..",
+    ".............BBBbb......",
+    "............BBBBbb......",
+    "...........BBBBBbbB.....",
+    "..........BBBBBBbb.P....",
+    ".........BBBBBBBbbb.....",
+    "........BBBBBBBBBbb.....",
+    "......BBBBBBBBBBBbb.....",
+    "....BBBBBBBBBBBBBB......",
+    "..BBBBBB...BBBBBB.......",
+    "BBBB........BBBBBBBBBB..",
 ]
-ROO_TOP = 4             # Platz nach oben fürs Hüpfen
-EYE = (12, 4)
-ARM = [(17, 7), (17, 8), (18, 8), (18, 9), (19, 9), (19, 10)]  # Arm samt Pfote (wird ersetzt)
+ROO_TOP = 2             # Platz nach oben fürs Hüpfen
+EYE = (17, 4)
+ARM = [(18, 9), (19, 10)]  # Arm samt Pfote (wird bei Handschuhen ersetzt)
 GROUND = [
     ".s........ss.......s....",
     "rRRRRrRRRRRRRRRrRRRRRRRr",
@@ -66,7 +69,7 @@ GROUND = [
 ]
 GROUND_TOP = 19
 
-GLOVE = [".Gg", "GGG", "cG."]           # Boxhandschuh mit Glanz und Bündchen
+GLOVE = ["GGg", "GGG", "cc."]           # Boxhandschuh mit Glanz und weissem Bündchen
 NAZI = [".nn.", ".hh.", "uuuu", "auuu", "uuuu", ".pp.", ".pp.", ".kk."]
 NAZI_TILT = ["nn..", ".hh.", ".uuu", "uauu", "uuuu", "..pp", "..pp", "...k"]
 
@@ -116,31 +119,28 @@ def roo(eye: str = "open", gloves: str = "none", joey: bool = False, ears: str =
         s[y][x] = "B"
         s[y][x - 1] = s[y - 1][x] = s[y][x + 1] = "e"
     if ears == "flat":               # Ohren angelegt (müde, erschrocken)
-        for yy in (0, 1):
-            for xx in range(10, 17):
+        for yy in (0, 1, 2):
+            for xx in range(14, 20):
                 s[yy][xx] = "."
-        s[2][8] = s[2][9] = s[2][10] = "B"
-        s[1][7] = s[1][8] = "B"
+        s[3][14] = s[3][13] = "B"
+        s[2][12] = s[2][13] = "d"
     if joey:                         # Junges schaut aus dem Beutel
-        for yy, xx, c in ((7, 15, "d"), (8, 14, "B"), (8, 15, "e"), (8, 16, "B"), (9, 14, "B"),
-                          (9, 15, "B"), (9, 16, "N"), (10, 13, "d"), (10, 14, "d"), (10, 15, "d"),
-                          (10, 16, "d")):
+        for yy, xx, c in ((10, 16, "d"), (11, 16, "B"), (11, 17, "e"), (11, 18, "N"), (12, 15, "d"),
+                          (12, 16, "d"), (12, 17, "d"), (12, 18, "d")):
             s[yy][xx] = c
     if gloves != "none":
         for xx, yy in ARM:
             s[yy][xx] = "."
         if gloves == "on":
-            s[8][17] = s[9][18] = "B"
             put_list(s, GLOVE, 10, 18)
         elif gloves == "guard":
-            s[7][17] = "B"
-            put_list(s, GLOVE, 5, 17)
+            put_list(s, GLOVE, 7, 18)
         elif gloves == "jab":
-            for xx in range(17, 21):
-                s[8][xx] = "B"
-            put_list(s, GLOVE, 7, 21)
+            for xx in range(18, 21):
+                s[9][xx] = "B"
+            put_list(s, GLOVE, 8, 21)
         # zweiter Handschuh (hinterer Arm) vor der Brust
-        put_list(s, GLOVE, 8, 14)
+        put_list(s, GLOVE, 10, 13)
     return ["".join(r) for r in s]
 
 
@@ -190,10 +190,10 @@ BOXING = [
     scene(roo(eye="angry"), extra=[(NAZI, NAZI_TOP, 21)]),
     scene(roo(eye="angry"), extra=[(NAZI, NAZI_TOP, 20)]),
     scene(roo(eye="angry", gloves="on"), extra=[(NAZI, NAZI_TOP, 20)],
-          effects=[(SPARK, 12, 17), (SPARK, 10, 12)]),
+          effects=[(SPARK, 9, 11), (SPARK, 15, 16)]),
     scene(roo(eye="angry", gloves="guard"), extra=[(NAZI, NAZI_TOP, 20)]),
     scene(roo(eye="angry", gloves="guard"), lift=1, extra=[(NAZI, NAZI_TOP, 20)]),
-    scene(roo(eye="angry", gloves="jab"), extra=[(NAZI_TILT, NAZI_TOP, 21)], effects=[(POW, 9, 19)]),
+    scene(roo(eye="angry", gloves="jab"), extra=[(NAZI_TILT, NAZI_TOP, 21)], effects=[(POW, 8, 19)]),
     scene(roo(eye="angry", gloves="jab"), extra=[(NAZI_TILT, 5, 22)], effects=[(SPARK, 11, 20)]),
     scene(roo(eye="happy", gloves="guard"), extra=[(NAZI_TILT, 0, 23)]),
     scene(roo(eye="happy", gloves="guard"), lift=2, effects=[(SPARK, 0, 21)]),
@@ -206,7 +206,7 @@ BOXING = [
 MASCOT = Mascot(
     frames={
         "idle": IDLE,
-        "working": [scene(roo(ears="flat" if i % 2 else "up"), lift=(0, 2, 4, 2)[i % 4])
+        "working": [scene(roo(ears="flat" if i % 2 else "up"), lift=(0, 1, 2, 1)[i % 4])
                     for i in range(8)],
         "success": [scene(roo(eye="happy", joey=True), effects=[(SPARK, 2 + (i % 2), 20 - 2 * (i % 2))])
                     for i in range(3)],
