@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime
 from collections.abc import Iterable
 from typing import Any
@@ -23,6 +24,7 @@ from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
 from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, pick_random
+from creme.ui.hold import HOLD_KEYS, HoldDetector
 from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog
 from creme.ui.palette import CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
@@ -65,6 +67,8 @@ class CremeApp(App[int]):
 
     def __init__(self, config: Config | None = None, registry: Registry | None = None) -> None:
         super().__init__()
+        self._ctrl_hold = HoldDetector(self.CTRL_HOLD_SECONDS)
+        self._clock = time.monotonic  # für Tests austauschbar
         paths.ensure_dirs()
         setup_logging()
         self.config = config or load_config()
@@ -429,7 +433,16 @@ class CremeApp(App[int]):
 
     # ------------------------------------------------------------------ Tasten
 
+    CTRL_HOLD_SECONDS = 5.0  # Easter Egg: Ctrl so lange halten → Spezialauftritt
+
     def on_key(self, event: events.Key) -> None:
+        if event.key in HOLD_KEYS:  # gehaltene Ctrl-Taste (siehe creme.ui.hold)
+            event.stop()
+            event.prevent_default()
+            if self._ctrl_hold.feed(self._clock()):
+                self._force_special()
+            return
+        self._ctrl_hold.reset()
         try:
             self._q(MascotView).poke()
         except Exception:  # noqa: BLE001
@@ -440,6 +453,18 @@ class CremeApp(App[int]):
             self.request_run(self.registry.hotkeys[event.key])
 
     # ------------------------------------------------------------------ Verlauf
+
+    def _force_special(self) -> None:
+        """Spezialauftritt erzwingen – gleich lang wie beim zufälligen Auftreten."""
+        if self._busy:
+            return
+        try:
+            view = self._q(MascotView)
+        except Exception:  # noqa: BLE001
+            return
+        view.poke()
+        if view.play_special(force=True):
+            log.info("Easter Egg: Spezialauftritt erzwungen")
 
     def _refresh_history(self) -> None:
         self.history = self.history[-200:]

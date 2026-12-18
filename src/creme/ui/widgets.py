@@ -155,7 +155,17 @@ class MascotView(Static):
             self._timer = None
         if self.animations and self.mascot:
             self._timer = self.set_interval(self.mascot.interval_for(state), self._next_frame)
+        elif state == "special" and self.mascot and self.mascot.special:
+            # ohne Animationen: erster Frame, aber gleich lange sichtbar wie animiert
+            self._timer = self.set_timer(self.special_duration(), lambda: self.set_state("idle"))
         self._draw()
+
+    def special_duration(self) -> float:
+        """So lange dauert ein Spezialauftritt (Frames × Wiederholungen × Intervall)."""
+        special = self.mascot.special if self.mascot else None
+        if not special:
+            return 0.0
+        return len(special.frames) * max(1, special.repeats) * special.interval
 
     def _check_sleep(self) -> None:
         now = time.monotonic()
@@ -164,10 +174,13 @@ class MascotView(Static):
         elif self.state == "idle" and now - self._last_poke > self.SLEEP_AFTER:
             self.set_state("sleep")
 
-    def play_special(self) -> bool:
-        """Spezialauftritt sofort zeigen (nur aus dem Ruhezustand). True, wenn er startet."""
+    def play_special(self, force: bool = False) -> bool:
+        """Spezialauftritt zeigen. Normal nur aus dem Ruhezustand; ``force`` (Easter Egg) auch aus
+        Schlaf, Erfolg und Fehler – nie während der Arbeit. Dauer wie beim zufälligen Auftritt.
+        True, wenn er startet."""
         special = self.mascot.special if self.mascot else None
-        if not special or not special.frames or self.state not in ("idle", "special"):
+        allowed = ("idle", "special", "sleep", "success", "error") if force else ("idle", "special")
+        if not special or not special.frames or self.state not in allowed:
             return False
         self.set_state("special")
         return True
