@@ -11,7 +11,7 @@ from creme.config import Config
 from creme.testing import check_plugin
 
 THEMES = ["faultier", "spaghetti", "teekanne", "einhorn", "island", "australien", "neuseeland", "thisisfine",
-          "schottland", "lappland"]
+          "schottland", "lappland", "malediven", "norwegen"]
 
 
 @pytest.mark.parametrize("module", THEMES)
@@ -43,6 +43,7 @@ def test_all_four_families_registered():
     ("faultier", "Mojito"), ("spaghetti", "Arrr!"), ("teekanne", "HTTP 418"), ("einhorn", "Regenbogen"),
     ("island", "Strokkur"), ("australien", "Nazis"), ("neuseeland", "Frucht"),
     ("thisisfine", "okay"), ("schottland", "Sonnenbrand"), ("lappland", "kalt"),
+    ("malediven", "ausgespuckt"), ("norwegen", "Knochen"),
 ])
 def test_every_mascot_has_a_rare_special(module, quip):
     mascot = importlib.import_module(f"creme.plugins.{module}").MASCOT
@@ -217,3 +218,34 @@ def test_aurora_only_at_night():
     green = lappland.PALETTE["a"]
     assert all(green in f for f in lappland.MASCOT.frames["sleep"])
     assert not any(green in f for f in lappland.MASCOT.frames["idle"])
+
+
+def test_parrotfish_gets_eaten_by_a_shark_and_spat_out():
+    from creme.plugins import malediven
+    frames = malediven.MASCOT.special.frames
+    fish, shark, teeth = (malediven.PALETTE[k] for k in "TSK")
+    assert fish in frames[0]                                    # Fisch schwimmt …
+    eaten = [i for i, f in enumerate(frames) if shark in f and fish not in f]
+    assert eaten                                                # … ist weg, nur noch Hai
+    spat = [i for i, f in enumerate(frames) if fish in f and teeth in f]
+    assert spat and max(spat) > min(eaten)                      # danach: Maul auf, Fisch raus
+    assert fish in frames[-1] and shark not in frames[-1]       # Hai weg, Fisch wieder da
+    assert not any(shark in f for fs in malediven.MASCOT.frames.values() for f in fs)
+
+
+def test_stockfish_loses_its_flesh_and_only_the_skeleton_hangs():
+    from creme.plugins import norwegen
+    frames = norwegen.MASCOT.special.frames
+    flesh, bone, string, fly = (norwegen.PALETTE[k] for k in "FXrf")
+    assert flesh in frames[0] and bone not in frames[0]
+    assert bone in frames[-1] and string in frames[-1]          # Skelett hängt noch an der Schnur
+    assert norwegen.PALETTE["h"] not in frames[-1]              # keine Flossen mehr, nur Gräten
+    assert all(fly in f for f in frames)                        # die Fliegen bleiben
+    assert not any(bone in f for fs in norwegen.MASCOT.frames.values() for f in fs)
+
+
+def test_flies_buzz_around_the_stockfish():
+    from creme.plugins import norwegen
+    idle = norwegen.MASCOT.frames["idle"]
+    assert len(set(idle)) > 8                                   # Fliegen bewegen sich
+    assert all(norwegen.PALETTE["f"] in f for f in idle)
