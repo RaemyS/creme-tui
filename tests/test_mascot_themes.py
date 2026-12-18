@@ -10,7 +10,7 @@ from creme.registry import discover
 from creme.config import Config
 from creme.testing import check_plugin
 
-THEMES = ["faultier", "spaghetti", "teekanne", "einhorn", "island"]
+THEMES = ["faultier", "spaghetti", "teekanne", "einhorn", "island", "australien", "neuseeland"]
 
 
 @pytest.mark.parametrize("module", THEMES)
@@ -40,7 +40,7 @@ def test_all_four_families_registered():
 
 @pytest.mark.parametrize("module,quip", [
     ("faultier", "Mojito"), ("spaghetti", "Arrr!"), ("teekanne", "HTTP 418"), ("einhorn", "Regenbogen"),
-    ("island", "Strokkur"),
+    ("island", "Strokkur"), ("australien", "Nazis"), ("neuseeland", "Frucht"),
 ])
 def test_every_mascot_has_a_rare_special(module, quip):
     mascot = importlib.import_module(f"creme.plugins.{module}").MASCOT
@@ -152,3 +152,23 @@ def test_puffin_is_launched_out_of_the_picture():
     gone = [f for f in frames if beak not in f]
     assert gone and any(water in f for f in gone)             # weg – nur noch Wasser
     assert island.PALETTE["q"] in frames[-1]                  # zum Schluss schwebt eine Feder
+
+
+def test_kangaroo_boxes_the_nazi_out_of_the_picture():
+    from creme.plugins import australien
+    frames = australien.MASCOT.special.frames
+    glove, shirt = australien.PALETTE["G"], australien.PALETTE["u"]
+    assert glove not in frames[0] and shirt in frames[0]       # Nazi marschiert ein, noch ohne Handschuhe
+    assert any(glove in f and shirt in f for f in frames)      # Handschuhe an, Gegner noch da
+    assert shirt not in frames[-1] and glove in frames[-1]     # weggeboxt
+    assert not any(glove in f for fs in australien.MASCOT.frames.values() for f in fs)
+
+
+def test_kiwi_turns_into_a_sliced_fruit_and_back():
+    from creme.plugins import neuseeland
+    frames = neuseeland.MASCOT.special.frames
+    beak, flesh, seed = (neuseeland.PALETTE[k] for k in "YGk")
+    assert beak in frames[0] and beak in frames[-1]            # Vogel am Anfang und am Ende
+    sliced = [f for f in frames if flesh in f]
+    assert sliced and all(beak not in f and seed in f for f in sliced)
+    assert not any(flesh in f for fs in neuseeland.MASCOT.frames.values() for f in fs)

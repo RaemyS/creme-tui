@@ -43,7 +43,8 @@ import pytest  # noqa: E402
 
 
 @pytest.mark.parametrize("theme", ["spaghetti", "spaghetti-hell", "teekanne", "teekanne-hell",
-                                   "einhorn", "einhorn-hell", "island", "island-hell"])
+                                   "einhorn", "einhorn-hell", "island", "island-hell",
+                                   "australien", "australien-hell", "neuseeland", "neuseeland-hell"])
 def test_theme_variants(snap_compare, make_app, theme):
     """Jedes Theme in beiden Varianten (dunkel/hell) inkl. Maskottchen."""
     async def run_before(pilot):

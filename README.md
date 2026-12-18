@@ -43,6 +43,8 @@ uv tool install --editable C:\Projects\tools\creme-tui
 | ⌓ **Teekannen-Themes** | Russells Teekanne im Orbit zwischen Erde und Mars |
 | ✧ **Einhorn-Themes** | Das Unsichtbare Rosa Einhorn – meistens nur ein Schimmer |
 | ᐃ **Island-Themes** | Nordlicht und Gletscher – mit einem Papageitaucher auf dem Lavafelsen |
+| ⁂ **Australien-Themes** | Rotes Outback und Wattle-Gold – mit einem Känguru (samt Beutel) |
+| ❧ **Neuseeland-Themes** | Silberfarn und Pounamu-Grün – mit einem Kiwi, der im Boden stochert |
 
 Jedes Maskottchen hat einen seltenen Spezialauftritt, der überraschen soll. Was genau passiert,
 wird hier nicht verraten.

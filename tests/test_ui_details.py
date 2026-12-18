@@ -169,7 +169,7 @@ async def test_command_list_survives_theme_switch_via_palette(make_app):
         await pilot.pause()
         app.query_one("#commands").select_command("obsidian.push")
         await pilot.press("ctrl+t"); await pilot.pause(0.4)
-        await pilot.press(*"hell"); await pilot.pause(0.4)
+        await pilot.press(*"faultierhell"); await pilot.pause(0.4)
         await pilot.press("enter"); await pilot.pause(0.5)
         assert app.theme == "faultier-hell"
         lst = app.query_one("#commands", OptionList)
