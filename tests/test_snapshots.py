@@ -24,12 +24,17 @@ def test_first_run_settings_dialog(snap_compare, make_app):
 
 
 def test_param_dialog(snap_compare, make_app):
-    assert snap_compare(make_app(), terminal_size=SIZE, press=["enter"])
+    async def run_before(pilot):
+        pilot.app.query_one("#commands").select_command("demo.double")
+        await pilot.press("enter")
+        await pilot.pause()
+    assert snap_compare(make_app(), terminal_size=SIZE, run_before=run_before)
 
 
 def test_result_output(snap_compare, make_app):
     async def run_before(pilot):
-        await pilot.press("enter", *"1013", "enter")
+        pilot.app.query_one("#commands").select_command("demo.double")
+        await pilot.press("enter", *"21", "enter")
         for _ in range(40):
             await pilot.pause(0.05)
             if not pilot.app._busy:

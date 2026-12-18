@@ -126,7 +126,7 @@ async def test_command_list_groups_without_aliases(make_app):
         # keine Aliase in der Liste
         rendered = " ".join(str(lst.get_option_at_index(i).prompt.columns[0]._cells[0])
                             for i, x in enumerate(ids) if x and not x.startswith("plugin:"))
-        assert "ndown" not in rendered and "fs24-convert" not in rendered
+        assert "ndown" not in rendered and "double-it" not in rendered
 
 
 async def test_palette_hides_aliases_but_finds_them(make_app):

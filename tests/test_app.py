@@ -16,7 +16,7 @@ async def test_start_navigation_help(make_app):
     async with app.run_test(size=(110, 36)) as pilot:
         await pilot.pause()
         assert app.theme == "faultier"
-        assert app._selected_id() == "fs24.hpa-to-inhg"  # erstes Plugin alphabetisch mit Befehlen
+        assert app._selected_id() == "obsidian.pull"  # erstes Plugin mit Befehlen (eingebaute vor eigenen)
         await pilot.press("f1"); await pilot.pause()
         assert isinstance(app.screen, HelpScreen)
         await pilot.press("escape"); await pilot.pause()
@@ -88,13 +88,14 @@ async def test_param_dialog_and_run(make_app):
     app = make_app()
     async with app.run_test() as pilot:
         await pilot.pause()
-        await pilot.press("enter"); await pilot.pause()  # fs24 hPa → inHg
+        app.query_one("#commands").select_command("demo.double")
+        await pilot.press("enter"); await pilot.pause()
         assert isinstance(app.screen, ParamDialog)
         await pilot.press("enter"); await pilot.pause()   # leer, Pflichtfeld → Fehler
         assert isinstance(app.screen, ParamDialog)
-        await pilot.press(*"1013"); await pilot.press("enter")
+        await pilot.press(*"21"); await pilot.press("enter")
         await wait_idle(app, pilot)
-        assert "1013 hPa = 29.91 inHg" in output(app)
+        assert "21 × 2 = 42" in output(app)
         assert app.query_one(MascotView).state == "success"
 
 
@@ -157,7 +158,7 @@ async def test_cancel_running_command(make_app, creme_home):
 async def test_palette_finds_aliases_and_settings(make_app):
     app = make_app()
     async with app.run_test() as pilot:
-        for query, expected in (("nup", "Notes hochladen"), ("fs24-convert", "hPa → inHg"),
+        for query, expected in (("nup", "Notes hochladen"), ("double-it", "Zahl verdoppeln"),
                                 ("einstellungen obs", "Einstellungen: ✎ Obsidian Notes")):
             await pilot.press("ctrl+p"); await pilot.pause(0.2)
             await pilot.press(*query); await pilot.pause(0.5)
@@ -179,10 +180,12 @@ async def test_theme_switch_persists(make_app, creme_home):
 async def test_history_replay(make_app):
     app = make_app()
     async with app.run_test(size=(110, 36)) as pilot:
+        await pilot.pause()
+        app.query_one("#commands").select_command("demo.double")
         await pilot.press("enter"); await pilot.pause()
         await pilot.press(*"1000"); await pilot.press("enter"); await wait_idle(app, pilot)
         await pilot.press("ctrl+l"); await pilot.pause()
         assert output(app) == ""
         app.query_one("#tabs").active = "tab-history"; await pilot.pause()
         app.query_one("#history").focus(); await pilot.press("enter"); await pilot.pause()
-        assert "1000 hPa" in output(app)
+        assert "1000 × 2 = 2000" in output(app)

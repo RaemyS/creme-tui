@@ -14,4 +14,4 @@ Verbindlich sind die Regeln in `/AGENTS.md` (Repo-Root), Abschnitte 3–6. Kurzf
       (`creme.testing.run_command`: Erfolg, jeder Fehlerpfad, jede Setting-Validierung).
 - [ ] `uv run creme check` und `uv run pytest --cov` (≥ 85 %) grün; Snapshots nur bewusst aktualisieren.
 
-Vorlagen: `fs24.py` (einfach), `obsidian.py` (Settings, Git-Prozesse, Fehlerfälle), `faultier.py` (Theme + Maskottchen).
+Vorlagen: `system.py` (einfach), `obsidian.py` (Settings, Git-Prozesse, Fehlerfälle), `faultier.py` (Theme + Maskottchen).

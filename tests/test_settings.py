@@ -73,7 +73,7 @@ def test_update_settings_persists_known_keys_only(creme_home):
     assert "fremd" not in saved and saved["repo_path"] == "C:/x"
     assert reg.plugins["obsidian"].config["conflict_files"] == ["a"]
     assert not reg.needs_setup("obsidian")
-    assert not reg.needs_setup("fs24")  # keine Pflichtfelder → keine Erstkonfiguration
+    assert not reg.needs_setup("system")  # keine Pflichtfelder → keine Erstkonfiguration
 
 
 def test_broken_settings_file_reported(creme_home):

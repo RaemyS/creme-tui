@@ -1,8 +1,10 @@
 """Gemeinsame Fixtures. Jeder Test läuft in einem eigenen CREME_HOME (echte Daten bleiben unberührt)."""
 
 import json
+import shutil
 import subprocess
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -65,8 +67,12 @@ class _FrozenDateTime(datetime):
 
 
 @pytest.fixture
-def make_app(monkeypatch):
-    """Deterministische App (keine Animationen, feste Uhr, feste Sprüche) – für Snapshots & UI-Tests."""
+def make_app(monkeypatch, creme_home):
+    """Deterministische App (keine Animationen, feste Uhr, feste Sprüche) – für Snapshots & UI-Tests.
+
+    Enthält zusätzlich das Test-Plugin `tests/fixtures/demo.py` (Befehl mit Parameter).
+    """
+    shutil.copy(Path(__file__).parent / "fixtures" / "demo.py", creme_home / "plugins" / "demo.py")
     import creme.app
     import creme.ui.widgets as widgets
     from creme.app import CremeApp

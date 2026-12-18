@@ -36,7 +36,6 @@ uv tool install --editable C:\Projects\tools\creme-tui
 | Plugin | Befehle |
 |---|---|
 | ✎ **Obsidian Notes** | Notes holen (`ndown`), Notes hochladen (`nup`), Konflikte lösen (`nfix`), Status, In Obsidian öffnen |
-| ✈ **Flight Simulator 24** | Luftdruck hPa → inHg (`fs24-convert-pressure`), inHg → hPa |
 | ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen |
 | ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
 | ∿ **Spaghettimonster-Themes** | Das Fliegende Spaghettimonster mit wackelnden Nudelärmchen |
@@ -159,7 +158,7 @@ uv run pytest tests/test_snapshots.py --snapshot-update   # bewusst gewollte UI-
 | Ebene | Was wird geprüft |
 |---|---|
 | Vertragstests (`test_contract.py`) | jedes Plugin gegen die Kern-API: IDs, Beschreibungen, Defaults, Theme-Markup, Kollisionen |
-| Plugin-Tests (`test_obsidian.py`, `test_fs24.py`, …) | Befehle ohne UI über `creme.testing.run_command`, Git gegen temporäre Repos |
+| Plugin-Tests (`test_obsidian.py`, `test_system.py`, …) | Befehle ohne UI über `creme.testing.run_command`, Git gegen temporäre Repos |
 | TUI-Tests (`test_app.py`, `test_ui_details.py`) | Bedienabläufe per Pilot: Erstkonfiguration, Dialoge, Abbruch, Palette, Abstürze in Plugins |
 | Snapshots (`test_snapshots.py`) | visuelle Regressionen der wichtigsten Ansichten (SVG) |
 

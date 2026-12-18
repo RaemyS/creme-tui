@@ -75,7 +75,7 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
 1. Prüfe, ob die Aufgabe mit der bestehenden API lösbar ist. Den Kern nur ändern, wenn wirklich eine
    API-Erweiterung nötig ist, und dann **rückwärtskompatibel** (siehe Abschnitt 7).
 2. Datei `src/creme/plugins/<id>.py` anlegen (eingebaut) oder `%APPDATA%\creme\plugins\<id>.py`
-   (privat, siehe den Leitfaden dort). Vorlagen: `plugins/fs24.py` (einfach), `plugins/obsidian.py`
+   (privat, siehe den Leitfaden dort). Vorlagen: `plugins/system.py` (einfach), `plugins/obsidian.py`
    (Settings, Prozesse, Fehlerfälle).
 3. Gerüst:
 
