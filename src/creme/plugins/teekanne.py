@@ -2,13 +2,14 @@
 
 Bertrand Russell: Zwischen Erde und Mars kreist eine Teekanne um die Sonne – zu klein, um sie
 mit Teleskopen zu sehen. Hier sieht man sie trotzdem: mit Sternen, dem Mars und viel Dampf.
+Seltener Spezialauftritt: „HTTP 418: I'm a teapot.“ (RFC 2324).
 """
 
 from __future__ import annotations
 
 from textual.theme import Theme
 
-from creme.api import Mascot, Plugin, pixel_art
+from creme.api import Mascot, Plugin, Special, pixel_art
 
 plugin = Plugin(
     id="teekanne",
@@ -161,7 +162,6 @@ DIGITS = {
 }
 CODE_418 = [" ".join(DIGITS[d][row] for d in "418").replace(" ", ".") for row in range(5)]
 TEAPOT_418 = "HTTP 418: I'm a teapot."
-IDLE_418_FROM = 12  # ab diesem idle-Frame: „418 I'm a teapot“
 
 
 def _idle() -> list[str]:
@@ -171,14 +171,13 @@ def _idle() -> list[str]:
         eyes = "closed" if i == 4 else "up" if i in (8, 9) else "open"
         g, top = teapot(eyes=eyes, bob=bob)
         frames.append(frame(g, steam(top, i) if i >= 10 else [], twinkle=i))
-    # Ab und an antwortet die Kanne mit HTTP 418 (RFC 2324) – stolz mit hüpfendem Deckel
-    for i in range(4):
-        g, top = teapot(eyes="happy" if i % 2 else "open", lid_up=i % 2 == 1)
-        frames.append(frame(g, [(CODE_418, 0, 5)], twinkle=i))
     return frames
 
 
-IDLE = _idle()
+# Spezialauftritt (selten): Die Kanne antwortet mit HTTP 418 (RFC 2324) – mit hüpfendem Deckel
+TEAPOT_418_FRAMES = [frame(teapot(eyes="happy" if i % 2 else "open", lid_up=i % 2 == 1)[0],
+                           [(CODE_418, 0, 5)], twinkle=i)
+                     for i in range(4)]
 
 
 def _working() -> list[str]:
@@ -191,7 +190,7 @@ def _working() -> list[str]:
 
 MASCOT = Mascot(
     frames={
-        "idle": IDLE,
+        "idle": _idle(),
         "working": _working(),
         "success": [frame(teapot(eyes="happy", lid_up=i % 2 == 0)[0],
                           [(SPARK, 1 + (i % 2), 6 + 6 * (i % 2))], twinkle=i)
@@ -202,7 +201,6 @@ MASCOT = Mascot(
                         [(ZZZ, 2 - (i % 2), 14)] if i % 2 else [(Z_SMALL, 3, 15)], twinkle=i)
                   for i in range(4)],
     },
-    frame_quips={"idle": {i: TEAPOT_418 for i in range(IDLE_418_FROM, len(IDLE))}},
     interval={"idle": 0.8, "working": 0.3, "success": 0.4, "error": 0.6, "sleep": 1.4},
     quips={
         "idle": ["Unsichtbar? Ich bin nur klein.", "Beweis mir das Gegenteil.",
@@ -212,6 +210,7 @@ MASCOT = Mascot(
         "error": ["Sprung in der Schüssel …", "Übergekocht.", "Das war nicht mein Tee."],
         "sleep": ["Zzz … im Orbit …", "Wird kalt …"],
     },
+    special=Special(TEAPOT_418_FRAMES, quip=TEAPOT_418, interval=0.5, repeats=3),
 )
 
 plugin.add_theme_family(

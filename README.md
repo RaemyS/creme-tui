@@ -38,10 +38,13 @@ uv tool install --editable C:\Projects\tools\creme-tui
 | ✎ **Obsidian Notes** | Notes holen (`ndown`), Notes hochladen (`nup`), Konflikte lösen (`nfix`), Status, In Obsidian öffnen |
 | ✈ **Flight Simulator 24** | Luftdruck hPa → inHg (`fs24-convert-pressure`), inHg → hPa |
 | ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen |
-| ❦ **Faultier-Themes** | „Faultier (dunkel/hell)“, Standard-Theme mit dem Faultier am Ast |
-| ∿ **Spaghettimonster-Themes** | Das Fliegende Spaghettimonster, ab und an als Pirat (Dreispitz, Augenklappe, Hakenhand, Holzbein – „Arrr!“) |
-| ⌓ **Teekannen-Themes** | Russells Teekanne im Orbit, antwortet ab und an mit HTTP 418 |
+| ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
+| ∿ **Spaghettimonster-Themes** | Das Fliegende Spaghettimonster mit wackelnden Nudelärmchen |
+| ⌓ **Teekannen-Themes** | Russells Teekanne im Orbit zwischen Erde und Mars |
 | ✧ **Einhorn-Themes** | Das Unsichtbare Rosa Einhorn – meistens nur ein Schimmer |
+
+Jedes Maskottchen hat einen seltenen Spezialauftritt, der überraschen soll. Was genau passiert,
+wird hier nicht verraten.
 
 ### Einstellungen & Erstkonfiguration
 
@@ -114,7 +117,7 @@ eine dunkle und eine helle Variante**, sonst wird es nicht geladen:
 
 ```python
 from textual.theme import Theme
-from creme.api import Plugin, Mascot, pixel_art
+from creme.api import Plugin, Mascot, Special, pixel_art
 
 plugin = Plugin(id="nacht", name="Nacht-Theme", description="Kühles Blau.")
 plugin.add_theme_family(
@@ -123,11 +126,13 @@ plugin.add_theme_family(
                background="#1E222A", surface="#252A33", panel="#2E3440", dark=True),
     light=Theme(name="nacht-hell", primary="#3B6E8F", accent="#A0721D", foreground="#1E222A",
                 background="#F2F4F8", surface="#E6EAF0", panel="#D8DEE9", dark=False),
-    mascot=Mascot(frames={"idle": [pixel_art([".AA.", "AAAA"], {"A": "#88C0D0"})]}),
+    mascot=Mascot(frames={"idle": [pixel_art([".AA.", "AAAA"], {"A": "#88C0D0"})]},
+                  special=Special([pixel_art([".YY.", "YYYY"], {"Y": "#EBCB8B"})], quip="Huch!")),
 )
 ```
 
 - Maskottchen-Zustände: `idle`, `working`, `success`, `error`, `sleep`. Für Pixel-Art gibt es `pixel_art(raster, palette)`.
+- Pflicht ist ein seltener Spezialauftritt: `Mascot(..., special=Special(frames, quip="…", chance=0.04))`.
 - Der Kontrast Schrift/Hintergrund muss mindestens 4,5:1 betragen. `creme check` prüft das.
 - Mit `animations = false` in der config.toml bleibt die Oberfläche ruhig.
 

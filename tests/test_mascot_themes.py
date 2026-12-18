@@ -38,28 +38,38 @@ def test_all_four_families_registered():
     assert {s.family for s in reg.themes.values()} >= set(THEMES)
 
 
-def test_pirate_frames_always_say_arrr():
-    from creme.plugins import spaghetti
-    m = spaghetti.MASCOT
-    idle = m.frames["idle"]
-    for i in range(len(idle)):
-        expected = "Arrr!" if i >= spaghetti.PIRATE_FROM else None
-        assert m.quip_for("idle", i) == expected
-    assert all(m.quip_for("success", i) == "Arrr!" for i in range(len(m.frames["success"])))
-    assert m.quips["success"] == ["Arrr!"]
-    # Piratenframes unterscheiden sich sichtbar (Hut, Haken, Holzbein)
-    assert idle[spaghetti.PIRATE_FROM] != idle[0]
-    assert "#C9CED8" in idle[spaghetti.PIRATE_FROM] and "#A8743F" in idle[spaghetti.PIRATE_FROM]
+@pytest.mark.parametrize("module,quip", [
+    ("faultier", "Mojito"), ("spaghetti", "Arrr!"), ("teekanne", "HTTP 418"), ("einhorn", "Regenbogen"),
+])
+def test_every_mascot_has_a_rare_special(module, quip):
+    mascot = importlib.import_module(f"creme.plugins.{module}").MASCOT
+    special = mascot.special
+    assert special and special.frames and quip in special.quip
+    assert 0 < special.chance <= 0.1                     # selten → Überraschung
+    # Der Spezialauftritt steckt NICHT in den normalen Animationen
+    normal = {f for frames in mascot.frames.values() for f in frames}
+    assert not normal & set(special.frames)
+    assert mascot.quip_for("special", 0) == special.quip
+
+
+def test_special_details():
+    from creme.plugins import einhorn, faultier, spaghetti, teekanne
+    pirate = spaghetti.MASCOT.special.frames[0]
+    assert "#C9CED8" in pirate and "#A8743F" in pirate   # Hakenhand und Holzbein
+    assert spaghetti.MASCOT.special.quip == "Arrr!"
+    assert "Arrr!" not in str(spaghetti.MASCOT.quips)    # nur im Piratenmodus
+    assert all(faultier.PALETTE["S"] in f for f in faultier.MASCOT.special.frames)  # Strohhalm
+    assert any(einhorn.RAINBOW["1"] in f for f in einhorn.MASCOT.special.frames)
+    assert teekanne.MASCOT.special.quip == "HTTP 418: I'm a teapot."
 
 
 def test_unicorn_is_mostly_invisible():
     from creme.plugins import einhorn
     pink = einhorn.VISIBLE["P"]
-    idle = einhorn.MASCOT.frames["idle"]
-    visible = [f for f in idle if pink in f]
-    assert 1 <= len(visible) <= 2          # nur eine seltene Sichtbarkeits-Panne
+    assert not any(pink in f for f in einhorn.MASCOT.frames["idle"])  # sichtbar nur im Spezialfall
     assert all(pink in f for f in einhorn.MASCOT.frames["success"])
-    assert "$panel" in idle[0]             # Schemen passt sich dem Theme an
+    assert all(pink in f for f in einhorn.MASCOT.special.frames)
+    assert "$panel" in einhorn.MASCOT.frames["idle"][0]   # Schemen passt sich dem Theme an
 
 
 def test_frame_quips_api():
@@ -80,25 +90,52 @@ def test_checker_flags_bad_frame_quips():
     assert any("'nope'" in m for m in problems)
 
 
-async def test_mascot_view_shows_arrr_in_pirate_frames(make_app):
+def test_checker_requires_special():
+    from textual.theme import Theme
+    from creme.api import Plugin, Special
+    p = Plugin("ohne", "Ohne", "Theme ohne Spezialauftritt.")
+    p.add_theme_family("ohne", "Ohne", dark=Theme(name="o-d", primary="#888888", dark=True),
+                       light=Theme(name="o-l", primary="#888888", dark=False),
+                       mascot=Mascot(frames={"idle": ["x"]}))
+    assert any("Spezialauftritt" in m for m in check_plugin(p))
+    p.themes[0].mascot.special = Special(["a\nb"], chance=0.9)
+    problems = check_plugin(p)
+    assert any("selten" in m for m in problems) and any("anders hoch" in m for m in problems)
+
+
+async def test_mascot_view_plays_special_and_returns(make_app):
     from creme.plugins import spaghetti
     from creme.ui.widgets import MascotView
     app = make_app()
     async with app.run_test(size=(110, 40)) as pilot:
         app.apply_theme("spaghetti"); await pilot.pause()
         view = app.query_one(MascotView)
-        view.set_state("idle")
-        view._frame = 0; view._draw()
         assert "Arrr!" not in str(view.render())
-        view._frame = spaghetti.PIRATE_FROM; view._draw()
-        assert "Arrr!" in str(view.render())
+        assert view.play_special()
+        assert view.state == "special" and "Arrr!" in str(view.render())
+        special = spaghetti.MASCOT.special
+        for _ in range(len(special.frames) * special.repeats):
+            view._next_frame()
+        assert view.state == "idle" and "Arrr!" not in str(view.render())
+        view.set_state("working")
+        assert not view.play_special()                    # nie mitten in der Arbeit
 
 
-def test_teapot_sometimes_answers_418():
-    from creme.plugins import teekanne
-    m = teekanne.MASCOT
-    idle = m.frames["idle"]
-    codes = [i for i in range(len(idle)) if m.quip_for("idle", i)]
-    assert codes and all(m.quip_for("idle", i) == "HTTP 418: I'm a teapot." for i in codes)
-    assert len(codes) < len(idle) / 2       # nur ab und an
-    assert codes[0] == teekanne.IDLE_418_FROM
+async def test_special_triggers_rarely_after_idle_cycle(make_app, monkeypatch):
+    from creme.ui import widgets
+    from creme.ui.widgets import MascotView
+    app = make_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        app.apply_theme("teekanne"); await pilot.pause()
+        view = app.query_one(MascotView)
+        idle_len = len(view.mascot.frames_for("idle"))
+        monkeypatch.setattr(widgets.random, "random", lambda: 0.99)  # Pech: kein Spezialauftritt
+        for _ in range(idle_len):
+            view._next_frame()
+        assert view.state == "idle"
+        monkeypatch.setattr(widgets.random, "random", lambda: 0.0)   # Glück
+        for _ in range(idle_len - 1):
+            view._next_frame()
+            assert view.state == "idle"                    # nur am Ende eines Durchlaufs
+        view._next_frame()
+        assert view.state == "special" and "418" in str(view.render())

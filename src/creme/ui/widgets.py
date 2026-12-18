@@ -148,7 +148,7 @@ class MascotView(Static):
         self.state = state
         self._frame = 0
         self._state_since = time.monotonic()
-        quips = self.mascot.quips.get(state, []) if self.mascot else []
+        quips = self.mascot.quips.get(state, []) if self.mascot and state != "special" else []
         self._quip = random.choice(quips) if quips else ""
         if self._timer:
             self._timer.stop()
@@ -164,8 +164,26 @@ class MascotView(Static):
         elif self.state == "idle" and now - self._last_poke > self.SLEEP_AFTER:
             self.set_state("sleep")
 
+    def play_special(self) -> bool:
+        """Spezialauftritt sofort zeigen (nur aus dem Ruhezustand). True, wenn er startet."""
+        special = self.mascot.special if self.mascot else None
+        if not special or not special.frames or self.state not in ("idle", "special"):
+            return False
+        self.set_state("special")
+        return True
+
     def _next_frame(self) -> None:
         self._frame += 1
+        mascot = self.mascot
+        if mascot and self.state == "special" and mascot.special:
+            if self._frame >= len(mascot.special.frames) * max(1, mascot.special.repeats):
+                self.set_state("idle")
+                return
+        elif mascot and self.state == "idle" and mascot.special:
+            # nach jedem vollständigen idle-Durchlauf: selten ein Spezialauftritt
+            if self._frame % len(mascot.frames_for("idle")) == 0 and random.random() < mascot.special.chance:
+                self.play_special()
+                return
         self._draw()
 
     def _draw(self) -> None:

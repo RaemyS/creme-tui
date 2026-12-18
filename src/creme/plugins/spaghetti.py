@@ -2,7 +2,8 @@
 
 Das Monster wird prozedural aus Formen aufgebaut (Nudelknäuel, zwei Fleischbällchen,
 Stielaugen, Nudelärmchen). So kann jeder Frame die Ärmchen anders schwingen lassen.
-Ab und an trägt es Piratenhut und Augenklappe – Piraten sind schliesslich heilig.
+Sein seltener Spezialauftritt: Piratenmodus mit Dreispitz, Augenklappe, Hakenhand und
+Holzbein – dann heisst es nur noch „Arrr!“. Piraten sind schliesslich heilig.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import math
 
 from textual.theme import Theme
 
-from creme.api import Mascot, Plugin, pixel_art
+from creme.api import Mascot, Plugin, Special, pixel_art
 
 plugin = Plugin(
     id="spaghetti",
@@ -219,7 +220,6 @@ def frame(g: Grid, effects: list[tuple[list[str], int, int]] = ()) -> str:
 # --------------------------------------------------------------------------- Zustände
 
 ARRR = "Arrr!"
-PIRATE_FROM = 12  # ab diesem idle-Frame trägt das Monster Piratenmontur
 
 
 def _idle() -> list[str]:
@@ -228,25 +228,24 @@ def _idle() -> list[str]:
     for i, look in enumerate(looks):
         frames.append(frame(monster(eyes=look, phase=i * 0.5, bob=(i // 3) % 2)))
     frames[3] = frame(monster(eyes="closed", phase=1.5, bob=1))  # blinzeln
-    # „Ab und an“: Piratenhut, Augenklappe, Hakenhand und Holzbein – Arrr!
-    for i in range(6):
-        frames.append(frame(monster(eyes="open", mouth="grin" if i % 3 == 0 else "smile",
-                                    phase=6 + i * 0.5, bob=(i // 3) % 2, pirate=True)))
     return frames
 
 
-IDLE = _idle()
-SUCCESS = [frame(monster(eyes="happy", mouth="grin", phase=i, raised=True, pirate=True),
-                 [(SPARK, 1 + (i % 2), 9 + 3 * (i % 2))])
-           for i in range(3)]
+# Spezialauftritt (selten): Piratenhut, Augenklappe, Hakenhand und Holzbein – Arrr!
+PIRATE = [frame(monster(eyes="open", mouth="grin" if i % 3 == 0 else "smile",
+                        phase=6 + i * 0.5, bob=(i // 3) % 2, pirate=True,
+                        raised=i in (2, 3)))
+          for i in range(6)]
 
 MASCOT = Mascot(
     frames={
-        "idle": IDLE,
+        "idle": _idle(),
         "working": [frame(monster(eyes=("left", "up", "right", "up")[i % 4], mouth="o",
                                   phase=i * 1.05, sway=(-1, 0, 1, 0)[i % 4]))
                     for i in range(8)],
-        "success": SUCCESS,
+        "success": [frame(monster(eyes="happy", mouth="grin", phase=i, raised=True),
+                          [(SPARK, 1 + (i % 2), 9 + 3 * (i % 2))])
+                    for i in range(3)],
         "error": [frame(monster(eyes="x", mouth="wavy", droop=True, bob=1),
                         [(DROP, 2 + i, 21)]) for i in range(2)],
         "sleep": [frame(monster(eyes="closed", mouth="flat", phase=0.3 * i, bob=1, droop=True),
@@ -258,15 +257,11 @@ MASCOT = Mascot(
         "idle": ["Ramen.", "Mit Nudelarm berührt.", "Bereit, wenn du es bist.",
                  "Bier-Vulkan in Planung.", "Ctrl+P – ich bin ganz Nudel."],
         "working": ["Ich wickle das auf…", "Al dente in Kürze …", "Nudelärmchen am Werk."],
-        "success": [ARRR],
+        "success": ["Ramen!", "Perfekt al dente.", "Mit Nudelarm erledigt."],
         "error": ["Sauce verschüttet …", "Das war zerkocht.", "Zu viel Parmesan im Getriebe."],
         "sleep": ["Freitag ist Feiertag …", "Zzz … Fleischbällchen …"],
     },
-    # Im Piratenmodus steht unten immer „Arrr!“
-    frame_quips={
-        "idle": {i: ARRR for i in range(PIRATE_FROM, len(IDLE))},
-        "success": {i: ARRR for i in range(len(SUCCESS))},
-    },
+    special=Special(PIRATE, quip=ARRR, interval=0.5, repeats=3),
 )
 
 plugin.add_theme_family(

@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 from textual.theme import Theme
 
-from creme.api import Mascot, Plugin, pixel_art
+from creme.api import Mascot, Plugin, Special, pixel_art
 
 plugin = Plugin(
     id="faultier",
@@ -34,6 +34,8 @@ PALETTE = {
     "O": "#2A1D14",                            # Kontur
     "Y": "#FFD86B", "y": "#FFF1B8",            # Funkeln
     "Z": "#B9C9DA", "D": "#7FBCEB",            # Schlaf-Zs, Schweisstropfen
+    "G": "#8FC7CF", "g": "#D8F1C4", "T": "#3FA34D",  # Mojito: Glas, Drink, Minze
+    "Q": "#B5DE52", "S": "#E8524A", "o": "#FFFFFF",  # Limette, Strohhalm, Bläschen/Eis
 }
 
 # Linke Hälfte (12 Pixel), wird gespiegelt → symmetrischer 24-Pixel-Körper.
@@ -215,6 +217,49 @@ _BLINK = frame(_e("closed"))
 _GLANCE = frame(_e("side"))
 _GLANCE_IN = frame(_e("side"), breathe)
 
+# --------------------------------------------------------------------------- Spezialauftritt
+
+STRAW = [(13, 15), (14, 15), (15, 15), (16, 15), (17, 14), (18, 14), (19, 13), (20, 13), (21, 12), (22, 11), (22, 12)]
+
+
+def mojito(level: int, bubble: int | None = None) -> Callable[[Grid], None]:
+    """Hohes Mojito-Glas rechts neben dem Kopf, Strohhalm zum Mund. ``level`` 0 = voll."""
+    def apply(g: Grid) -> None:
+        top, bottom = 12, 20
+        for y in range(top, bottom + 1):
+            g[y][21] = g[y][23] = "G"
+            g[y][22] = "g" if y >= top + 1 + level else "."
+        g[bottom][22] = "G"
+        if level < 4:
+            g[top + 2 + level][22] = "T"            # Minzblatt im Drink
+        if level < 2:
+            g[top + 5][22] = "o"                    # Eiswürfel
+        if bubble is not None and top + 1 + level <= bubble <= bottom - 1:
+            g[bubble][22] = "o"
+        g[top - 1][23] = "Q"                        # Limettenscheibe am Rand
+        g[top - 1][22] = "T"
+        for x, y in STRAW:
+            g[y][x] = "S"
+    return apply
+
+
+def _sip(i: int) -> str:
+    level = min(i // 2, 5)
+    if i >= 10:  # „Ahh“ – leer und zufrieden
+        return frame(_e("happy"), _m("grin"), after=_combine(mojito(6), _fx((SPARK, 6, 0))))
+    return frame(_e("closed" if i % 4 < 3 else "happy"), _m("o"), breathe if i % 2 else (lambda g: None),
+                 after=mojito(level, bubble=19 - (i % 4) * 2))
+
+
+def _combine(*fns: Callable[[Grid], None]) -> Callable[[Grid], None]:
+    def apply(g: Grid) -> None:
+        for fn in fns:
+            fn(g)
+    return apply
+
+
+MOJITO = [_sip(i) for i in range(12)]
+
 MASCOT = Mascot(
     frames={
         # ruhig atmen, ab und zu blinzeln und zur Seite schauen
@@ -249,6 +294,8 @@ MASCOT = Mascot(
                   "Hoppla – siehe Ausgabe."],
         "sleep": ["zzz…", "Nur kurz die Augen zu…"],
     },
+    # selten: genüsslich einen Mojito schlürfen
+    special=Special(MOJITO, quip="Ahh … ein Mojito. Gaaanz langsam.", interval=0.45, repeats=1),
 )
 
 # --------------------------------------------------------------------------- Themes

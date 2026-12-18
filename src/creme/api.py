@@ -39,6 +39,7 @@ __all__ = [
     "CommandContext",
     "CommandError",
     "Mascot",
+    "Special",
     "Param",
     "Plugin",
     "ProcessResult",
@@ -218,6 +219,22 @@ class Command:
 
 
 @dataclass
+class Special:
+    """Seltener Spezialauftritt eines Maskottchens (z.B. Piratenmodus, HTTP 418).
+
+    Wird nur im Ruhezustand gezeigt: Nach jedem vollständigen ``idle``-Durchlauf startet er mit
+    Wahrscheinlichkeit ``chance``. Er läuft ``repeats``-mal durch, dann geht es normal weiter.
+    Solange er läuft, steht ``quip`` in der Sprechblase. Er soll überraschen, also selten sein.
+    """
+
+    frames: list[str]
+    quip: str = ""
+    interval: float = 0.5
+    repeats: int = 2
+    chance: float = 0.04  # bei ~12 s pro idle-Durchlauf ≈ alle 5 Minuten
+
+
+@dataclass
 class Mascot:
     """Animiertes Maskottchen. Frames sind Textual-Markup (``[$accent]…[/]`` erlaubt).
 
@@ -230,15 +247,23 @@ class Mascot:
     # Optional: fester Spruch für einzelne Frames, z.B. {"idle": {12: "Arrr!"}}. Solange ein
     # solcher Frame zu sehen ist, ersetzt er den zufälligen Spruch des Zustands.
     frame_quips: dict[str, dict[int, str]] = field(default_factory=dict)
+    # Pflicht für eingebaute Maskottchen (creme check meldet das Fehlen): seltener Spezialauftritt
+    special: Special | None = None
 
     def quip_for(self, state: str, frame: int) -> str | None:
+        if state == "special":
+            return self.special.quip if self.special and self.special.quip else None
         frames = self.frames_for(state)
         return self.frame_quips.get(state if state in self.frames else "idle", {}).get(frame % len(frames))
 
     def frames_for(self, state: str) -> list[str]:
+        if state == "special" and self.special and self.special.frames:
+            return self.special.frames
         return self.frames.get(state) or self.frames.get("idle") or [""]
 
     def interval_for(self, state: str) -> float:
+        if state == "special" and self.special:
+            return self.special.interval
         return self.interval.get(state, 0.8)
 
 

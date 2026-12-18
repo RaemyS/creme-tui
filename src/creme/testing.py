@@ -182,6 +182,28 @@ def _check_theme(spec: Any) -> list[str]:
                 problems.append(f"{where}: Frame {state}[{i}] ist {width} Zellen breit (max {MAX_MASCOT_WIDTH})")
         if len(heights) > 1:
             problems.append(f"{where}: Frames von {state!r} sind unterschiedlich hoch (Flackern)")
+    special = getattr(mascot, "special", None)
+    if special is None:
+        problems.append(f"{where}: Maskottchen braucht einen seltenen Spezialauftritt (Mascot.special)")
+    else:
+        idle_heights = {Content.from_markup(f).plain.count("\n") for f in mascot.frames.get("idle", [])}
+        if not special.frames:
+            problems.append(f"{where}: Spezialauftritt hat keine Frames")
+        for i, frame in enumerate(special.frames):
+            try:
+                content = Content.from_markup(frame)
+            except Exception as exc:  # noqa: BLE001
+                problems.append(f"{where}: Frame special[{i}] hat ungültiges Markup – {exc}")
+                continue
+            width = max(Content(l).cell_length for l in content.plain.split("\n"))
+            if width > MAX_MASCOT_WIDTH:
+                problems.append(f"{where}: Frame special[{i}] ist {width} Zellen breit (max {MAX_MASCOT_WIDTH})")
+            if idle_heights and content.plain.count("\n") not in idle_heights:
+                problems.append(f"{where}: Frame special[{i}] ist anders hoch als idle (Flackern)")
+        if not 0 < special.chance <= 0.25:
+            problems.append(f"{where}: Spezialauftritt soll selten sein (chance 0 < x ≤ 0.25, ist {special.chance})")
+        if special.interval < 0.05:
+            problems.append(f"{where}: Intervall des Spezialauftritts zu klein ({special.interval}s)")
     for state, mapping in mascot.frame_quips.items():
         count = len(mascot.frames.get(state, []))
         bad_idx = [i for i in mapping if not 0 <= i < count]

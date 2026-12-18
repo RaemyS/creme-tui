@@ -1,8 +1,8 @@
 """Unsichtbares Einhorn – Theme (dunkel & hell) mit dem Unsichtbaren Rosa Einhorn als Maskottchen.
 
 Das Einhorn ist rosa UND unsichtbar. Darum sieht man meistens nur Glanzpunkte entlang seiner
-Kontur, manchmal einen schwachen Schemen (in der Panel-Farbe des Themes) – und nur bei einer
-„Sichtbarkeits-Panne“ oder einem Erfolg das ganze rosa Einhorn.
+Kontur auf einem schwachen Schemen (in der Panel-Farbe des Themes). Ganz zu sehen ist es nur
+bei einem Erfolg – und bei seinem seltenen Spezialauftritt: Dann erbricht es einen Regenbogen.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import math
 
 from textual.theme import Theme
 
-from creme.api import Mascot, Plugin, pixel_art
+from creme.api import Mascot, Plugin, Special, pixel_art
 
 plugin = Plugin(
     id="einhorn",
@@ -57,7 +57,9 @@ GHOST = {  # fast unsichtbar: nur Theme-Farben, passt auf hell und dunkel
     "P": "$panel", "p": "$panel", "M": "$panel", "h": "$panel", "k": "$panel",
     "e": "$panel", "O": "$panel",
 }
-GLINTS = {"g": "$primary", "G": "#FFFFFF", "q": "#FFC3DD", "Y": "#FFE08A", "y": "#FFF6CF",
+RAINBOW = {"1": "#E84A4A", "2": "#F59A3A", "3": "#F6D84A", "4": "#5CC46A", "5": "#4A8FE0",
+           "6": "#9A5AD0"}
+GLINTS = {**RAINBOW, "g": "$primary", "G": "#FFFFFF", "q": "#FFC3DD", "Y": "#FFE08A", "y": "#FFF6CF",
           "Z": "#B9C9DA", "D": "#7FBCEB"}
 BODY = set("PpMhke")
 
@@ -141,8 +143,35 @@ ZZZ = ["ZZZZ", "..Z.", ".Z..", "ZZZZ"]
 Z_SMALL = ["ZZ", "ZZ"]
 DROP = [".D.", "DDD", ".D."]
 
-_IDLE = [invisible(i) for i in range(12)] + [visible(), invisible(12)] + \
-        [invisible(i) for i in range(13, 18)]
+_IDLE = [invisible(i) for i in range(18)]
+
+
+def rainbow(length: int, flow: int, puddle: int) -> list[tuple[list[str], int, int]]:
+    """Regenbogen-Strahl aus dem Maul (ab Zeile 8, Spalten 20–23) und Pfütze am Boden."""
+    bands = "123456"
+    band = (bands[flow:] + bands[:flow])[:4]  # saubere Bänder, die von Frame zu Frame schimmern
+    rows = [band] * min(length, 13)
+    effects = [(rows, 8, 20)] if rows else []
+    if puddle:
+        pool = "123456"[:min(6, puddle + 2)]
+        effects.append(([pool[-4:].rjust(4, ".")], 20, 20))
+        effects.append(([pool], 21, 24 - len(pool)))
+    return effects
+
+
+# Spezialauftritt (selten): plötzlich sichtbar – und ihm wird schlecht
+RAINBOW_FRAMES = [
+    visible(),                                   # Ups, sichtbar!
+    visible(eye="O"),                            # Augen zu … oh nein
+    visible(eye="O", effects=rainbow(3, 0, 0)),
+    visible(eye="O", effects=rainbow(8, 1, 0)),
+    visible(eye="O", effects=rainbow(13, 2, 1)),
+    visible(eye="O", effects=rainbow(13, 0, 3)),
+    visible(eye="O", effects=rainbow(13, 1, 4)),
+    visible(eye="O", effects=rainbow(13, 2, 4)),
+    visible(effects=rainbow(0, 0, 4)),           # fertig – und stolz
+    visible(effects=[*rainbow(0, 0, 4), (SPARK, 1, 3)]),
+]
 
 MASCOT = Mascot(
     frames={
@@ -164,6 +193,7 @@ MASCOT = Mascot(
         "error": ["Das war … nicht ich.", "Selbst Magie hat Grenzen.", "Unsichtbar enttäuscht."],
         "sleep": ["Zzz … (unsichtbar)", "Träume in Rosa …"],
     },
+    special=Special(RAINBOW_FRAMES, quip="Blöööarg … ein Regenbogen!", interval=0.4, repeats=1),
 )
 
 plugin.add_theme_family(

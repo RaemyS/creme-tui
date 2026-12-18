@@ -132,8 +132,14 @@ Themes sind Plugins. Vorlage: `plugins/faultier.py`.
   - Intervalle ≥ 0.2 s empfohlen (Minimum 0.05 s). Animationen sind dezent und lenken nicht ab.
     `animations = false` muss weiterhin eine ruhige Oberfläche ergeben.
   - `quips` mit kurzen, freundlichen Sprüchen pro Zustand. Soll ein bestimmter Frame immer
-    denselben Text zeigen (z.B. Piratenmodus → „Arrr!“), `frame_quips={"idle": {12: "Arrr!"}}`
-    verwenden. `creme check` prüft, ob die Frame-Indizes existieren.
+    denselben Text zeigen, `frame_quips={"idle": {3: "…"}}` verwenden. `creme check` prüft,
+    ob die Frame-Indizes existieren.
+  - **Pflicht: ein seltener Spezialauftritt** `special=Special(frames, quip=…, chance=…)`, der
+    überrascht (Faultier: Mojito, Spaghettimonster: Pirat mit „Arrr!“, Teekanne: HTTP 418,
+    Einhorn: Regenbogen). Er startet nur im Ruhezustand nach einem vollständigen idle-Durchlauf,
+    mit Wahrscheinlichkeit `chance` (≤ 0,25, Richtwert 0,04 ≈ alle paar Minuten). Seine Frames
+    gehören **nicht** in die normalen Zustände und sind so hoch wie die idle-Frames.
+    `creme check` meldet fehlende oder zu häufige Spezialauftritte.
   - Weitere Vorlagen: `plugins/spaghetti.py` (prozedural, Kostüm-Frames), `plugins/teekanne.py`
     (Sterne, Einlagen), `plugins/einhorn.py` (Theme-Variablen in der Palette, z.B. `$panel`).
 - Beide Varianten (dunkel/hell) visuell prüfen, z.B. per Snapshot-Test.
