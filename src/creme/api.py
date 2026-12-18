@@ -45,6 +45,7 @@ __all__ = [
     "Setting",
     "ThemeSpec",
     "open_path",
+    "pixel_art",
 ]
 
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -206,6 +207,50 @@ class Mascot:
 
     def interval_for(self, state: str) -> float:
         return self.interval.get(state, 0.8)
+
+
+def pixel_art(rows: Sequence[str], palette: dict[str, str], transparent: str = ".") -> str:
+    """Wandelt Pixel-Art in Maskottchen-Markup um (2 Pixel übereinander pro Terminal-Zelle).
+
+    ``rows`` ist ein Raster aus Zeichen, ``palette`` ordnet jedem Zeichen eine Farbe zu
+    (``#rrggbb`` oder Theme-Variable wie ``$accent``). ``transparent`` bleibt durchsichtig,
+    so passt die Figur auf jeden Hintergrund. Eine ungerade Zeilenzahl wird unten aufgefüllt.
+
+    Beispiel: ``pixel_art([".RR.", "RRRR"], {"R": "#ff0000"})`` ergibt ein rotes Halbrund.
+    """
+    rows = [str(r) for r in rows]
+    width = max((len(r) for r in rows), default=0)
+    rows = [r.ljust(width, transparent) for r in rows]
+    if len(rows) % 2:
+        rows.append(transparent * width)
+    unknown = {c for r in rows for c in r if c != transparent and c not in palette}
+    if unknown:
+        raise ValueError(f"Farben fehlen in der Palette: {''.join(sorted(unknown))}")
+
+    lines: list[str] = []
+    for top, bottom in zip(rows[0::2], rows[1::2]):
+        cells: list[tuple[str, str]] = []  # (Stil, Zeichen)
+        for t, b in zip(top, bottom):
+            ct = palette.get(t) if t != transparent else None
+            cb = palette.get(b) if b != transparent else None
+            if ct and cb:
+                cells.append((ct if ct == cb else f"{ct} on {cb}", "█" if ct == cb else "▀"))
+            elif ct:
+                cells.append((ct, "▀"))
+            elif cb:
+                cells.append((cb, "▄"))
+            else:
+                cells.append(("", " "))
+        # gleiche Stile zusammenfassen → kompaktes Markup
+        out, style, run = [], None, ""
+        for s, ch in cells + [("\0", "")]:
+            if s != style:
+                if run:
+                    out.append(f"[{style}]{run}[/]" if style else run)
+                style, run = s, ""
+            run += ch
+        lines.append("".join(out))
+    return "\n".join(lines)
 
 
 @dataclass

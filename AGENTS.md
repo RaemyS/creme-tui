@@ -63,6 +63,8 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    und hängen an Verlauf, Hotkeys und `settings.json`. Nicht umbenennen, sondern Neues ergänzen.
 10. **Auffindbarkeit:** Jeder Befehl hat einen kurzen Titel („Notes holen“), eine Beschreibung mit
     Wirkung und Nebenwirkungen (mindestens ein Satz) und ggf. Aliase (frühere Shell-Namen).
+    Aliase sind **nur Suchbegriffe**: Ctrl+P findet sie, angezeigt werden sie bloss in der F1-Hilfe.
+    Die Befehlsliste zeigt Titel und F-Taste; der Titel muss also für sich allein verständlich sein.
 11. **Hotkeys sparsam** einsetzen, nur F-Tasten. Reserviert sind: `ctrl+p/e/t/l/q`, `f1`, `enter`,
     `escape`, `f5`–`f7` (Obsidian). Kollisionen meldet `creme check`.
 12. **Echte Nutzerdaten sind tabu**, beim Entwickeln wie in Tests. Repos, Dateien und Pfade immer
@@ -104,7 +106,14 @@ Themes sind Plugins mit `plugin.add_theme(ThemeSpec(...))`. Vorlage: `plugins/fa
   brauchen einen dunklen `foreground`. Erfolg, Warnung und Fehler müssen klar unterscheidbar sein.
 - **Maskottchen (`Mascot`, optional):**
   - Zustände: `idle` (Pflicht), `working`, `success`, `error`, `sleep`.
-  - Frames sind Textual-Markup mit Theme-Variablen (`[$accent]…[/]`).
+  - Frames sind Textual-Markup mit Theme-Variablen (`[$accent]…[/]`). Für Pixel-Art den Helfer
+    `creme.api.pixel_art(raster, palette)` verwenden: Er macht aus 2 Pixeln pro Zelle Halbblöcke,
+    transparente Pixel bleiben durchsichtig. Vorlage mit Kontur, Ausdrücken und Effekten:
+    `plugins/faultier.py` (24×22 Pixel = 24×11 Zellen).
+  - Figuren am besten als Grund-Sprite plus kleine Abwandlungen pro Frame bauen (Augen, Mund,
+    Hände, Effekte), statt jeden Frame einzeln zu zeichnen. So bleiben Grösse und Stil konsistent.
+  - Maskottchen erscheint nur, wenn das Terminal mindestens 34 Zeilen hoch ist. Ist es niedriger,
+    haben die Befehle Vorrang.
   - Höchstens **32 Zellen breit**. Alle Frames eines Zustands gleich hoch (sonst springt das Layout).
   - **Nur schmale Zeichen**: Box-Drawing, ASCII, geometrische Formen. Keine Emoji und keine
     East-Asian-Wide-Zeichen (z.B. `﹏︵`), die je nach Terminal verrutschen.

@@ -12,7 +12,9 @@ from rich.text import Text
 from textual.color import Color
 from textual.containers import Horizontal
 from textual.timer import Timer
-from textual.widgets import RichLog, Static, Tree
+from rich.table import Table
+from textual.widgets import OptionList, RichLog, Static
+from textual.widgets.option_list import Option
 
 from creme.api import Mascot
 from creme.runner import OutputLine, RunRecord
@@ -173,39 +175,58 @@ class MascotView(Static):
             self.update(Text(art + bubble))
 
 
-# --------------------------------------------------------------------------- Befehlsbaum
+# --------------------------------------------------------------------------- Befehlsliste
 
 
-class CommandTree(Tree[str]):
-    """Plugins als Ordner, Befehle als Einträge. node.data = full_id (Befehl) bzw. 'plugin:<id>'."""
+class CommandList(OptionList):
+    """Befehle gruppiert nach Plugin: Abschnittskopf, eingerückte Befehle, Leerzeile dazwischen.
+
+    Kopfzeilen und Abstände sind deaktivierte Einträge – die Navigation überspringt sie.
+    Option-ID = full_id des Befehls.
+    """
 
     def __init__(self) -> None:
-        super().__init__("Befehle", id="commands")
-        self.show_root = False
-        self.guide_depth = 3
+        super().__init__(id="commands")
 
     def populate(self, registry: Registry) -> None:
-        self.clear()
+        keep = self.selected_id
         muted = theme_style(self, "foreground", dim=True)
+        head = theme_style(self, "secondary", bold=True)
+        options: list[Option] = []
         for loaded in registry.plugins.values():
             plugin = loaded.plugin
             if not plugin.commands:
                 continue
-            node = self.root.add(
-                Text.assemble((f"{plugin.icon} ", theme_style(self, "primary")), (plugin.name, Style(bold=True))),
-                data=f"plugin:{plugin.id}",
-                expand=True,
-            )
+            if options:
+                options.append(Option("", disabled=True))
+            options.append(Option(Text.assemble((f"{plugin.icon}  ", theme_style(self, "primary")),
+                                                (plugin.name.upper(), head)),
+                                  id=f"plugin:{plugin.id}", disabled=True))
             for cmd in plugin.commands:
-                label = Text(cmd.title)
+                row = Table.grid(expand=True, padding=0)
+                row.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+                row.add_column(justify="right", no_wrap=True)
                 key = registry.key_for(cmd.full_id)
-                extra = " ".join(filter(None, [cmd.aliases[0] if cmd.aliases else "", key.upper() if key else ""]))
-                if extra:
-                    label.append(f"  {extra}", muted)
-                node.add_leaf(label, data=cmd.full_id)
-        if self.root.children and self.root.children[0].children:
-            first = self.root.children[0].children[0]
-            self.call_after_refresh(self.move_cursor, first)
+                row.add_row(Text("   " + cmd.title), Text(key.upper() if key else "", muted))
+                options.append(Option(row, id=cmd.full_id))
+        self.set_options(options)
+        if not self.select_command(keep or ""):
+            first = next((i for i, o in enumerate(options) if not o.disabled), None)
+            if first is not None:
+                self.highlighted = first
+
+    @property
+    def selected_id(self) -> str | None:
+        option = self.highlighted_option
+        return option.id if option is not None else None
+
+    def select_command(self, full_id: str) -> bool:
+        try:
+            index = self.get_option_index(full_id)
+        except Exception:  # noqa: BLE001 – unbekannte ID
+            return False
+        self.highlighted = index
+        return True
 
 
 # --------------------------------------------------------------------------- Ausgabe

@@ -38,13 +38,17 @@ Screen {
     padding: 0 1;
     scrollbar-size-vertical: 1;
 }
-#commands:focus { background: $surface; }
-#commands > .tree--cursor { background: $primary 25%; text-style: bold; }
-#commands:focus > .tree--cursor { background: $primary 40%; color: $text; }
-#commands > .tree--guides { color: $panel-lighten-2; }
+#commands { border: none; }
+#commands:focus { background: $surface; border: none; background-tint: transparent; }
+#commands > .option-list--option { padding: 0 1; }
+#commands > .option-list--option-disabled { color: $text; }
+#commands > .option-list--option-hover { background: $primary 12%; }
+#commands > .option-list--option-highlighted { background: $primary 22%; color: $text; text-style: bold; }
+#commands:focus > .option-list--option-highlighted { background: $primary 38%; }
 
 #mascot {
     height: auto;
+    text-align: center;
     padding: 1 1 1 1;
     border-top: dashed $panel-lighten-1;
     color: $text;

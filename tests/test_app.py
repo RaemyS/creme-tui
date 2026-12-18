@@ -64,7 +64,7 @@ async def test_ctrl_e_edits_settings_anytime(make_app, configure, repos):
     app = make_app()
     async with app.run_test(size=(110, 40)) as pilot:
         await pilot.pause()
-        app.query_one("#commands").move_cursor(app.query_one("#commands").root.children[1])  # Obsidian
+        app.query_one("#commands").select_command("obsidian.pull")
         await pilot.pause()
         await pilot.press("ctrl+e"); await pilot.pause()
         dlg = app.screen

@@ -125,3 +125,15 @@ async def test_run_timeout():
         await ctx.run([sys.executable, "-c", "import time; time.sleep(30)"], timeout=0.5)
     rec, _ = await _run(slow)
     assert rec.status == "error" and "Zeitüberschreitung" in rec.message
+
+
+def test_pixel_art_half_blocks():
+    from creme.api import pixel_art
+    markup = pixel_art(["AB.", "A.B"], {"A": "#111111", "B": "#222222"})
+    # A über A = Vollblock, B über nichts = oberer Halbblock, nichts über B = unterer Halbblock
+    assert markup == "[#111111]█[/][#222222]▀▄[/]"
+    assert pixel_art(["AB"], {"A": "#111111", "B": "#222222"}).count("▀") == 2  # ungerade → aufgefüllt
+    assert pixel_art(["AA"], {"A": "#111111"}) == "[#111111]▀▀[/]"          # gleiche Stile zusammengefasst
+    assert "on" in pixel_art(["A", "B"], {"A": "#111111", "B": "#222222"})
+    with pytest.raises(ValueError, match="Palette"):
+        pixel_art(["X"], {})

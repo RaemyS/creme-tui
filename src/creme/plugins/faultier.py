@@ -1,63 +1,257 @@
-"""Faultier – Standard-Theme von creme (dunkel & hell) mit animiertem Maskottchen."""
+"""Faultier – Standard-Theme von creme (dunkel & hell) mit animiertem Pixel-Art-Maskottchen.
+
+Das Faultier ist ein 24×22-Pixel-Sprite, gerendert mit Halbblock-Zeichen (2 Pixel pro Zelle,
+also 24×11 Zellen). Jeder Animations-Frame ist eine kleine Abwandlung des Grund-Sprites.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from textual.theme import Theme
 
-from creme.api import Mascot, Plugin, ThemeSpec
+from creme.api import Mascot, Plugin, ThemeSpec, pixel_art
 
 plugin = Plugin(
     id="faultier",
     name="Faultier-Themes",
     description="Moosgrün, Fellbraun und Creme – mit einem sehr entspannten Maskottchen.",
     icon="❦",
-    version="1.0.0",
+    version="2.0.0",
 )
 
-FUR = "$secondary"
-FACE = "$accent"
-LEAF = "$primary"
+# --------------------------------------------------------------------------- Sprite
+
+PALETTE = {
+    "b": "#8E6741", "B": "#5E4129", "k": "#4A321F",  # Ast hell/dunkel, Astknoten
+    "L": "#8CC772", "l": "#5C9A4C",            # Blätter
+    "F": "#A8825C", "f": "#7A5A3E",            # Fell / Fellkappe & Schatten
+    "c": "#C4A27A",                            # heller Bauch
+    "C": "#F2E4C8",                            # Gesicht (Creme)
+    "E": "#6A4834", "e": "#140D0A", "W": "#FFFFFF",  # Augenstreifen, Pupille, Glanz
+    "N": "#2E1F17", "M": "#6B4334", "P": "#E9A49A",  # Nase, Mund, Wangen
+    "K": "#E6D8BC",                            # Krallen
+    "O": "#2A1D14",                            # Kontur
+    "Y": "#FFD86B", "y": "#FFF1B8",            # Funkeln
+    "Z": "#B9C9DA", "D": "#7FBCEB",            # Schlaf-Zs, Schweisstropfen
+}
+
+# Linke Hälfte (12 Pixel), wird gespiegelt → symmetrischer 24-Pixel-Körper.
+_LEFT = [
+    "............",  # 0  Luft für die erhobene Hand
+    "............",  # 1
+    "............",  # 2  Fäuste auf dem Ast
+    "bbbbbbbbbbbb",  # 3  Ast
+    "BBBBBBBBBBBB",  # 4
+    ".....FF.....",  # 5  Arme
+    ".....FF.ffff",  # 6  Kopf: Fellkappe
+    "....FFffffff",  # 7
+    "....FfCCCfff",  # 8
+    "...FCCCCCCff",  # 9
+    "...FCEECCCCf",  # 10 Augenstreifen
+    "...EEeeECCCC",  # 11 Augen
+    "...EEeeECCCC",  # 12
+    "...FEEECCCCN",  # 13 Nase
+    "...FCPCCCMCC",  # 14 Wangen, Mundwinkel
+    "....FCCCCCMM",  # 15 Lächeln
+    "....FFCCCCCC",  # 16
+    ".....FFFFFFF",  # 17 Hals
+    "....fFFFcccc",  # 18 Körper mit hellem Bauch
+    "....fFFFFccc",  # 19
+    ".....fFfFFcc",  # 20 zotteliger Rand
+    "......K.K...",  # 21 Krallen der Füsse
+]
+BODY = set("FfcCEeWNMPK")
+EYES = {"left": (5, 6), "right": (17, 18)}  # Pupillen-Spalten, Zeilen 11–12
+LEAVES = [(5, 1, "l"), (6, 0, "L"), (6, 1, "l"), (7, 1, "L"), (7, 2, "L"), (8, 1, "l"), (9, 0, "L"),
+          (9, 1, "l"), (10, 1, "L"), (10, 2, "L"), (11, 1, "l"), (12, 0, "L"),
+          (2, 9, "L"), (1, 9, "l"), (1, 10, "L"), (2, 14, "l"), (3, 15, "k"), (3, 16, "k"), (4, 2, "k")]
+
+Grid = list[list[str]]
 
 
-def sloth(l: str = "◉", r: str = "◉", mouth: str = "‿", dx: int = 0,
-          left: str = " ", right: str = " ", below: str = "") -> str:
-    """Ein am Ast hängendes Faultier. dx verschiebt es entlang des Asts."""
-    p = " " * dx
-    rows = [
-        f"[{LEAF}]❦[/][{FUR}]━━━━━━━━━━━━━━━━━━━━━[/][{LEAF}]❦[/]",
-        f"{p}     [{FUR}]┃         ┃[/]",
-        f"{p}  {left} [{FUR}]╭┸━━━━━━━━━┸╮[/] {right}",
-        f"{p}    [{FUR}]┃[/][{FACE}] ◢{l}     {r}◣ [/][{FUR}]┃[/]",
-        f"{p}    [{FUR}]┃[/][{FACE}]     {mouth}     [/][{FUR}]┃[/]",
-        f"{p}    [{FUR}]╰━┳━━━━━━━┳━╯[/]",
-        f"{p}      [{FUR}]╹[/]{below:^7}[{FUR}]╹[/]",
-    ]
-    return "\n".join(rows)
+def base() -> Grid:
+    g = [list(row + row[::-1]) for row in _LEFT]
+    for y, x, c in LEAVES:
+        g[y][x] = c
+    hands(g)
+    return g
 
 
-SPARK = f"[{LEAF}]✦[/]"
+def hands(g: Grid, left_up: bool = False, right_up: bool = False) -> None:
+    for (x0, x1, x2), up in (((4, 5, 6), left_up), ((17, 18, 19), right_up)):
+        arm = (5, 6) if x0 == 4 else (17, 18)
+        for y in (0, 1, 2):
+            for x in (x0, x1, x2):
+                g[y][x] = "."
+        if up:  # Hand greift nach oben, der Arm kreuzt den Ast
+            for y in (1, 2, 3, 4):
+                for x in arm:
+                    g[y][x] = "F"
+            g[0][x0], g[0][x2] = "K", "K"
+            g[0][x1] = "F"
+        else:  # Faust auf dem Ast, Krallen hängen vorne herunter
+            for x in (x0, x1, x2):
+                g[2][x] = "F"
+            g[3][x0] = g[3][x2] = "K"
+            g[3][x1] = "f"
+
+
+def eyes(g: Grid, mode: str) -> None:
+    for (a, b) in EYES.values():
+        for y in (11, 12):
+            g[y][a] = g[y][b] = "E"
+        if mode == "open":
+            g[11][a], g[11][b], g[12][a], g[12][b] = "W", "e", "e", "e"
+        elif mode == "up":  # konzentrierter Blick nach oben
+            g[10][a], g[10][b], g[11][a], g[11][b] = "W", "e", "e", "e"
+        elif mode == "side":  # Blick zur Seite
+            g[11][b], g[11][b + 1], g[12][b], g[12][b + 1] = "W", "e", "e", "e"
+        elif mode == "closed":
+            g[12][a - 1] = g[12][a] = g[12][b] = "e"
+        elif mode == "happy":  # ^ ^
+            g[11][a] = g[11][b] = "e"
+            g[12][a - 1] = g[12][b + 1] = "e"
+        elif mode == "x":
+            for y in (10, 11, 12):
+                for x in (a - 1, a, b):
+                    g[y][x] = "E"
+            for y, x in ((10, a - 1), (10, b), (11, a), (12, a - 1), (12, b)):
+                g[y][x] = "e"
+
+
+def mouth(g: Grid, mode: str) -> None:
+    for x in range(9, 15):
+        for y in (14, 15):
+            if g[y][x] == "M":
+                g[y][x] = "C"
+    if mode == "smile":
+        g[14][9] = g[14][14] = "M"
+        for x in range(10, 14):
+            g[15][x] = "M"
+    elif mode == "grin":  # breites, offenes Lächeln
+        g[14][9] = g[14][14] = "M"
+        for x in range(10, 14):
+            g[14][x] = "M"
+            g[15][x] = "P" if x in (11, 12) else "M"
+    elif mode == "o":
+        g[15][11] = g[15][12] = "M"
+    elif mode == "wavy":
+        for x, y in ((9, 15), (10, 14), (11, 15), (12, 14), (13, 15), (14, 14)):
+            g[y][x] = "M"
+
+
+def breathe(g: Grid) -> None:
+    """Einatmen: Körper wird seitlich einen Pixel breiter."""
+    for y in (19, 20):
+        g[y][3] = g[y][20] = "f"
+
+
+def outline(g: Grid) -> Grid:
+    h, w = len(g), len(g[0])
+    out = [row[:] for row in g]
+    for y in range(h):
+        for x in range(w):
+            if g[y][x] != ".":
+                continue
+            for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                yy, xx = y + dy, x + dx
+                if 0 <= yy < h and 0 <= xx < w and g[yy][xx] in BODY:
+                    out[y][x] = "O"
+                    break
+    return out
+
+
+def put(g: Grid, sprite: list[str], top: int, left: int) -> None:
+    for dy, row in enumerate(sprite):
+        for dx, c in enumerate(row):
+            if c != "." and 0 <= top + dy < len(g) and 0 <= left + dx < len(g[0]):
+                g[top + dy][left + dx] = c
+
+
+SPARK = [".y.", "yYy", ".y."]
+SPARK_SMALL = ["Y"]
+ZZZ = ["ZZZZ", "..Z.", ".Z..", "ZZZZ"]
+Z_SMALL = ["ZZ", "ZZ"]
+DROP = [".D.", "DWD", "DDD", ".D."]
+
+
+def frame(*steps: Callable[[Grid], None], after: Callable[[Grid], None] | None = None) -> str:
+    g = base()
+    eyes(g, "open")
+    mouth(g, "smile")
+    for step in steps:
+        step(g)
+    g = outline(g)
+    if after:  # Effekte ohne Kontur (Funkeln, Zs, Tropfen)
+        after(g)
+    return pixel_art(["".join(r) for r in g], PALETTE)
+
+
+def _e(mode: str) -> Callable[[Grid], None]:
+    return lambda g: eyes(g, mode)
+
+
+def _m(mode: str) -> Callable[[Grid], None]:
+    return lambda g: mouth(g, mode)
+
+
+def _hands(left: bool, right: bool) -> Callable[[Grid], None]:
+    return lambda g: hands(g, left, right)
+
+
+def _fx(*items: tuple[list[str], int, int]) -> Callable[[Grid], None]:
+    def apply(g: Grid) -> None:
+        for sprite, top, left in items:
+            put(g, sprite, top, left)
+    return apply
+
+
+# --------------------------------------------------------------------------- Animationen
+
+_IDLE = frame()
+_IDLE_IN = frame(breathe)
+_BLINK = frame(_e("closed"))
+_GLANCE = frame(_e("side"))
+_GLANCE_IN = frame(_e("side"), breathe)
+
 MASCOT = Mascot(
     frames={
-        "idle": [sloth(), sloth(), sloth(), sloth(l="─", r="─"), sloth(), sloth(dx=1), sloth(dx=1),
-                 sloth(dx=1, l="─", r="─"), sloth(dx=1)],
-        "working": [sloth(l="◔", r="◔", mouth="o", dx=d) for d in (0, 1, 2, 3, 3, 2, 1, 0)],
-        "success": [sloth(l="^", r="^", mouth="◡", left=SPARK, right=" "),
-                    sloth(l="^", r="^", mouth="◡", left=" ", right=SPARK)],
-        "error": [sloth(l="×", r="×", mouth="~"), sloth(l="×", r="×", mouth="~", dx=1)],
-        "sleep": [sloth(l="─", r="─", right="[dim]z[/]"), sloth(l="─", r="─", right="[dim]Z[/]"),
-                  sloth(l="─", r="─", right="[dim]z Z[/]")],
+        # ruhig atmen, ab und zu blinzeln und zur Seite schauen
+        "idle": [_IDLE, _IDLE, _IDLE_IN, _IDLE_IN, _IDLE, _BLINK, _IDLE, _IDLE_IN,
+                 _IDLE_IN, _IDLE, _IDLE, _GLANCE, _GLANCE_IN, _IDLE_IN, _IDLE, _BLINK],
+        # Hand über Hand: abwechselnd nach oben greifen, Blick nach oben
+        "working": [frame(_e("up"), _hands(True, False)), frame(_e("up"), _hands(True, False), breathe),
+                    frame(_e("up"), breathe), frame(_e("up"), _hands(False, True)),
+                    frame(_e("up"), _hands(False, True), breathe), frame(_e("up"))],
+        # strahlen + funkeln
+        "success": [
+            frame(_e("happy"), _m("grin"), after=_fx((SPARK, 7, 0), (SPARK_SMALL, 17, 22))),
+            frame(_e("happy"), _m("grin"), breathe, after=_fx((SPARK_SMALL, 8, 1), (SPARK, 15, 21))),
+            frame(_e("happy"), _m("grin"), after=_fx((SPARK, 17, 0), (SPARK_SMALL, 7, 22))),
+        ],
+        # k.o. mit Schweisstropfen
+        "error": [frame(_e("x"), _m("wavy"), after=_fx((DROP, 7, 20))),
+                  frame(_e("x"), _m("wavy"), after=_fx((DROP, 9, 20)))],
+        # schlafen, Zs steigen auf
+        "sleep": [frame(_e("closed"), _m("o"), after=_fx((Z_SMALL, 16, 21))),
+                  frame(_e("closed"), _m("o"), breathe, after=_fx((ZZZ, 13, 20))),
+                  frame(_e("closed"), _m("o"), breathe, after=_fx((ZZZ, 9, 20), (Z_SMALL, 16, 21))),
+                  frame(_e("closed"), _m("o"), after=_fx((ZZZ, 5, 20), (ZZZ, 13, 20)))],
     },
-    interval={"idle": 0.7, "working": 0.25, "success": 0.4, "error": 0.5, "sleep": 1.2},
+    interval={"idle": 0.6, "working": 0.45, "success": 0.35, "error": 0.6, "sleep": 1.1},
     quips={
         "idle": ["Bereit. Ganz entspannt.", "Was darf's sein?", "Ctrl+P – ich hör zu.",
                  "Langsam ist auch eine Geschwindigkeit."],
         "working": ["Ich mach ja schon…", "Gemächlich, aber gründlich.", "Ast für Ast…"],
         "success": ["Erledigt!", "Geschafft – Zeit für ein Nickerchen.", "Läuft. Langsam, aber läuft."],
-        "error": ["Autsch. Details in der Ausgabe.", "Da hat's mich vom Ast gehauen.",
+        "error": ["Autsch. Details in der Ausgabe.", "Da hat's mich fast vom Ast gehauen.",
                   "Hoppla – siehe Ausgabe."],
         "sleep": ["zzz…", "Nur kurz die Augen zu…"],
     },
 )
+
+# --------------------------------------------------------------------------- Themes
 
 plugin.add_theme(ThemeSpec(
     Theme(

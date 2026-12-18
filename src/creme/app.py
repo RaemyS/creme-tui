@@ -13,7 +13,7 @@ from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import DataTable, Footer, Markdown, Static, TabbedContent, TabPane, Tree
+from textual.widgets import DataTable, Footer, Markdown, OptionList, Static, TabbedContent, TabPane
 from textual.worker import Worker
 
 from creme import __version__, paths
@@ -24,7 +24,7 @@ from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
 from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog
 from creme.ui.palette import CommandsProvider, SettingsProvider, ThemesProvider
-from creme.ui.widgets import CommandTree, MascotView, OutputView, TopBar
+from creme.ui.widgets import CommandList, MascotView, OutputView, TopBar
 
 log = get_logger("app")
 
@@ -98,7 +98,7 @@ class CremeApp(App[int]):
         with Horizontal(id="body"):
             with Vertical(id="sidebar"):
                 yield Static("BEFEHLE", classes="section-title")
-                yield CommandTree()
+                yield CommandList()
                 yield MascotView(self._mascot(), animations=anim)
             with Vertical(id="main"):
                 yield Static(id="detail")
@@ -112,9 +112,9 @@ class CremeApp(App[int]):
         yield Footer()
 
     def on_mount(self) -> None:
-        tree = self._q(CommandTree)
-        tree.populate(self.registry)
-        tree.focus()
+        commands = self._q(CommandList)
+        commands.populate(self.registry)
+        commands.focus()
         table = self._q("#history", DataTable)
         table.add_columns("Zeit", "Befehl", "Status", "Dauer", "Meldung")
         self.history = [RunRecord.from_json(r) for r in load_history(200)]
@@ -129,6 +129,14 @@ class CremeApp(App[int]):
         if self.registry.errors:
             self.notify(f"{len(self.registry.errors)} Problem(e) beim Laden – siehe Tab „Plugins“.",
                         title="Plugins", severity="warning", timeout=10)
+
+    MASCOT_MIN_HEIGHT = 34  # darunter haben die Befehle Vorrang vor dem Maskottchen
+
+    def on_resize(self, event: events.Resize) -> None:
+        try:
+            self._q(MascotView).display = event.size.height >= self.MASCOT_MIN_HEIGHT
+        except NoMatches:
+            pass
 
     def _show_welcome(self) -> None:
         out = self._q(OutputView)
@@ -162,7 +170,7 @@ class CremeApp(App[int]):
         self._q(MascotView).set_mascot(self._mascot())
         self._q(OutputView).rerender()
         self._q(TopBar).refresh_theme()
-        self._q(CommandTree).populate(self.registry)
+        self._q(CommandList).populate(self.registry)
         self._update_detail()
 
     def action_pick_theme(self) -> None:
@@ -187,22 +195,21 @@ class CremeApp(App[int]):
 
     # ------------------------------------------------------------------ Auswahl & Details
 
-    @on(Tree.NodeHighlighted, "#commands")
+    @on(OptionList.OptionHighlighted, "#commands")
     def _on_highlight(self, _event) -> None:
         try:
             self._update_detail()
         except NoMatches:  # z.B. während des Beendens
             pass
 
-    @on(Tree.NodeSelected, "#commands")
-    def _on_select(self, event: Tree.NodeSelected) -> None:
-        data = event.node.data or ""
+    @on(OptionList.OptionSelected, "#commands")
+    def _on_select(self, event: OptionList.OptionSelected) -> None:
+        data = event.option.id or ""
         if data and not data.startswith("plugin:"):
             self.request_run(data)
 
     def _selected_id(self) -> str | None:
-        node = self._q(CommandTree).cursor_node
-        return node.data if node and node.data else None
+        return self._q(CommandList).selected_id
 
     def _update_detail(self) -> None:
         detail = self._q("#detail", Static)
@@ -229,8 +236,6 @@ class CremeApp(App[int]):
         esc = lambda s: str(s).replace("[", r"\[")  # noqa: E731
         lines = [f"[b $accent]{esc(cmd.title)}[/]  [$text-muted]{cmd.full_id}[/]", esc(cmd.description)]
         meta = []
-        if cmd.aliases:
-            meta.append("Aliase: " + ", ".join(f"[b]{esc(a)}[/]" for a in cmd.aliases))
         key = self.registry.key_for(cmd.full_id)
         if key:
             meta.append(f"Taste: [b]{key.upper()}[/]")

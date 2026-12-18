@@ -78,7 +78,7 @@ def test_no_accidental_overrides_of_textual_internals():
     from creme.app import CremeApp
     from creme.ui import dialogs, widgets
 
-    classes = [CremeApp, widgets.TopBar, widgets.MascotView, widgets.CommandTree, widgets.OutputView,
+    classes = [CremeApp, widgets.TopBar, widgets.MascotView, widgets.CommandList, widgets.OutputView,
                dialogs.ParamDialog, dialogs.ConfirmDialog, dialogs.HelpScreen, dialogs.SettingsDialog]
     clashes = []
     for cls in classes:
@@ -105,3 +105,57 @@ async def test_no_instance_attribute_shadows_methods(make_app):
             for name, value in vars(widget).items():
                 cls_attr = getattr(type(widget), name, None)
                 assert not (callable(cls_attr) and not callable(value)), f"{type(widget).__name__}.{name}"
+
+
+async def test_command_list_groups_without_aliases(make_app):
+    from textual.widgets import OptionList
+    app = make_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause()
+        lst = app.query_one("#commands", OptionList)
+        ids = [o.id for o in lst.options]
+        assert "plugin:obsidian" in ids and None in ids          # Kopfzeilen + Abstände
+        assert all(lst.get_option_at_index(i).disabled for i, x in enumerate(ids)
+                   if x is None or x.startswith("plugin:"))
+        # Navigation überspringt Kopfzeilen und Abstände
+        seen = set()
+        for _ in range(len(ids) + 2):
+            seen.add(app._selected_id())
+            await pilot.press("down")
+        assert seen == set(app.registry.commands)
+        # keine Aliase in der Liste
+        rendered = " ".join(str(lst.get_option_at_index(i).prompt.columns[0]._cells[0])
+                            for i, x in enumerate(ids) if x and not x.startswith("plugin:"))
+        assert "ndown" not in rendered and "fs24-convert" not in rendered
+
+
+async def test_palette_hides_aliases_but_finds_them(make_app):
+    from textual.command import CommandList
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.press("ctrl+p"); await pilot.pause(0.2)
+        await pilot.press(*"ndown"); await pilot.pause(0.5)
+        prompt = str(app.screen.query_one(CommandList).get_option_at_index(0).prompt)
+        assert "Notes holen" in prompt and "ndown" not in prompt
+
+
+async def test_mascot_hidden_on_small_terminal(make_app):
+    app = make_app()
+    async with app.run_test(size=(110, 30)) as pilot:
+        await pilot.pause()
+        assert not app.query_one(MascotView).display
+    app = make_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause()
+        assert app.query_one(MascotView).display
+
+
+def test_mascot_frames_are_pixel_art_and_consistent():
+    from textual.content import Content
+    from creme.plugins.faultier import MASCOT
+    sizes = set()
+    for state in ("idle", "working", "success", "error", "sleep"):
+        for f in MASCOT.frames[state]:
+            lines = Content.from_markup(f).plain.split("\n")
+            sizes.add((len(lines), max(len(l) for l in lines)))
+    assert sizes == {(11, 24)}  # alle Frames gleich gross → kein Springen
