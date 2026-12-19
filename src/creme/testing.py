@@ -28,7 +28,7 @@ import keyword
 from dataclasses import dataclass, field
 from typing import Any
 
-from creme.api import ID_RE, Plugin
+from creme.api import ID_RE, Plugin, UpdateStatus
 from creme.runner import OutputLine, RunRecord, execute
 
 PARAM_KINDS = {"str", "int", "float", "bool", "choice", "multi"}
@@ -274,11 +274,13 @@ class CommandResult:
 async def run_command(
     plugin: Plugin, command_id: str, params: dict[str, Any] | None = None,
     settings: dict[str, Any] | None = None, clipboard: bool = True,
+    updates: UpdateStatus | None = None,
 ) -> CommandResult:
     """Führt einen Befehl ohne UI aus. ``settings`` überschreibt die Plugin-Defaults.
 
     Die echte Zwischenablage bleibt unberührt: Kopierte Texte landen in ``result.clipboard``.
     ``clipboard=False`` simuliert, dass Kopieren nicht möglich ist.
+    ``updates`` ist das Ergebnis von ``ctx.check_for_updates()`` (ohne Angabe: „nicht verfügbar“).
     """
     cmd = next((c for c in plugin.commands if c.id == command_id), None)
     if cmd is None:
@@ -291,5 +293,9 @@ async def run_command(
             copied.append(text)
         return clipboard
 
-    record = await execute(cmd, dict(params or {}), config, lambda _r, _l: None, fake_clipboard)
+    async def fake_updates() -> UpdateStatus:
+        return updates
+
+    record = await execute(cmd, dict(params or {}), config, lambda _r, _l: None, fake_clipboard,
+                           fake_updates if updates is not None else None)
     return CommandResult(record, copied)

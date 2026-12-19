@@ -45,6 +45,7 @@ __all__ = [
     "ProcessResult",
     "Setting",
     "ThemeSpec",
+    "UpdateStatus",
     "open_path",
     "pixel_art",
 ]
@@ -492,6 +493,31 @@ class ProcessResult:
 Clipboard = Callable[[str], Awaitable[bool]]
 
 
+@dataclass
+class UpdateStatus:
+    """Ergebnis von ``ctx.check_for_updates()`` (additiv ergänzt).
+
+    ``reason`` ist gesetzt, wenn gar nicht geprüft werden konnte (z.B. kein git-Klon, anderer
+    Branch, kein Netz), ``hint`` sagt dann, was zu tun ist. Sonst enthält ``commits`` die neuen
+    Änderungen (Betreffzeilen, neueste zuerst); leer heisst: creme ist aktuell.
+    """
+
+    commits: list[str] = field(default_factory=list)
+    reason: str = ""
+    hint: str = ""
+
+    @property
+    def checked(self) -> bool:
+        return not self.reason
+
+    @property
+    def available(self) -> bool:
+        return bool(self.commits)
+
+
+UpdateChecker = Callable[[], Awaitable[UpdateStatus]]
+
+
 class CommandContext:
     """Wird jedem Befehl übergeben: Parameter, Konfiguration, Ausgabe und Prozess-Helfer.
 
@@ -506,12 +532,30 @@ class CommandContext:
         config: dict[str, Any],
         sink: OutputSink,
         clipboard: Clipboard | None = None,
+        updates: UpdateChecker | None = None,
     ) -> None:
         self.command = command
         self.params = params
         self.config = config
         self._sink = sink
         self._clipboard = clipboard
+        self._updates = updates
+
+    # ---- Selbst-Update
+    async def check_for_updates(self) -> UpdateStatus:
+        """Fragt nach einer neueren creme-Version (additiv ergänzt, optional). Wirft nie.
+
+        In der App: ``git fetch`` von origin/main. Ist ein Update da, erscheint zusätzlich oben in
+        der Befehlsliste „creme aktualisieren“. Geändert wird dabei noch nichts. Unter
+        ``creme.testing.run_command`` liefert es den Wert des Parameters ``updates``.
+        """
+        if self._updates is None:
+            return UpdateStatus(reason="Update-Prüfung ist hier nicht verfügbar.",
+                                hint="Nur in der laufenden creme-App möglich.")
+        try:
+            return await self._updates()
+        except Exception as exc:  # noqa: BLE001 – Update-Prüfung ist nie ein Grund für einen Absturz
+            return UpdateStatus(reason=f"Update-Prüfung fehlgeschlagen: {exc}", hint="Details in creme.log.")
 
     # ---- Zwischenablage
     async def copy_to_clipboard(self, text: str) -> bool:

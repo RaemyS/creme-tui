@@ -17,7 +17,7 @@ from textual.widgets import ContentSwitcher, DataTable, Footer, Markdown, Option
 from textual.worker import Worker
 
 from creme import __version__, clipboard, paths, updater
-from creme.api import Command
+from creme.api import Command, UpdateStatus
 from creme.config import Config, load_config
 from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
@@ -394,16 +394,30 @@ class CremeApp(App[int]):
             info = await updater.check(repo) if repo else None
             if info is None:
                 return
-            self._update = cmd = updater.make_command(info)
-            self.registry.commands[cmd.full_id] = cmd  # auch über Ctrl+P auffindbar
-            for session in self.sessions():
-                session.query_one(CommandMenu).populate(self.registry, cmd)
-                self._update_detail(session)
+            cmd = self._offer_update(info)
             n = len(info.commits)
             self.notify(f"{n} neue Änderung{'en' if n != 1 else ''} – oben in der Liste „{cmd.title}“.",
                         title="Update verfügbar", timeout=8)
         except Exception:  # noqa: BLE001 – Update-Prüfung ist nie ein Grund für Fehler
             log.exception("Update-Prüfung fehlgeschlagen")
+
+    def _offer_update(self, info: updater.UpdateInfo) -> Command:
+        """„creme aktualisieren“ zuoberst in allen Befehlslisten und in Ctrl+P anbieten."""
+        if self._update is not None:
+            self.registry.commands.pop(self._update.full_id, None)
+        self._update = cmd = updater.make_command(info)
+        self.registry.commands[cmd.full_id] = cmd
+        for session in self.sessions():
+            session.query_one(CommandMenu).populate(self.registry, cmd)
+            self._update_detail(session)
+        return cmd
+
+    async def _updates_for_plugin(self) -> UpdateStatus:
+        """``ctx.check_for_updates()``: manuelle Prüfung, z.B. über „Nach Updates prüfen“."""
+        info, status = await updater.check_status(updater.find_repo())
+        if info is not None:
+            self._offer_update(info)
+        return status
 
     async def _after_update(self) -> None:
         """Nach erfolgreichem Update: Eintrag entfernen und Neustart anbieten (im Worker)."""
@@ -537,7 +551,8 @@ class CremeApp(App[int]):
             self._q(SessionBar).relabel()
 
             record = await execute(
-                cmd, params, config, lambda _r, line: out.add_line(line), self._copy_for_plugin
+                cmd, params, config, lambda _r, line: out.add_line(line), self._copy_for_plugin,
+                self._updates_for_plugin,
             )
             self._finish(record, session)
             if record.command_id == updater.UPDATE_ID and record.status == "ok":

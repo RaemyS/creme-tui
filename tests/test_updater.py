@@ -271,3 +271,45 @@ def test_main_relaunches_after_restart_code(monkeypatch):
     assert main_mod.main() == 7
     monkeypatch.setenv(main_mod.RESTART_ENV, "1")  # Kindprozess meldet nur zurück
     assert main_mod.main() == updater.RESTART_CODE
+
+
+# --------------------------------------------------------------------------- Manuelle Prüfung
+
+
+async def test_check_status_explains_why_not_checked(creme_repos, tmp_path):
+    installed, dev = creme_repos
+    info, status = await updater.check_status(None)
+    assert info is None and "git-Klon" in status.reason and status.hint
+    info, status = await updater.check_status(installed)
+    assert info is None and status.checked and not status.available      # aktuell
+    publish(dev, ("a.txt", "a", "Neu"))
+    info, status = await updater.check_status(installed)
+    assert info is not None and status.commits == ["Neu"]
+    git(installed, "checkout", "-q", "-b", "feature")
+    _, status = await updater.check_status(installed)
+    assert "Branch „feature“" in status.reason and "git switch main" in status.hint
+    git(installed, "checkout", "-q", "main")
+    git(installed, "remote", "set-url", "origin", str(tmp_path / "gibts-nicht.git"))
+    _, status = await updater.check_status(installed)
+    assert "nicht erreichbar" in status.reason
+    _, status = await updater.check_status(tmp_path / "kein-repo")
+    assert "git" in status.reason and not status.checked
+
+
+async def test_manual_check_in_app_offers_update_entry(make_app, creme_repos, monkeypatch):
+    installed, dev = creme_repos
+    monkeypatch.setattr(updater, "find_repo", lambda: installed)
+    app = make_app()                                         # Hintergrund-Prüfung ist aus
+    async with app.run_test(size=(110, 40)) as pilot:
+        app.request_run("system.updates")
+        await wait_idle(app, pilot)
+        assert app._update is None
+        assert "aktuell" in "\n".join(str(p) for _k, p in app._q(OutputView)._entries)
+        publish(dev, ("a.txt", "a", "Neue Funktion"))
+        for _ in range(2):                                   # zweimal: Eintrag wird ersetzt, nicht doppelt
+            app.request_run("system.updates")
+            await wait_idle(app, pilot)
+        assert app._update is not None
+        assert [o.id for o in app._q(CommandMenu)._options].count(updater.UPDATE_ID) == 1
+        assert "Neue Funktion" in "\n".join(str(p) for _k, p in app._q(OutputView)._entries)
+        assert app.history[-1].status == "ok"

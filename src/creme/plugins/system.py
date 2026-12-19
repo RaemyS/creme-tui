@@ -52,3 +52,27 @@ async def open_plugins(ctx: CommandContext) -> None:
     paths.user_plugin_dir().mkdir(parents=True, exist_ok=True)
     open_path(paths.user_plugin_dir())
     ctx.success(f"Geöffnet: {paths.user_plugin_dir()}")
+
+
+@plugin.command(
+    "updates",
+    "Nach Updates prüfen",
+    "Fragt origin/main nach einer neueren creme-Version (git fetch, ändert noch nichts). Ist eine da, "
+    "erscheint oben in der Befehlsliste „creme aktualisieren“.",
+    aliases=["check-update", "updates"],
+)
+async def check_updates(ctx: CommandContext) -> None:
+    ctx.step("Frage origin/main nach Neuerungen …")
+    status = await ctx.check_for_updates()
+    if not status.checked:
+        raise CommandError(f"Update-Prüfung nicht möglich: {status.reason}", hint=status.hint or None)
+    if not status.available:
+        ctx.success("creme ist aktuell.")
+        return
+    n = len(status.commits)
+    ctx.info(f"{n} neue Änderung{'en' if n != 1 else ''}:")
+    for subject in status.commits[:10]:
+        ctx.out(f"  • {subject}")
+    if n > 10:
+        ctx.out(f"  … und {n - 10} weitere")
+    ctx.success("Update verfügbar – oben in der Befehlsliste: „creme aktualisieren“.")

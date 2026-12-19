@@ -15,6 +15,9 @@ Dieser Ordner enthält **private Plugins** für creme. Jede `*.py`-Datei (oder j
 - Ausgaben über `ctx.info/step/success/warn/error/out`, niemals `print()`.
 - Text in die Zwischenablage: `await ctx.copy_to_clipboard(text)` (gibt `False` zurück, wenn es
   nicht geht). In Tests mit `run_command` steht der Text in `result.clipboard`.
+- Nach einer neueren creme-Version fragen: `status = await ctx.check_for_updates()`
+  (`status.checked`, `status.commits`, sonst `status.reason`/`status.hint`). Findet die App ein
+  Update, erscheint oben in der Liste „creme aktualisieren“.
 - Erwartete Fehler mit `raise CommandError("…", hint="…")`.
 - Nutzerspezifische Werte als `Setting` deklarieren (`required=True`, wenn sie für den ersten Lauf
   nötig sind). Dann erscheint automatisch die Erstkonfiguration, später sind sie über Ctrl+E änderbar.

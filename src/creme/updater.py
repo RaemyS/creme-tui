@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import creme
-from creme.api import Command, CommandContext, CommandError, Plugin
+from creme.api import Command, CommandContext, CommandError, Plugin, UpdateStatus
 from creme.logs import get_logger
 
 log = get_logger("update")
@@ -76,21 +76,36 @@ async def _git(repo: Path, *args: str, timeout: float = 15.0) -> tuple[int, str]
 
 async def check(repo: Path, branch: str = BRANCH, timeout: float = FETCH_TIMEOUT) -> UpdateInfo | None:
     """Holt origin/<branch> und meldet neue Commits. Nur auf <branch>, sonst (und bei Fehlern) None."""
+    info, _status = await check_status(repo, branch, timeout)
+    return info
+
+
+async def check_status(repo: Path | None, branch: str = BRANCH,
+                       timeout: float = FETCH_TIMEOUT) -> tuple[UpdateInfo | None, UpdateStatus]:
+    """Wie :func:`check`, sagt aber auch, *warum* nicht geprüft werden konnte (manuelle Prüfung)."""
+    if repo is None:
+        return None, UpdateStatus(reason="creme läuft nicht aus einem git-Klon.",
+                                  hint="Selbst-Update gibt es nur bei Installation aus dem Repo "
+                                       "(uv tool install --editable).")
     code, current = await _git(repo, "rev-parse", "--abbrev-ref", "HEAD")
-    if code or current != branch:
-        if not code:
-            log.info("Update-Prüfung übersprungen: Branch %s statt %s", current, branch)
-        return None
+    if code:
+        return None, UpdateStatus(reason="git ist nicht verfügbar oder das Repo ist beschädigt.",
+                                  hint=f"In {repo} „git status“ ausführen; Details in creme.log.")
+    if current != branch:
+        log.info("Update-Prüfung übersprungen: Branch %s statt %s", current, branch)
+        return None, UpdateStatus(reason=f"Das creme-Repo steht auf Branch „{current}“ statt „{branch}“.",
+                                  hint=f"In {repo} „git switch {branch}“ ausführen.")
     code, _ = await _git(repo, "fetch", "--quiet", "origin", branch, timeout=timeout)
     if code:
-        return None
+        return None, UpdateStatus(reason=f"origin/{branch} ist nicht erreichbar.",
+                                  hint="Netzwerk bzw. VPN prüfen, dann erneut versuchen. Details in creme.log.")
     code, out = await _git(repo, "log", "--format=%s", f"HEAD..origin/{branch}")
     commits = [line for line in out.splitlines() if line.strip()] if not code else []
     if not commits:
         log.info("creme ist aktuell (%s)", branch)
-        return None
+        return None, UpdateStatus()
     log.info("Update verfügbar: %d neue Commits auf origin/%s", len(commits), branch)
-    return UpdateInfo(repo, branch, commits)
+    return UpdateInfo(repo, branch, commits), UpdateStatus(commits=commits)
 
 
 def make_command(info: UpdateInfo) -> Command:

@@ -54,6 +54,9 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    **Zwischenablage** nur über `await ctx.copy_to_clipboard(text)` (liefert `False`, wenn es nicht
    geht; dann weiterlaufen und höchstens warnen). In Tests landet der Text in `result.clipboard`,
    die echte Zwischenablage bleibt unberührt.
+   **Selbst-Update prüfen** nur über `await ctx.check_for_updates()` (liefert `UpdateStatus`, wirft nie;
+   findet die App ein Update, erscheint „creme aktualisieren“ in der Liste). In Tests
+   `run_command(..., updates=UpdateStatus(...))`.
 6. **Destruktive Aktionen** (verwerfen, löschen, überschreiben) brauchen `confirm="…"` am Befehl.
 7. **Einstellungen:** Nutzerspezifische, dauerhafte Werte (Pfade, Dateilisten, Accounts) sind `Setting`s,
    nie hartcodiert. Was für den ersten Lauf nötig ist, bekommt `required=True`. Dann zeigt creme
