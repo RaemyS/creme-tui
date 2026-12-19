@@ -1,7 +1,8 @@
 """Coding-Plugin: Erkennung, Terminal-Kommandozeilen und Befehle gegen temporäre Git-Repos.
 
-Externe Programme (Agents, IDEs, Terminals) werden nie wirklich gestartet: ``_popen`` und
-``build_launch`` sind ersetzt, die Erkennung bekommt feste Ergebnisse.
+Externe Programme werden nie wirklich gestartet: IDEs über ein ersetztes ``_popen``, Agents über
+``run_command`` (``result.launches``). Die IDE-Erkennung bekommt feste Ergebnisse.
+Terminal-Kommandozeilen und der Agent-Katalog stehen in ``test_agents.py``.
 """
 
 import json
@@ -13,14 +14,14 @@ from pathlib import Path
 import pytest
 
 from conftest import git
-from creme.api import CommandError
+from creme.api import AgentInfo, CommandError
 from creme.plugins import coding
 from creme.plugins.coding import Found, plugin
 from creme.testing import run_command
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git fehlt")
 
-AGENTS = [Found("claude", "Claude Code", "/bin/claude"), Found("aider", "Aider", "/bin/aider")]
+AGENTS = ["claude", "aider"]  # „installierte“ Agents für run_command
 
 
 def setting(key):
@@ -48,33 +49,29 @@ def root(tmp_path):
 
 @pytest.fixture
 def launched(monkeypatch):
-    """Ersetzt das Starten von Programmen; liefert die Liste der Aufrufe."""
+    """Ersetzt das Starten von IDEs; liefert die Liste der Aufrufe."""
     calls = []
     monkeypatch.setattr(coding, "_popen", lambda args, options: calls.append(list(args)))
-    monkeypatch.setattr(coding, "build_launch",
-                        lambda exe, args, cwd, title, **kw: (["term", str(cwd), exe, *args], {}))
-    monkeypatch.setattr(coding, "find_agents", lambda which=None: list(AGENTS))
     monkeypatch.setattr(coding, "find_ides", lambda extra=None, **kw: [
         Found("rider", "Rider", "/ide/rider"), Found("pycharm", "PyCharm", "/ide/pycharm")])
     return calls
 
 
-async def run(cmd, root, params=None, **settings):
-    return await run_command(plugin, cmd, params, {"roots": [str(root)], **settings})
+async def run(cmd, root, params=None, agents=AGENTS, agent_settings=None, **settings):
+    return await run_command(plugin, cmd, params, {"roots": [str(root)], **settings},
+                             agents=agents, agent_settings=agent_settings)
+
+
+def started(result):
+    """Gestartete Agents als [Ordner, Programm, Argumente …]."""
+    return [[str(l.cwd), *l.command] for l in result.launches]
 
 
 # --------------------------------------------------------------------------- Erkennung
 
 
-def test_find_agents_uses_which():
-    found = coding.find_agents(lambda name: f"/usr/bin/{name}" if name in ("claude", "pi") else None)
-    assert [f.id for f in found] == ["claude", "pi"]
-
-
-def test_every_agent_and_ide_has_unique_id():
-    assert len({a.id for a in coding.AGENTS}) == len(coding.AGENTS)
+def test_every_ide_has_unique_id():
     assert len({i.id for i in coding.IDES}) == len(coding.IDES)
-    assert coding.agent_by_id("nope") is None
 
 
 def write_product(folder: Path, code: str, version: str, launcher="bin/ide64.exe", create=True):
@@ -238,83 +235,6 @@ def test_repo_name_from_url():
     assert coding.repo_name_from_url("git@host:solo") == "solo"
 
 
-# --------------------------------------------------------------------------- Terminal
-
-
-def fake_which(*present):
-    return lambda name: f"/bin/{name}" if name in present else None
-
-
-def test_launch_windows_terminal(tmp_path):
-    cmd, opts = coding.build_launch(r"C:\a b\claude.exe", ["--model", "x;y"], tmp_path, "T",
-                                    platform="win32", which=fake_which("wt", "pwsh"))
-    assert cmd[:8] == ["wt", "-w", "0", "new-tab", "-d", str(tmp_path), "--title", "T"]
-    assert cmd[8:12] == ["/bin/pwsh", "-NoLogo", "-NoExit", "-Command"]
-    assert cmd[12] == r"& 'C:\a b\claude.exe' '--model' 'x\;y'"
-    assert opts == {"cwd": str(tmp_path)}
-
-
-def test_launch_windows_console_and_quoting(tmp_path):
-    cmd, opts = coding.build_launch("it's", [], tmp_path, "T", terminal="console", keep_shell=False,
-                                    platform="win32", which=fake_which("wt"))
-    assert cmd == ["powershell", "-NoLogo", "-Command", "& 'it''s'"]
-    assert "creationflags" in opts
-    cmd, _ = coding.build_launch("a", [], tmp_path, "T", platform="win32", which=fake_which("powershell"))
-    assert cmd[0] == "/bin/powershell"  # auto ohne wt → Konsolenfenster
-    with pytest.raises(CommandError, match="wt.exe"):
-        coding.build_launch("a", [], tmp_path, "T", terminal="wt", platform="win32", which=fake_which())
-
-
-@pytest.mark.parametrize("term, expected", [
-    ("tmux", ["tmux", "new-window", "-c"]),
-    ("wezterm", ["wezterm", "start", "--cwd"]),
-    ("kitty", ["kitty", "--directory"]),
-    ("ghostty", ["ghostty"]),
-    ("gnome-terminal", ["gnome-terminal"]),
-    ("konsole", ["konsole", "--workdir"]),
-    ("alacritty", ["alacritty", "--working-directory"]),
-    ("xfce4-terminal", ["xfce4-terminal"]),
-    ("x-terminal-emulator", ["x-terminal-emulator", "-e"]),
-])
-def test_launch_linux_terminals(tmp_path, term, expected):
-    cmd, opts = coding.build_launch("/usr/bin/claude", ["--continue"], tmp_path, "T", terminal=term,
-                                    platform="linux", env={"SHELL": "/bin/zsh"}, which=fake_which(term))
-    assert cmd[:len(expected)] == expected
-    assert cmd[-3:] == ["/bin/zsh", "-c", "/usr/bin/claude --continue; exec /bin/zsh"]
-    assert opts["start_new_session"] and opts["cwd"] == str(tmp_path)
-
-
-def test_linux_terminal_selection(tmp_path):
-    pick = coding.pick_linux_terminal
-    assert pick("auto", {"TERMINAL": "foot"}, fake_which("foot", "kitty")) == "foot"
-    assert pick("auto", {"TMUX": "1"}, fake_which("tmux", "kitty")) == "tmux"
-    assert pick("auto", {}, fake_which("kitty", "konsole")) == "kitty"
-    assert pick("konsole", {}, fake_which("kitty")) is None
-    cmd, _ = coding.build_launch("a", [], tmp_path, "T", keep_shell=False, platform="linux",
-                                 env={"TERMINAL": "foot"}, which=fake_which("foot"))
-    assert cmd == ["foot", "-e", "/bin/sh", "-c", "a"]
-    with pytest.raises(CommandError, match="Kein Terminal"):
-        coding.build_launch("a", [], tmp_path, "T", platform="linux", env={}, which=fake_which())
-
-
-def test_terminal_choices_match_platform():
-    values = [v for v, _ in coding.terminal_choices()]
-    assert values[0] == "auto"
-    assert ("wt" in values) == (sys.platform == "win32")
-
-
-def test_popen_errors_become_command_errors(monkeypatch):
-    def boom(*a, **kw):
-        raise OSError("nope")
-    monkeypatch.setattr(coding.subprocess, "Popen", boom)
-    with pytest.raises(CommandError, match="nope"):
-        coding._popen(["/x/prog"], {})
-    seen = {}
-    monkeypatch.setattr(coding.subprocess, "Popen", lambda args, **kw: seen.update(args=args, **kw))
-    coding._popen(["prog"], {"cwd": "/"})
-    assert seen["args"] == ["prog"] and seen["stdin"] == subprocess.DEVNULL
-
-
 # --------------------------------------------------------------------------- Einstellungen
 
 
@@ -332,18 +252,6 @@ def test_setting_scan_depth():
         setting("scan_depth").parse("9")
 
 
-def test_setting_agent_args():
-    st = setting("agent_args")
-    assert st.parse("claude: --model opus\npi:") == ["claude: --model opus", "pi:"]
-    with pytest.raises(ValueError, match="Format"):
-        st.parse("unbekannt: x")
-    with pytest.raises(ValueError, match="Format"):
-        st.parse("claude --model")
-    with pytest.raises(ValueError, match="claude"):
-        st.parse('claude: "offen')
-    assert coding.parse_agent_args(["claude: --model 'a b'", "pi:"]) == {"claude": ["--model", "a b"], "pi": []}
-
-
 def test_setting_ide_paths(tmp_path):
     exe = tmp_path / "rider64.exe"
     exe.write_text("")
@@ -357,15 +265,15 @@ def test_setting_ide_paths(tmp_path):
 
 
 def test_choice_settings_follow_detection(monkeypatch):
-    monkeypatch.setattr(coding, "find_agents", lambda which=None: list(AGENTS))
     monkeypatch.setattr(coding, "find_ides", lambda extra=None, **kw: [Found("rider", "Rider", "/r", "1.0")])
-    assert setting("default_agent").parse("claude") == "claude"
-    with pytest.raises(ValueError):
-        setting("default_agent").parse("codex")
     assert setting("default_ide").parse("rider") == "rider"
-    assert setting("terminal").parse("auto") == "auto"
-    assert coding.resume_choices({}) == [("claude", "Claude Code")]  # aider kann nicht fortsetzen
     assert coding.ide_choices({})[2] == ("rider", "Rider 1.0")
+
+
+def test_agent_settings_moved_to_core():
+    """Standard-Agent, Terminal & Co. gelten jetzt für alle Plugins (Einstellungen: Coding-Agents)."""
+    keys = {s.key for s in plugin.settings}
+    assert not keys & {"default_agent", "terminal", "keep_shell", "agent_args"}
 
 
 # --------------------------------------------------------------------------- Befehle
@@ -374,9 +282,10 @@ def test_choice_settings_follow_detection(monkeypatch):
 async def test_session_opens_ide_and_agent(root, launched):
     repo = make_repo(root / "api", files=("App.sln",))
     result = await run("session", root, {"repo": str(repo), "agent": "claude", "ide": "auto"},
-                       agent_args=["claude: --model opus"])
+                       agent_settings={"agent_args": ["claude: --model opus"]})
     assert result.ok, result.output
-    assert launched == [["/ide/rider", str(repo)], ["term", str(repo), "/bin/claude", "--model", "opus"]]
+    assert launched == [["/ide/rider", str(repo)]]
+    assert started(result) == [[str(repo), "/fake/bin/claude", "--model", "opus"]]
     assert result.has("info", "main · sauber")
     assert coding.load_recent()[0] == str(repo)
 
@@ -386,7 +295,9 @@ async def test_session_without_ide_found_warns(root, launched, monkeypatch):
     repo = make_repo(root / "x")
     result = await run("session", root, {"repo": str(repo)})
     assert result.ok and result.has("warn", "Keine IDE gefunden")
-    assert launched == [["term", str(repo), "/bin/claude"]]  # erster gefundener Agent
+    assert started(result) == [[str(repo), "/fake/bin/claude"]]  # erster gefundener Agent
+    result = await run("session", root, {"repo": str(repo)}, agent_settings={"default_agent": "aider"})
+    assert started(result) == [[str(repo), "/fake/bin/aider"]]  # Standard-Agent aus den Einstellungen
 
 
 async def test_session_errors(root, launched, monkeypatch):
@@ -402,31 +313,19 @@ async def test_session_errors(root, launched, monkeypatch):
     assert "nicht installiert" in result.message
     result = await run("session", root, {"repo": str(repo), "ide": "webstorm"})
     assert "IDE nicht gefunden" in result.message
-    monkeypatch.setattr(coding, "find_agents", lambda which=None: [])
-    result = await run("session", root, {"repo": str(repo)})
+    result = await run("session", root, {"repo": str(repo)}, agents=[])
     assert "Kein Coding-Agent" in result.message
     assert launched == []
 
 
 async def test_agent_only_and_resume(root, launched):
     repo = make_repo(root / "r")
-    assert (await run("agent", root, {"repo": str(repo), "agent": "aider"})).ok
-    assert (await run("resume", root, {"repo": str(repo), "agent": "claude"})).ok
-    assert launched == [["term", str(repo), "/bin/aider"], ["term", str(repo), "/bin/claude", "--continue"]]
+    first = await run("agent", root, {"repo": str(repo), "agent": "aider"})
+    second = await run("resume", root, {"repo": str(repo), "agent": "claude"})
+    assert started(first) == [[str(repo), "/fake/bin/aider"]]
+    assert started(second) == [[str(repo), "/fake/bin/claude", "--continue"]]
     result = await run("resume", root, {"repo": str(repo), "agent": "aider"})
     assert not result.ok and "kann keine Session" in result.message
-
-
-async def test_launch_agent_uses_real_build_launch(root, monkeypatch):
-    calls = []
-    monkeypatch.setattr(coding, "_popen", lambda args, options: calls.append(args))
-    monkeypatch.setattr(coding, "find_agents", lambda which=None: list(AGENTS))
-    repo = make_repo(root / "r")
-    terminal = "console" if sys.platform == "win32" else "x-terminal-emulator"
-    monkeypatch.setattr(coding, "pick_linux_terminal", lambda *a: "x-terminal-emulator")
-    result = await run("agent", root, {"repo": str(repo), "agent": "claude"}, terminal=terminal)
-    assert result.ok, result.output
-    assert "/bin/claude" in " ".join(calls[0])
 
 
 async def test_ide_command(root, launched, monkeypatch):
@@ -441,10 +340,10 @@ async def test_ide_command(root, launched, monkeypatch):
 
 
 async def test_tools_lists_versions(root, monkeypatch, tmp_path):
-    monkeypatch.setattr(coding, "find_agents", lambda which=None: [
-        Found("claude", "Claude Code", sys.executable), Found("aider", "Aider", str(tmp_path / "fehlt"))])
+    monkeypatch.setattr(coding, "installed_agents", lambda: [
+        AgentInfo("claude", "Claude Code", sys.executable, True, True),
+        AgentInfo("aider", "Aider", str(tmp_path / "fehlt"))])
     monkeypatch.setattr(coding, "find_ides", lambda extra=None, **kw: [Found("rider", "Rider", "/r", "2026.3")])
-    monkeypatch.setattr(coding, "build_launch", lambda *a, **kw: (["wt"], {}))
 
     async def fake_run(self, args, **kw):
         from creme.api import ProcessResult
@@ -454,20 +353,17 @@ async def test_tools_lists_versions(root, monkeypatch, tmp_path):
 
     result = await run("tools", root)
     assert result.ok and "Version unbekannt" in result.output  # aider-Pfad existiert nicht
+    assert result.has("out", "(ohne Fortsetzen)") and result.has("out", "fake-terminal")
     monkeypatch.setattr(coding.CommandContext, "run", fake_run, raising=True)
-    monkeypatch.setattr(coding, "find_agents", lambda which=None: [Found("claude", "Claude Code", sys.executable)])
+    monkeypatch.setattr(coding, "installed_agents", lambda: [AgentInfo("claude", "Claude Code", sys.executable)])
     result = await run("tools", root)
     assert result.ok and "1.2.3 (Claude Code)" in result.output and "Rider" in result.output
 
 
 async def test_tools_without_anything(root, monkeypatch):
-    monkeypatch.setattr(coding, "find_agents", lambda which=None: [])
+    monkeypatch.setattr(coding, "installed_agents", lambda: [])
     monkeypatch.setattr(coding, "find_ides", lambda extra=None, **kw: [])
-
-    def no_terminal(*a, **kw):
-        raise CommandError("Kein Terminal gefunden.")
-    monkeypatch.setattr(coding, "build_launch", no_terminal)
-    result = await run("tools", root)
+    result = await run_command(plugin, "tools", {}, {"roots": [str(root)]}, terminal=None)
     assert result.ok and result.has("warn", "Keine gefunden") and result.has("warn", "Kein Terminal")
 
 
@@ -502,7 +398,7 @@ async def test_worktree_create_and_remove(root, launched):
     assert result.ok, result.output
     target = root / "app--feature-x"
     assert coding.is_worktree(target)
-    assert launched == [["term", str(target), "/bin/claude"]]
+    assert started(result) == [[str(target), "/fake/bin/claude"]] and launched == []
 
     again = await run("worktree", root, {"repo": str(repo), "branch": "feature/x"})
     assert "existiert bereits" in again.message
@@ -555,7 +451,7 @@ async def test_clone(root, launched, tmp_path):
     result = await run("clone", root, {"url": str(source), "root": str(root), "agent": "claude", "ide": "none"})
     assert result.ok, result.output
     assert (root / "proj" / "README.md").exists()
-    assert launched == [["term", str(root / "proj"), "/bin/claude"]]
+    assert started(result) == [[str(root / "proj"), "/fake/bin/claude"]]
     again = await run("clone", root, {"url": str(source), "root": str(root)})
     assert "existiert bereits" in again.message
 
@@ -575,3 +471,10 @@ def test_root_choices_and_defaults():
     root_param = next(p for p in clone.params if p.name == "root")
     assert root_param.default_value({"roots": ["/a"]}) == "/a"
     assert root_param.default_value({"roots": []}) is None
+
+
+async def test_worktree_checks_agent_before_creating(root, launched):
+    repo = make_repo(root / "app")
+    result = await run("worktree", root, {"repo": str(repo), "branch": "f"}, agents=[])
+    assert not result.ok and "Kein Coding-Agent" in result.message
+    assert not (root / "app--f").exists()

@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     from textual.theme import Theme
 
 __all__ = [
+    "AgentInfo",
+    "AgentLaunch",
     "Command",
     "CommandContext",
     "CommandError",
@@ -46,6 +48,8 @@ __all__ = [
     "Setting",
     "ThemeSpec",
     "UpdateStatus",
+    "agent_param",
+    "installed_agents",
     "open_path",
     "pixel_art",
 ]
@@ -518,6 +522,79 @@ class UpdateStatus:
 UpdateChecker = Callable[[], Awaitable[UpdateStatus]]
 
 
+# --------------------------------------------------------------------------- Coding-Agents
+
+
+@dataclass(frozen=True)
+class AgentInfo:
+    """Ein installierter Coding-Agent (additiv ergänzt), z.B. aus :func:`installed_agents`."""
+
+    id: str             # stabil, z.B. "claude", "codex", "opencode"
+    name: str           # Anzeigename, z.B. "Claude Code"
+    path: str           # gefundenes Programm
+    can_resume: bool = False  # kann die letzte Session fortsetzen
+    can_prompt: bool = False  # nimmt eine erste Nachricht entgegen und bleibt interaktiv
+
+
+@dataclass(frozen=True)
+class AgentLaunch:
+    """Ergebnis von ``ctx.launch_agent()`` (additiv ergänzt)."""
+
+    agent_id: str
+    agent_name: str
+    cwd: Path
+    command: list[str]  # Programm und Argumente des Agents (ohne Terminal drumherum)
+    prompt_passed: bool = False  # False: Prompt nicht übergeben (dann ggf. in der Zwischenablage)
+
+
+class AgentLauncher(Protocol):
+    """Startet Agents für ``ctx.launch_agent`` (Kern: ``creme.agents.AgentLauncher``)."""
+
+    def installed(self) -> list[AgentInfo]: ...
+
+    def resolve(self, agent_id: str | None, *, resume: bool = False) -> AgentInfo: ...
+
+    def launch(self, info: AgentInfo, cwd: Path, *, prompt: str | None = None, resume: bool = False,
+               title: str | None = None) -> AgentLaunch: ...
+
+    def terminal(self) -> str: ...
+
+
+def installed_agents() -> list[AgentInfo]:
+    """Installierte Coding-Agents (im PATH), in fester Reihenfolge (additiv ergänzt).
+
+    Gedacht für ``choices``-Funktionen und Übersichten. Starten nur über ``ctx.launch_agent``.
+    """
+    from creme.agents import find_agents
+
+    return find_agents()
+
+
+def agent_param(name: str = "agent", label: str = "Coding-Agent",
+                description: str = "Nur installierte Agents werden angezeigt.", *,
+                resume: bool = False, prompt: bool = False) -> Param:
+    """Fertiger Auswahl-Parameter mit den installierten Agents (additiv ergänzt).
+
+    Vorausgewählt ist der Standard-Agent aus „Einstellungen: Coding-Agents“. ``resume=True``
+    bietet nur Agents an, die eine Session fortsetzen können. ``prompt=True`` setzt Agents, die eine
+    erste Nachricht annehmen, an den Anfang (die anderen bekommen sie über die Zwischenablage).
+    """
+
+    def choices(_config: dict[str, Any]) -> list[tuple[str, str]]:
+        found = [a for a in installed_agents() if a.can_resume or not resume]
+        if prompt:
+            found.sort(key=lambda a: not a.can_prompt)
+            return [(a.id, a.name if a.can_prompt else f"{a.name} (Prompt über Zwischenablage)") for a in found]
+        return [(a.id, a.name) for a in found]
+
+    def default(_config: dict[str, Any]) -> str | None:
+        from creme.agents import load_values
+
+        return load_values().get("default_agent") or None
+
+    return Param(name, label, description, kind="choice", choices=choices, default=default)
+
+
 class CommandContext:
     """Wird jedem Befehl übergeben: Parameter, Konfiguration, Ausgabe und Prozess-Helfer.
 
@@ -533,6 +610,7 @@ class CommandContext:
         sink: OutputSink,
         clipboard: Clipboard | None = None,
         updates: UpdateChecker | None = None,
+        agents: AgentLauncher | None = None,
     ) -> None:
         self.command = command
         self.params = params
@@ -540,6 +618,61 @@ class CommandContext:
         self._sink = sink
         self._clipboard = clipboard
         self._updates = updates
+        self._agents = agents
+
+    # ---- Coding-Agents
+    def _launcher(self) -> AgentLauncher:
+        if self._agents is None:
+            raise CommandError("Coding-Agents lassen sich hier nicht starten.",
+                               hint="Nur in der laufenden creme-App möglich.")
+        return self._agents
+
+    def find_agent(self, agent_id: str | None = None, *, resume: bool = False) -> AgentInfo:
+        """Prüft vor dem Start, ob ein Agent da ist (additiv ergänzt). Startet nichts.
+
+        Ohne ``agent_id`` gilt der Standard-Agent aus „Einstellungen: Coding-Agents“, sonst der
+        erste gefundene. Wirft ``CommandError`` mit Hinweis, wenn keiner (passend) installiert ist.
+        """
+        return self._launcher().resolve(agent_id, resume=resume)
+
+    async def launch_agent(
+        self,
+        agent_id: str | None,
+        cwd: str | Path,
+        *,
+        prompt: str | None = None,
+        resume: bool = False,
+        title: str | None = None,
+    ) -> AgentLaunch:
+        """Startet einen Coding-Agent interaktiv in einem neuen Terminal (additiv ergänzt).
+
+        ``prompt`` ist die erste Nachricht an den Agent (Zeilenumbrüche werden zu Leerzeichen).
+        Kann der Agent keine annehmen, landet sie in der Zwischenablage und es erscheint ein
+        Hinweis. Terminal, Zusatzargumente und „Shell offen lassen“ kommen aus „Einstellungen:
+        Coding-Agents“. creme wartet nicht auf das Ende des Agents. Fehler (Agent oder Terminal
+        fehlt) als ``CommandError``. Unter ``creme.testing.run_command`` wird nichts gestartet:
+        Die Aufrufe landen in ``CommandResult.launches``.
+        """
+        launcher = self._launcher()
+        info = launcher.resolve(agent_id, resume=resume)
+        folder = Path(cwd)
+        if not folder.is_dir():
+            raise CommandError(f"Ordner nicht gefunden: {folder}")
+        self.step(f"{info.name} starten{' (letzte Session)' if resume else ''}")
+        result = launcher.launch(info, folder, prompt=prompt, resume=resume, title=title)
+        self.success(f"{info.name} läuft in einem neuen Terminal: {folder}")
+        if prompt and not result.prompt_passed:
+            if await self.copy_to_clipboard(prompt):
+                self.warn(f"{info.name} nimmt keinen Start-Prompt an. Er liegt in der Zwischenablage: "
+                          "im Agent einfügen (Ctrl+V).")
+            else:
+                self.warn(f"{info.name} nimmt keinen Start-Prompt an. Bitte von Hand eingeben:")
+                self.out(prompt)
+        return result
+
+    def agent_terminal(self) -> str:
+        """Name des Terminals, in dem Agents starten (additiv ergänzt). CommandError, wenn keins da ist."""
+        return self._launcher().terminal()
 
     # ---- Selbst-Update
     async def check_for_updates(self) -> UpdateStatus:

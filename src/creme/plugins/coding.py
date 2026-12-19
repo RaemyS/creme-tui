@@ -1,9 +1,8 @@
 """Coding – Repo wählen, IDE öffnen und Coding-Agent im Terminal starten.
 
-Erkennt installierte Coding-Agents (Claude Code, Codex, OpenCode, Pi …) und IDEs (WebStorm, Rider,
-PyCharm, VS Code) und startet sie im gewählten Git-Repository. Agents brauchen ein interaktives
-Terminal: Sie laufen deshalb nicht in creme, sondern in einem neuen Tab bzw. Fenster
-(Windows Terminal, tmux oder ein Linux-Terminal).
+Erkennt installierte IDEs (WebStorm, Rider, PyCharm, VS Code) und startet sie samt Coding-Agent
+im gewählten Git-Repository. Agents startet der Kern (``ctx.launch_agent``) in einem neuen
+Terminal; Terminal, Standard-Agent und Zusatzargumente stehen unter „Einstellungen: Coding-Agents“.
 """
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ import asyncio
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -22,33 +20,9 @@ from pathlib import Path
 from typing import Any
 
 from creme import paths
-from creme.api import CommandContext, CommandError, Param, Plugin, Setting
+from creme.api import CommandContext, CommandError, Param, Plugin, Setting, agent_param, installed_agents
 
 # --------------------------------------------------------------------------- Kataloge
-
-
-@dataclass(frozen=True)
-class Agent:
-    id: str
-    name: str
-    exe: str  # Programmname im PATH
-    resume: tuple[str, ...] | None = None  # Argumente für „letzte Session fortsetzen“
-
-
-AGENTS: tuple[Agent, ...] = (
-    Agent("claude", "Claude Code", "claude", ("--continue",)),
-    Agent("codex", "Codex", "codex", ("resume", "--last")),
-    Agent("opencode", "OpenCode", "opencode", ("--continue",)),
-    Agent("pi", "Pi", "pi", ("--continue",)),
-    Agent("gemini", "Gemini CLI", "gemini", ("--resume", "latest")),
-    Agent("copilot", "GitHub Copilot CLI", "copilot", ("--continue",)),
-    Agent("cursor-agent", "Cursor Agent", "cursor-agent", ("resume",)),
-    Agent("aider", "Aider", "aider"),
-    Agent("amp", "Amp", "amp"),
-    Agent("goose", "Goose", "goose"),
-    Agent("qwen", "Qwen Code", "qwen"),
-    Agent("crush", "Crush", "crush"),
-)
 
 
 @dataclass(frozen=True)
@@ -75,14 +49,6 @@ class Found:
     name: str
     path: str
     version: str = ""
-
-
-def find_agents(which: Callable[[str], str | None] = shutil.which) -> list[Found]:
-    return [Found(a.id, a.name, exe) for a in AGENTS if (exe := which(a.exe))]
-
-
-def agent_by_id(agent_id: str) -> Agent | None:
-    return next((a for a in AGENTS if a.id == agent_id), None)
 
 
 def version_key(version: str) -> tuple[int, ...]:
@@ -373,102 +339,6 @@ def describe_status(info: dict[str, Any]) -> str:
     return " · ".join(parts)
 
 
-# --------------------------------------------------------------------------- Terminal
-
-WINDOWS_TERMINALS = [("wt", "Windows Terminal (neuer Tab)"), ("console", "Neues Konsolenfenster")]
-LINUX_TERMINALS = [
-    ("tmux", "tmux (neues Fenster in der laufenden Session)"),
-    ("wezterm", "WezTerm"), ("kitty", "kitty"), ("ghostty", "Ghostty"), ("gnome-terminal", "GNOME Terminal"),
-    ("konsole", "Konsole"), ("alacritty", "Alacritty"), ("xfce4-terminal", "Xfce Terminal"),
-    ("x-terminal-emulator", "Standard-Terminal (x-terminal-emulator)"),
-]
-
-
-def terminal_choices() -> list[tuple[str, str]]:
-    own = WINDOWS_TERMINALS if sys.platform == "win32" else LINUX_TERMINALS
-    return [("auto", "Automatisch"), *own]
-
-
-def linux_terminal_args(term: str, cwd: Path, argv: list[str], title: str) -> list[str]:
-    name = Path(term).name
-    c = str(cwd)
-    table = {
-        "tmux": ["tmux", "new-window", "-c", c, "-n", title, *argv],
-        "wezterm": [term, "start", "--cwd", c, "--", *argv],
-        "kitty": [term, "--directory", c, "--title", title, *argv],
-        "ghostty": [term, f"--working-directory={c}", f"--title={title}", "-e", *argv],
-        "gnome-terminal": [term, f"--working-directory={c}", f"--title={title}", "--", *argv],
-        "konsole": [term, "--workdir", c, "-e", *argv],
-        "alacritty": [term, "--working-directory", c, "--title", title, "-e", *argv],
-        "xfce4-terminal": [term, f"--working-directory={c}", f"--title={title}", "-x", *argv],
-    }
-    return table.get(name, [term, "-e", *argv])
-
-
-def pick_linux_terminal(setting: str, env: Mapping[str, str], which: Callable[[str], str | None]) -> str | None:
-    if setting and setting != "auto":
-        return setting if which(setting) else None
-    if env.get("TERMINAL") and which(env["TERMINAL"]):
-        return env["TERMINAL"]
-    if env.get("TMUX") and which("tmux"):
-        return "tmux"
-    return next((t for t, _ in LINUX_TERMINALS[1:] if which(t)), None)
-
-
-def ps_quote(text: str) -> str:
-    return "'" + text.replace("'", "''") + "'"
-
-
-def windows_shell(which: Callable[[str], str | None]) -> str:
-    return which("pwsh") or which("powershell") or "powershell"
-
-
-def build_launch(
-    exe: str, args: list[str], cwd: Path, title: str, *,
-    terminal: str = "auto", keep_shell: bool = True, platform: str = sys.platform,
-    env: Mapping[str, str] | None = None, which: Callable[[str], str | None] = shutil.which,
-) -> tuple[list[str], dict[str, Any]]:
-    """Kommandozeile + Popen-Optionen, um ``exe args`` interaktiv in einem neuen Terminal zu starten.
-
-    ``keep_shell``: Nach dem Beenden des Agents bleibt eine Shell im Repo offen.
-    """
-    env = os.environ if env is None else env
-    if platform == "win32":
-        shell = windows_shell(which)
-        command = "& " + " ".join(ps_quote(a) for a in [exe, *args])
-        inner = [shell, "-NoLogo", *(["-NoExit"] if keep_shell else []), "-Command", command]
-        use_wt = terminal in ("auto", "wt") and which("wt")
-        if terminal == "wt" and not use_wt:
-            raise CommandError("Windows Terminal (wt.exe) nicht gefunden.",
-                               hint="Installieren oder unter Ctrl+E ein anderes Terminal wählen.")
-        if use_wt:
-            # wt trennt Befehle an ';' → maskieren
-            safe = [a.replace(";", r"\;") for a in inner]
-            return ["wt", "-w", "0", "new-tab", "-d", str(cwd), "--title", title, *safe], {"cwd": str(cwd)}
-        flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
-        return inner, {"cwd": str(cwd), "creationflags": flags}
-
-    term = pick_linux_terminal(terminal, env, which)
-    if term is None:
-        raise CommandError("Kein Terminal gefunden.",
-                           hint="Unter Ctrl+E ein Terminal wählen oder $TERMINAL setzen.")
-    login = env.get("SHELL") or "/bin/sh"
-    command = shlex.join([exe, *args])
-    if keep_shell:
-        command += f"; exec {shlex.quote(login)}"
-    argv = [login, "-c", command]
-    return linux_terminal_args(term, cwd, argv, title), {"cwd": str(cwd), "start_new_session": True}
-
-
-def parse_agent_args(lines: Iterable[str]) -> dict[str, list[str]]:
-    """'claude: --model opus' → {'claude': ['--model', 'opus']}."""
-    out: dict[str, list[str]] = {}
-    for line in lines:
-        name, _, rest = str(line).partition(":")
-        out[name.strip()] = shlex.split(rest, posix=True)
-    return out
-
-
 # --------------------------------------------------------------------------- Validierung
 
 
@@ -479,19 +349,6 @@ def _roots_exist(value: list[str]) -> str | None:
 
 def _depth_ok(value: int) -> str | None:
     return None if 1 <= value <= 5 else "muss zwischen 1 und 5 liegen"
-
-
-def _agent_args_ok(value: list[str]) -> str | None:
-    known = {a.id for a in AGENTS}
-    for line in value:
-        name, sep, rest = line.partition(":")
-        if not sep or name.strip() not in known:
-            return f"Zeile „{line}“: Format „agent: argumente“, agent einer von {', '.join(sorted(known))}"
-        try:
-            shlex.split(rest)
-        except ValueError as exc:
-            return f"Zeile „{line}“: {exc}"
-    return None
 
 
 def _ide_paths_ok(value: list[str]) -> str | None:
@@ -513,10 +370,6 @@ def parse_ide_paths(lines: Iterable[str]) -> dict[str, str]:
     return out
 
 
-def _agent_setting_choices() -> list[tuple[str, str]]:
-    return [(a.id, a.name) for a in find_agents()]
-
-
 def _ide_setting_choices() -> list[tuple[str, str]]:
     return [("auto", "Automatisch (passend zum Repo)"), ("none", "Keine IDE"),
             *((i.id, i.name) for i in find_ides())]
@@ -534,20 +387,9 @@ plugin = Plugin(
                 kind="list", required=True, validate=_roots_exist),
         Setting("scan_depth", "Suchtiefe", "Wie viele Ordnerebenen unter den Projektordnern nach Repos "
                 "gesucht wird (1 = nur direkte Unterordner).", kind="int", default=2, validate=_depth_ok),
-        Setting("default_agent", "Standard-Agent", "Vorauswahl im Dialog. Leer = erster gefundener.",
-                kind="choice", choices=_agent_setting_choices),
         Setting("default_ide", "Standard-IDE",
                 "Automatisch: Rider bei .NET, PyCharm bei Python, WebStorm bei JS/TS.",
                 kind="choice", default="auto", choices=_ide_setting_choices),
-        Setting("terminal", "Terminal", "Wo der Agent startet. Automatisch: Windows Terminal; unter "
-                "Linux $TERMINAL, tmux (falls aktiv) oder das erste gefundene Terminal.",
-                kind="choice", default="auto", choices=terminal_choices),
-        Setting("keep_shell", "Shell offen lassen",
-                "Nach dem Beenden des Agents bleibt das Terminal mit einer Shell im Repo offen.",
-                kind="bool", default=True),
-        Setting("agent_args", "Zusatzargumente je Agent",
-                "Eine Zeile pro Agent, z.B. „claude: --model opus“.",
-                kind="list", default=[], validate=_agent_args_ok),
         Setting("ide_paths", "IDE-Pfade (manuell)",
                 "Nur nötig, wenn eine IDE nicht gefunden wird. Eine Zeile pro IDE, z.B. "
                 "„rider=D:\\Tools\\Rider\\bin\\rider64.exe“.",
@@ -561,14 +403,6 @@ GIT_ENV = {"GIT_TERMINAL_PROMPT": "0"}
 # --------------------------------------------------------------------------- Parameter
 
 
-def agent_choices(config: dict[str, Any]) -> list[tuple[str, str]]:
-    return [(a.id, a.name) for a in find_agents()]
-
-
-def resume_choices(config: dict[str, Any]) -> list[tuple[str, str]]:
-    return [(f.id, f.name) for f in find_agents() if (a := agent_by_id(f.id)) and a.resume]
-
-
 def ide_choices(config: dict[str, Any]) -> list[tuple[str, str]]:
     ides = find_ides(parse_ide_paths(config.get("ide_paths") or []))
     return [("auto", "Automatisch (passend zum Repo)"), ("none", "Keine IDE"),
@@ -579,14 +413,9 @@ def root_choices(config: dict[str, Any]) -> list[tuple[str, str]]:
     return [(r, r) for r in config.get("roots") or []]
 
 
-def _default_agent(config: dict[str, Any]) -> str | None:
-    return config.get("default_agent") or None
-
-
 REPO = Param("repo", "Repository", "Zuletzt benutzte (◷) stehen oben.", kind="choice",
              choices=repo_choices, default=recent_default, required=True)
-AGENT = Param("agent", "Coding-Agent", "Nur installierte Agents werden angezeigt.", kind="choice",
-              choices=agent_choices, default=_default_agent)
+AGENT = agent_param()
 IDE = Param("ide", "IDE", kind="choice", choices=ide_choices,
             default=lambda config: config.get("default_ide") or "auto")
 
@@ -607,40 +436,12 @@ def _repo(ctx: CommandContext, key: str = "repo") -> Path:
     return repo
 
 
-def _agent(ctx: CommandContext, choice: str | None, *, resume: bool = False) -> tuple[Agent, str]:
-    installed = {f.id: f for f in find_agents()}
-    if not installed:
-        raise CommandError("Kein Coding-Agent gefunden.",
-                           hint="z.B. Claude Code, Codex, OpenCode oder Pi installieren (muss im PATH sein).")
-    agent_id = choice or next(iter(installed))
-    agent = agent_by_id(agent_id)
-    if agent is None or agent_id not in installed:
-        raise CommandError(f"Agent nicht installiert: {agent_id}",
-                           hint=f"Gefunden: {', '.join(f.name for f in installed.values())}.")
-    if resume and not agent.resume:
-        raise CommandError(f"{agent.name} kann keine Session fortsetzen.",
-                           hint="„Agent im Repo öffnen“ verwenden.")
-    return agent, installed[agent_id].path
-
-
 def _popen(args: list[str], options: dict[str, Any]) -> None:
     try:
         subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, **options)
     except OSError as exc:
         raise CommandError(f"{Path(args[0]).name} konnte nicht gestartet werden: {exc}") from exc
-
-
-def launch_agent(ctx: CommandContext, repo: Path, agent: Agent, exe: str, *, resume: bool = False) -> None:
-    args = list(parse_agent_args(ctx.config.get("agent_args") or []).get(agent.id, []))
-    if resume and agent.resume:
-        args = [*agent.resume, *args]
-    title = f"{agent.name} · {repo.name}"
-    cmd, options = build_launch(exe, args, repo, title, terminal=str(ctx.config.get("terminal") or "auto"),
-                                keep_shell=bool(ctx.config.get("keep_shell", True)))
-    ctx.step(f"{agent.name} starten{' (letzte Session)' if resume else ''}")
-    _popen(cmd, options)
-    ctx.success(f"{agent.name} läuft in einem neuen Terminal: {repo}")
 
 
 def launch_ide(ctx: CommandContext, repo: Path, choice: str | None, *, required: bool = False) -> bool:
@@ -682,11 +483,11 @@ async def _show_status(ctx: CommandContext, repo: Path) -> None:
 
 
 async def _session(ctx: CommandContext, repo: Path, *, ide: str | None, resume: bool = False) -> None:
-    agent, exe = _agent(ctx, ctx.params.get("agent"), resume=resume)
+    agent = ctx.find_agent(ctx.params.get("agent"), resume=resume)
     remember(repo)
     await _show_status(ctx, repo)
     launch_ide(ctx, repo, ide)
-    launch_agent(ctx, repo, agent, exe, resume=resume)
+    await ctx.launch_agent(agent.id, repo, resume=resume)
 
 
 # --------------------------------------------------------------------------- Befehle
@@ -716,7 +517,7 @@ async def agent_only(ctx: CommandContext) -> None:
     "Startet den Agent im Repo und setzt dessen letzte Session fort (z.B. claude --continue). "
     "Angeboten werden nur Agents, die das können.",
     aliases=["continue"],
-    params=[REPO, Param("agent", "Coding-Agent", kind="choice", choices=resume_choices, default=_default_agent)],
+    params=[REPO, agent_param(resume=True)],
 )
 async def resume(ctx: CommandContext) -> None:
     await _session(ctx, _repo(ctx), ide="none", resume=True)
@@ -743,10 +544,10 @@ async def ide(ctx: CommandContext) -> None:
     aliases=["agents"],
 )
 async def tools(ctx: CommandContext) -> None:
-    agents = find_agents()
+    agents = installed_agents()
     ctx.step("Coding-Agents")
     if not agents:
-        ctx.warn("Keine gefunden. Unterstützt: " + ", ".join(a.name for a in AGENTS))
+        ctx.warn("Keine gefunden. Unterstützt werden z.B. Claude Code, Codex, OpenCode, Pi, Gemini CLI.")
     for found in agents:
         try:
             res = await ctx.run([found.path, "--version"], quiet=True, check=False, timeout=20)
@@ -754,7 +555,7 @@ async def tools(ctx: CommandContext) -> None:
             version = lines[0].strip() if res.ok and lines else "Version unbekannt"
         except CommandError:
             version = "Version unbekannt"
-        resume_ok = "" if agent_by_id(found.id).resume else "  (ohne Fortsetzen)"
+        resume_ok = "" if found.can_resume else "  (ohne Fortsetzen)"
         ctx.out(f"  {found.name:<20} {version}{resume_ok}")
         ctx.out(f"  {'':<20} {found.path}")
     ctx.step("IDEs")
@@ -766,8 +567,7 @@ async def tools(ctx: CommandContext) -> None:
         ctx.out(f"  {'':<20} {found.path}")
     ctx.step("Terminal")
     try:
-        cmd, _ = build_launch("agent", [], Path.cwd(), "test", terminal=str(ctx.config.get("terminal") or "auto"))
-        ctx.out(f"  {Path(cmd[0]).name}")
+        ctx.out(f"  {ctx.agent_terminal()}")
     except CommandError as exc:
         ctx.warn(str(exc))
     ctx.success(f"{len(agents)} Agent(s), {len(ides)} IDE(s) gefunden.")
@@ -823,7 +623,7 @@ async def worktree(ctx: CommandContext) -> None:
     branch = str(ctx.params.get("branch") or "").strip()
     if not BRANCH_RE.match(branch):
         raise CommandError(f"Ungültiger Branch-Name: {branch!r}", hint="Erlaubt: Buchstaben, Ziffern, . _ - /")
-    agent, exe = _agent(ctx, ctx.params.get("agent"))
+    agent = ctx.find_agent(ctx.params.get("agent"))
     target = worktree_path(repo, branch)
     if target.exists():
         raise CommandError(f"Ordner existiert bereits: {target}",
@@ -841,7 +641,7 @@ async def worktree(ctx: CommandContext) -> None:
                            hint=(res.stderr.strip().splitlines() or ["Details in der Ausgabe."])[-1])
     remember(target)
     launch_ide(ctx, target, ctx.params.get("ide") or "none")
-    launch_agent(ctx, target, agent, exe)
+    await ctx.launch_agent(agent.id, target)
 
 
 @plugin.command(
@@ -912,7 +712,7 @@ async def clone(ctx: CommandContext) -> None:
     target = Path(root) / name
     if target.exists():
         raise CommandError(f"Ordner existiert bereits: {target}", hint="Anderen Ordnernamen angeben.")
-    agent, exe = _agent(ctx, ctx.params.get("agent"))
+    agent = ctx.find_agent(ctx.params.get("agent"))
     ctx.step(f"Klonen nach {target}")
     res = await ctx.run(["git", "clone", url, str(target)], env=GIT_ENV, check=False, timeout=600)
     if not res.ok:
@@ -920,4 +720,4 @@ async def clone(ctx: CommandContext) -> None:
                            hint="URL und Zugriffsrechte prüfen (Anmeldung vorher im Terminal, z.B. mit git).")
     remember(target)
     launch_ide(ctx, target, ctx.params.get("ide"))
-    launch_agent(ctx, target, agent, exe)
+    await ctx.launch_agent(agent.id, target)

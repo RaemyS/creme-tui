@@ -23,7 +23,7 @@ def _registry(tmp_path_factory=None):
 
 
 BUILTIN = ["australien", "coding", "einhorn", "faultier", "island", "lappland", "malediven", "neuseeland", "norwegen", "obsidian", "palast", "schottland",
-           "spaghetti", "system", "teekanne", "thisisfine"]
+           "spaghetti", "system", "teekanne", "thisisfine", "werkstatt"]
 
 
 def test_all_builtin_plugins_load():

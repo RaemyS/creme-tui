@@ -47,6 +47,7 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 | Plugin | Befehle |
 |---|---|
 | λ **Coding** | Coding-Session starten (F8: Repo wählen, IDE + Agent öffnen), Agent im Repo öffnen, Letzte Session fortsetzen, IDE öffnen, Installierte Agents & IDEs, Repo-Übersicht, Worktree anlegen/entfernen, Repo klonen & starten. Erkennt Claude Code, Codex, OpenCode, Pi u.a. sowie WebStorm, Rider, PyCharm und VS Code; startet Agents in Windows Terminal, tmux oder einem Linux-Terminal |
+| ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im creme-Repo oder nur für diesen Client. Ist der eigene Plugin-Ordner ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
 | ✎ **Obsidian Notes** | Notes holen (`ndown`), Notes hochladen (`nup`), Konflikte lösen (`nfix`), Status, In Obsidian öffnen |
 | ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen |
 | ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
@@ -76,6 +77,10 @@ Plugins deklarieren ihre Einstellungen selbst, z.B. den Repository-Pfad oder die
 „Konflikte lösen“. Fehlen Pflichtangaben, öffnet creme beim **ersten Aufruf** automatisch die
 Erstkonfiguration. Danach lassen sich die Werte jederzeit mit **Ctrl+E** ändern. In der Palette
 (Ctrl+P) sind sie unter „Einstellungen: …“ zu finden.
+
+Was für alle Plugins gilt, die einen Coding-Agent starten (Coding, Werkstatt …), steht unter
+Ctrl+P → „Einstellungen: Coding-Agents“: Standard-Agent, Terminal, „Shell offen lassen“ und
+Zusatzargumente je Agent. Frühere Werte aus dem Coding-Plugin werden beim ersten Start übernommen.
 
 ## Dateien
 

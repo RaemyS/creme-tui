@@ -236,3 +236,40 @@ async def test_command_menu_sorts_plugins_by_name(make_app, creme_home):
         names = [app.registry.plugins[h].plugin.name.casefold() for h in headers]
         assert names == sorted(names) and headers[0] == "zzz" and headers[-1] == "aaa"
         assert ids.index("aaa.zwei") < ids.index("aaa.eins")
+
+
+# --------------------------------------------------------------------------- Coding-Agents
+
+
+async def test_agent_settings_dialog_saves_shared_values(make_app, creme_home):
+    import json
+
+    from creme.ui.dialogs import SettingsDialog
+    app = make_app()
+    async with app.run_test(size=(110, 46)) as pilot:
+        await pilot.press("ctrl+p"); await pilot.pause(0.2)
+        await pilot.press(*"coding-agents"); await pilot.pause(0.5)
+        await pilot.press("enter"); await pilot.pause(0.4)
+        dlg = app.screen
+        assert isinstance(dlg, SettingsDialog) and dlg.plugin.name == "Coding-Agents"
+        dlg.query_one("#s-keep_shell").value = False
+        await pilot.press("ctrl+s"); await pilot.pause(0.3)
+        assert app.agent_launcher._values()["keep_shell"] is False  # wirkt sofort für alle Plugins
+    saved = json.loads((creme_home / "settings.json").read_text(encoding="utf-8"))["creme.agents"]
+    assert saved["keep_shell"] is False and saved["terminal"] == "auto"
+
+
+async def test_agent_settings_taken_over_from_coding(make_app, creme_home):
+    import json
+    (creme_home / "settings.json").write_text(json.dumps(
+        {"coding": {"roots": ["/x"], "terminal": "console", "agent_args": ["claude: --model opus"]}}),
+        encoding="utf-8")
+    app = make_app()
+    async with app.run_test() as pilot:
+        values = app.agent_values()
+        assert values["terminal"] == "console" and values["agent_args"] == ["claude: --model opus"]
+        app.action_agent_settings(); await pilot.pause(0.4)
+        from creme.ui.dialogs import SettingsDialog
+        assert isinstance(app.screen, SettingsDialog)
+        await pilot.press("escape"); await pilot.pause(0.2)
+        assert not isinstance(app.screen, SettingsDialog)

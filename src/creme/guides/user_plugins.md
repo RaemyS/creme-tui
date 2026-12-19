@@ -18,6 +18,11 @@ Dieser Ordner enthält **private Plugins** für creme. Jede `*.py`-Datei (oder j
 - Nach einer neueren creme-Version fragen: `status = await ctx.check_for_updates()`
   (`status.checked`, `status.commits`, sonst `status.reason`/`status.hint`). Findet die App ein
   Update, erscheint oben in der Liste „creme aktualisieren“.
+- Coding-Agent starten: `await ctx.launch_agent(ctx.params.get("agent"), ordner, prompt="…")`
+  mit `agent_param()` als Parameter (Import aus `creme.api`). Der Agent läuft in einem neuen
+  Terminal; nimmt er keinen Prompt an, landet dieser in der Zwischenablage. Terminal und
+  Standard-Agent stellt der Nutzer unter „Einstellungen: Coding-Agents“ ein. In Tests mit
+  `run_command(..., agents=["claude"])` wird nichts gestartet, die Aufrufe stehen in `result.launches`.
 - Erwartete Fehler mit `raise CommandError("…", hint="…")`.
 - Nutzerspezifische Werte als `Setting` deklarieren (`required=True`, wenn sie für den ersten Lauf
   nötig sind). Dann erscheint automatisch die Erstkonfiguration, später sind sie über Ctrl+E änderbar.

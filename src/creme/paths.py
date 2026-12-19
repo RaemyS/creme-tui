@@ -30,6 +30,14 @@ def user_plugin_dir() -> Path:
     return home_dir() / "plugins"
 
 
+def source_repo() -> Path | None:
+    """Repo-Wurzel, falls creme aus einem git-Klon läuft (src/creme/paths.py → ../..), sonst None."""
+    root = Path(__file__).resolve().parents[2]
+    if (root / ".git").exists() and (root / "pyproject.toml").is_file():
+        return root
+    return None
+
+
 GUIDE_MARKER = "<!-- creme-guide v1"
 
 

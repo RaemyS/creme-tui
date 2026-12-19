@@ -16,7 +16,7 @@ from textual.screen import Screen
 from textual.widgets import ContentSwitcher, DataTable, Footer, Markdown, OptionList, Static, TabbedContent
 from textual.worker import Worker
 
-from creme import __version__, clipboard, paths, updater
+from creme import __version__, agents, clipboard, paths, updater
 from creme.achievements import Achievement, AchievementBus, AchievementEngine
 from creme.achievements import default_catalog
 from creme.api import Command, UpdateStatus
@@ -80,6 +80,12 @@ class CremeApp(App[int]):
         setup_logging()
         self.config = config or load_config()
         self.registry = registry or discover(self.config)
+        try:
+            if agents.migrate(self.registry.store):
+                log.info("Agent-Einstellungen vom Coding-Plugin übernommen")
+        except OSError:
+            log.exception("Agent-Einstellungen nicht übernommen")
+        self.agent_launcher = agents.AgentLauncher(self.agent_values)
         self.state = _load_state()
         self.history: list[RunRecord] = []
         self._session_counter = 1
@@ -286,6 +292,10 @@ class CremeApp(App[int]):
 
     def appearance_values(self) -> dict[str, Any]:
         return appearance_values(self.registry.store.get(APPEARANCE_ID))
+
+    def agent_values(self) -> dict[str, Any]:
+        """Gemeinsame Agent-Einstellungen (Ctrl+P → „Einstellungen: Coding-Agents“)."""
+        return agents.agent_values(self.registry.store.get(agents.AGENTS_ID))
 
     def _initial_theme(self) -> str:
         self._theme_note: tuple[str, str] | None = None
@@ -608,7 +618,7 @@ class CremeApp(App[int]):
 
             record = await execute(
                 cmd, params, config, lambda _r, line: out.add_line(line), self._copy_for_plugin,
-                self._updates_for_plugin,
+                self._updates_for_plugin, self.agent_launcher,
             )
             self._finish(record, session)
             if record.command_id == updater.UPDATE_ID and record.status == "ok":
@@ -677,11 +687,31 @@ class CremeApp(App[int]):
                   achievements=bool(values.get("achievements", True)))
         return True
 
+    async def _edit_agents(self) -> bool:
+        values = await self.push_screen_wait(SettingsDialog(agents.agent_settings(), self.agent_values()))
+        if values is None:
+            return False
+        try:
+            self.registry.store.set(agents.AGENTS_ID, agents.agent_values(values))
+        except OSError as exc:
+            log.exception("Agent-Einstellungen nicht gespeichert")
+            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            return False
+        self.notify("Einstellungen für Coding-Agents gespeichert.", timeout=3)
+        self._ach("settings.save", plugin=agents.AGENTS_ID, first_run=False)
+        return True
+
     def action_appearance(self) -> None:
         if self._busy:
             self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
             return
         self._settings_flow(APPEARANCE_ID)
+
+    def action_agent_settings(self) -> None:
+        if self._busy:
+            self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
+            return
+        self._settings_flow(agents.AGENTS_ID)
 
     def action_settings(self, plugin_id: str | None = None) -> None:
         if plugin_id is None:
@@ -705,6 +735,8 @@ class CremeApp(App[int]):
         try:
             if plugin_id == APPEARANCE_ID:
                 await self._edit_appearance()
+            elif plugin_id == agents.AGENTS_ID:
+                await self._edit_agents()
             else:
                 await self._edit_settings(plugin_id)
         except Exception:  # noqa: BLE001
@@ -868,6 +900,7 @@ class CremeApp(App[int]):
             "| Ctrl+P | Befehle suchen (Titel, Alias wie *nup*, ID) |",
             "| Ctrl+E | Einstellungen des gewählten Plugins |",
             "| Ctrl+P → „Darstellung“ | Zufalls-Theme beim Start, Varianten, Ausschlüsse |",
+            "| Ctrl+P → „Coding-Agents“ | Standard-Agent, Terminal, Zusatzargumente (für alle Plugins) |",
             "| Ctrl+T | Theme wechseln |",
             "| Esc | Laufenden Befehl abbrechen / Dialog schliessen |",
             "| Ctrl+L | Ausgabe leeren |",

@@ -25,10 +25,12 @@ from __future__ import annotations
 
 import inspect
 import keyword
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
-from creme.api import ID_RE, Plugin, UpdateStatus
+from creme.api import ID_RE, AgentLaunch, CommandError, Plugin, UpdateStatus
 from creme.runner import OutputLine, RunRecord, execute
 
 PARAM_KINDS = {"str", "int", "float", "bool", "choice", "multi"}
@@ -268,6 +270,7 @@ def check_registry(registry: Any) -> list[str]:
 class CommandResult:
     record: RunRecord
     clipboard: list[str] = field(default_factory=list)  # Texte aus ctx.copy_to_clipboard
+    launches: list[AgentLaunch] = field(default_factory=list)  # Aufrufe von ctx.launch_agent
 
     @property
     def ok(self) -> bool:
@@ -297,12 +300,19 @@ async def run_command(
     plugin: Plugin, command_id: str, params: dict[str, Any] | None = None,
     settings: dict[str, Any] | None = None, clipboard: bool = True,
     updates: UpdateStatus | None = None,
+    agents: Sequence[str] | None = None,
+    agent_settings: dict[str, Any] | None = None,
+    terminal: str | None = "fake-terminal",
 ) -> CommandResult:
     """Führt einen Befehl ohne UI aus. ``settings`` überschreibt die Plugin-Defaults.
 
     Die echte Zwischenablage bleibt unberührt: Kopierte Texte landen in ``result.clipboard``.
     ``clipboard=False`` simuliert, dass Kopieren nicht möglich ist.
     ``updates`` ist das Ergebnis von ``ctx.check_for_updates()`` (ohne Angabe: „nicht verfügbar“).
+    ``ctx.launch_agent`` startet nichts: Aufrufe landen in ``result.launches``. ``agents`` sind die
+    IDs der „installierten“ Agents (ohne Angabe: alle bekannten, ``[]`` = keiner),
+    ``agent_settings`` die gemeinsamen Agent-Einstellungen (z.B. ``{"default_agent": "codex"}``),
+    ``terminal`` der Name des „gefundenen“ Terminals (``None`` = keins, Start schlägt fehl).
     """
     cmd = next((c for c in plugin.commands if c.id == command_id), None)
     if cmd is None:
@@ -318,6 +328,26 @@ async def run_command(
     async def fake_updates() -> UpdateStatus:
         return updates
 
+    from creme.agents import AGENTS, AgentLauncher, agent_values
+
+    known = {a.id: a.exe for a in AGENTS}
+    present = {known[i] for i in (known if agents is None else agents) if i in known}
+    launches: list[AgentLaunch] = []
+
+    def fake_build(exe: str, args: list[str], cwd: Path, title: str, **_kw: Any) -> tuple[list[str], dict]:
+        if not terminal:
+            raise CommandError("Kein Terminal gefunden.", hint="Einstellungen: Coding-Agents prüfen.")
+        return [terminal, exe, *args], {"cwd": str(cwd)}
+
+    class RecordingLauncher(AgentLauncher):
+        def launch(self, *a: Any, **kw: Any) -> AgentLaunch:
+            result = super().launch(*a, **kw)
+            launches.append(result)
+            return result
+
+    launcher = RecordingLauncher(values=lambda: agent_values(agent_settings),
+                                 which=lambda exe: f"/fake/bin/{exe}" if exe in present else None,
+                                 build=fake_build, start=lambda _cmd, _opts: None)
     record = await execute(cmd, dict(params or {}), config, lambda _r, _l: None, fake_clipboard,
-                           fake_updates if updates is not None else None)
-    return CommandResult(record, copied)
+                           fake_updates if updates is not None else None, launcher)
+    return CommandResult(record, copied, launches)

@@ -71,6 +71,9 @@ class SettingsProvider(Provider):
         app: CremeApp = self.app  # type: ignore[assignment]
         yield ("Einstellungen: ◐ Darstellung (Zufalls-Theme)",
                "Zufälliges Theme bei jedem Start, Varianten (hell/dunkel), Themes ausschliessen", "creme")
+        yield ("Einstellungen: λ Coding-Agents",
+               "Standard-Agent, Terminal, Shell offen lassen, Zusatzargumente (gilt für alle Plugins)",
+               "creme.agents")
         for loaded in app.registry.plugins.values():
             p = loaded.plugin
             if p.settings:
@@ -95,5 +98,7 @@ class SettingsProvider(Provider):
         app: CremeApp = self.app  # type: ignore[assignment]
         if plugin_id == "creme":
             app.action_appearance()
+        elif plugin_id == "creme.agents":
+            app.action_agent_settings()
         else:
             app.action_settings(plugin_id)

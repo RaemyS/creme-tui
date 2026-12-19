@@ -21,7 +21,10 @@ UI-Texte sind **Deutsch mit Schweizer Schreibweise** (`ss` statt `ß`: „schlie
 ```
 src/creme/
   api.py          ÖFFENTLICHE Plugin-API: Plugin, Command, Param, Setting, CommandContext,
-                  CommandError, ThemeSpec, Mascot, open_path. Einzige Schnittstelle für Plugins.
+                  CommandError, ThemeSpec, Mascot, open_path, agent_param, installed_agents.
+                  Einzige Schnittstelle für Plugins.
+  agents.py       Coding-Agents erkennen und im Terminal starten (hinter ctx.launch_agent),
+                  gemeinsame Agent-Einstellungen (settings.json, Schlüssel "creme.agents")
   testing.py      check_plugin / check_registry (Vertragsprüfung), run_command (Tests ohne UI)
   registry.py     Plugin-Erkennung: eingebaut, Entry-Points "creme.plugins", Benutzer-Ordner
   runner.py       Ausführung, Fehler-Abfang, Logging jeder Ausgabezeile, Verlauf
@@ -60,6 +63,12 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    **Selbst-Update prüfen** nur über `await ctx.check_for_updates()` (liefert `UpdateStatus`, wirft nie;
    findet die App ein Update, erscheint „creme aktualisieren“ in der Liste). In Tests
    `run_command(..., updates=UpdateStatus(...))`.
+   **Coding-Agents** (Claude Code, Codex, OpenCode …) nur über `await ctx.launch_agent(agent_id, cwd,
+   prompt=…, resume=…)` starten: neues Terminal, erste Nachricht inklusive (sonst Zwischenablage).
+   Auswahl im Dialog mit `agent_param()`, Vorabprüfung mit `ctx.find_agent(agent_id)`. Terminal,
+   Standard-Agent und Zusatzargumente gehören dem Kern (Ctrl+P → „Einstellungen: Coding-Agents“),
+   nie eigene Settings dafür anlegen. In Tests landen Starts in `result.launches`
+   (`run_command(..., agents=["claude"], agent_settings={...})`).
 6. **Destruktive Aktionen** (verwerfen, löschen, überschreiben) brauchen `confirm="…"` am Befehl.
 7. **Einstellungen:** Nutzerspezifische, dauerhafte Werte (Pfade, Dateilisten, Accounts) sind `Setting`s,
    nie hartcodiert. Was für den ersten Lauf nötig ist, bekommt `required=True`. Dann zeigt creme
