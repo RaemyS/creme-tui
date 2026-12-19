@@ -20,7 +20,7 @@ Screen {
 #sessions { height: 1fr; }
 .session { height: 1fr; }
 
-/* ---------------------------------------------------------------- Sitzungs-Tabs (ab 2 Sitzungen) */
+/* ---------------------------------------------------------------- Session-Tabs (ab 2 Sessions) */
 #session-bar {
     height: 1;
     background: $panel;

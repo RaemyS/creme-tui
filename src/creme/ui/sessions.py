@@ -1,11 +1,11 @@
-"""Sitzungen: mehrere unabhängige Arbeitsbereiche, umschaltbar über Tabs.
+"""Sessions: mehrere unabhängige Arbeitsbereiche, umschaltbar über Tabs.
 
-Jede Sitzung (``SessionView``) hat ihre eigene Befehlsliste, Ausgabe, Verlauf-Ansicht und ihr
+Jede Session (``SessionView``) hat ihre eigene Befehlsliste, Ausgabe, Verlauf-Ansicht und ihr
 eigenes Maskottchen und kann einen eigenen Befehl ausführen. So läuft z.B. ein langer Befehl in
-Sitzung 1 weiter, während in Sitzung 2 etwas anderes erledigt wird.
+Session 1 weiter, während in Session 2 etwas anderes erledigt wird.
 
-Die Tab-Leiste (``SessionBar``) erscheint erst ab zwei Sitzungen. Klick auf einen Tab wechselt,
-Klick auf ``×`` schliesst.
+Die Tab-Leiste (``SessionBar``) erscheint erst ab zwei Sessions. Klick auf einen Tab oder
+Ctrl+←/→ wechselt, Klick auf ``×`` schliesst.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ class SessionView(Horizontal):
         self.worker = None
         self.closing = False
         self.title = ""                  # zuletzt gestarteter Befehl
-        self.status = "bereit"           # Statuszeile, wenn diese Sitzung aktiv ist
+        self.status = "bereit"           # Statuszeile, wenn diese Session aktiv ist
         self.status_busy = False
         self.outcome: str | None = None  # Ergebnis, das im Hintergrund fertig wurde (noch ungesehen)
 
@@ -59,7 +59,7 @@ class SessionView(Horizontal):
 
     def label(self, position: int, tick: int = 0) -> str:
         """Tab-Beschriftung, z.B. ``2 ⠹ Notes holen`` oder ``1 ✔ Status``."""
-        title = self.title or "Neue Sitzung"
+        title = self.title or "Neue Session"
         if len(title) > TITLE_WIDTH:
             title = title[: TITLE_WIDTH - 1] + "…"
         if self.busy:
@@ -96,7 +96,7 @@ class SessionTab(Horizontal):
 
 
 class SessionBar(Horizontal):
-    """Tab-Leiste der Sitzungen, nur sichtbar ab zwei Sitzungen."""
+    """Tab-Leiste der Sessions, nur sichtbar ab zwei Sessions."""
 
     class Selected(Message):
         def __init__(self, number: int) -> None:
@@ -126,7 +126,7 @@ class SessionBar(Horizontal):
             self.relabel()
 
     async def show_sessions(self, sessions: list[SessionView], active: int) -> None:
-        """Tabs an die offenen Sitzungen anpassen (hinzufügen, entfernen, beschriften)."""
+        """Tabs an die offenen Sessions anpassen (hinzufügen, entfernen, beschriften)."""
         self.sessions, self.active = sessions, active
         wanted = [s.number for s in sessions]
         for tab in list(self.query(SessionTab)):

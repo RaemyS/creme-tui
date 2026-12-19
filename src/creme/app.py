@@ -60,7 +60,9 @@ class CremeApp(App[int]):
         Binding("f1", "help", "Hilfe"),
         Binding("ctrl+e", "settings", "Einstellungen"),
         Binding("ctrl+t", "pick_theme", "Theme"),
-        Binding("ctrl+n", "new_session", "Neue Sitzung"),
+        Binding("ctrl+n", "new_session", "Neue Session"),
+        Binding("ctrl+left", "previous_session", "Vorherige Session", show=False),
+        Binding("ctrl+right", "next_session", "Nächste Session", show=False),
         Binding("escape", "cancel_run", "Abbrechen"),
         Binding("ctrl+l", "clear_output", "Leeren"),
         Binding("ctrl+q", "quit", "Beenden", priority=True),
@@ -97,7 +99,7 @@ class CremeApp(App[int]):
                     raise
         raise NoMatches(selector)  # pragma: no cover – unerreichbar
 
-    # ------------------------------------------------------------------ Sitzungen
+    # ------------------------------------------------------------------ Sessions
 
     def _active_session(self, base=None) -> SessionView | None:
         base = base or (self.screen_stack[0] if self.screen_stack else None)
@@ -111,10 +113,10 @@ class CremeApp(App[int]):
 
     @property
     def session(self) -> SessionView:
-        """Die gerade sichtbare Sitzung."""
+        """Die gerade sichtbare Session."""
         session = self._active_session()
         if session is None:
-            raise NoMatches("Keine Sitzung aktiv")
+            raise NoMatches("Keine Session aktiv")
         return session
 
     def sessions(self) -> list[SessionView]:
@@ -125,7 +127,7 @@ class CremeApp(App[int]):
 
     @property
     def _busy(self) -> bool:
-        """Läuft in der sichtbaren Sitzung ein Befehl?"""
+        """Läuft in der sichtbaren Session ein Befehl?"""
         session = self._active_session()
         return bool(session and session.busy)
 
@@ -151,8 +153,8 @@ class CremeApp(App[int]):
             out.add_line(OutputLine("step", f"Willkommen bei creme {__version__}"))
             out.add_line(OutputLine("info", "↑/↓ Befehl wählen · Enter ausführen · Ctrl+P suchen · F1 Hilfe"))
         else:
-            out.add_line(OutputLine("step", "Neue Sitzung"))
-            out.add_line(OutputLine("info", "Läuft unabhängig von den anderen Sitzungen. Oben per Klick "
+            out.add_line(OutputLine("step", "Neue Session"))
+            out.add_line(OutputLine("info", "Läuft unabhängig von den anderen Sessions. Oben per Klick "
                                             "wechseln, × schliesst."))
         if not self.registry.commands:
             out.add_line(OutputLine("warn", "Keine Befehle geladen – siehe Tab „Plugins“."))
@@ -161,14 +163,14 @@ class CremeApp(App[int]):
     async def action_new_session(self) -> None:
         sessions = self.sessions()
         if len(sessions) >= MAX_SESSIONS:
-            self.notify(f"Höchstens {MAX_SESSIONS} Sitzungen gleichzeitig.", severity="warning")
+            self.notify(f"Höchstens {MAX_SESSIONS} Sessions gleichzeitig.", severity="warning")
             return
         self._session_counter += 1
         view = SessionView(self._session_counter, self._mascot(), animations=self.config.animations)
         view.display = False
         await self._q("#sessions", ContentSwitcher).mount(view)
         self._init_session(view)
-        log.info("Neue Sitzung %d", view.number)
+        log.info("Neue Session %d", view.number)
         await self.switch_session(view.number)
 
     async def switch_session(self, number: int) -> None:
@@ -192,15 +194,22 @@ class CremeApp(App[int]):
         return next((i for i, s in enumerate(self.sessions(), 1) if s is session), 0)
 
     async def action_next_session(self) -> None:
+        await self._step_session(+1)
+
+    async def action_previous_session(self) -> None:
+        await self._step_session(-1)
+
+    async def _step_session(self, delta: int) -> None:
+        """Zur nächsten (+1) bzw. vorherigen (-1) Session, am Ende wieder von vorne."""
         sessions = self.sessions()
         if len(sessions) > 1:
             i = sessions.index(self.session)
-            await self.switch_session(sessions[(i + 1) % len(sessions)].number)
+            await self.switch_session(sessions[(i + delta) % len(sessions)].number)
 
     def action_close_session(self, number: int | None = None) -> None:
         sessions = self.sessions()
         if len(sessions) < 2:
-            self.notify("Die letzte Sitzung bleibt offen. Ctrl+Q beendet creme.", severity="warning")
+            self.notify("Die letzte Session bleibt offen. Ctrl+Q beendet creme.", severity="warning")
             return
         target = next((s for s in sessions if s.number == (number or self.session.number)), None)
         if target is not None:
@@ -210,8 +219,8 @@ class CremeApp(App[int]):
     async def _close_flow(self, session: SessionView) -> None:
         try:
             if session.busy:
-                question = f"In dieser Sitzung läuft noch „{session.title}“. Abbrechen und Sitzung schliessen?"
-                if not await self.push_screen_wait(ConfirmDialog("Sitzung schliessen?", question)):
+                question = f"In dieser Session läuft noch „{session.title}“. Abbrechen und Session schliessen?"
+                if not await self.push_screen_wait(ConfirmDialog("Session schliessen?", question)):
                     return
                 if session.busy and session.worker is not None:
                     session.worker.cancel()
@@ -222,14 +231,14 @@ class CremeApp(App[int]):
             i = sessions.index(session)
             session.closing = True
             await session.remove()
-            log.info("Sitzung %d geschlossen", session.number)
+            log.info("Session %d geschlossen", session.number)
             rest = self.sessions()
             if was_active:
                 await self.switch_session(rest[min(i, len(rest) - 1)].number)
             else:
                 await self._sync_session_bar()
         except Exception:  # noqa: BLE001
-            log.exception("Sitzung konnte nicht geschlossen werden")
+            log.exception("Session konnte nicht geschlossen werden")
             self.notify("Interner Fehler – Details in creme.log", severity="error")
 
     async def on_session_bar_selected(self, message: SessionBar.Selected) -> None:
@@ -239,7 +248,7 @@ class CremeApp(App[int]):
         self.action_close_session(message.number)
 
     def _set_status(self, session: SessionView, text: str, busy: bool = False) -> None:
-        """Statuszeile einer Sitzung; sichtbar nur, wenn sie gerade aktiv ist."""
+        """Statuszeile einer Session; sichtbar nur, wenn sie gerade aktiv ist."""
         session.status, session.status_busy = text, busy
         if session is self._active_session():
             self._q(TopBar).set_status(text, busy=busy)
@@ -363,12 +372,14 @@ class CremeApp(App[int]):
     def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
         yield SystemCommand("Hilfe", "Alle Befehle, Tastenkürzel und Pfade anzeigen (F1)", self.action_help)
         yield SystemCommand("Ausgabe leeren", "Leert die Ausgabe-Ansicht (Ctrl+L)", self.action_clear_output)
-        yield SystemCommand("Neue Sitzung", "Weitere Sitzung öffnen, z.B. während ein langer Befehl läuft "
+        yield SystemCommand("Neue Session", "Weitere Session öffnen, z.B. während ein langer Befehl läuft "
                                             "(Ctrl+N)", self.action_new_session)
         if len(self.sessions()) > 1:
-            yield SystemCommand("Nächste Sitzung", "Zur nächsten offenen Sitzung wechseln",
+            yield SystemCommand("Nächste Session", "Zur nächsten offenen Session wechseln (Ctrl+→)",
                                 self.action_next_session)
-            yield SystemCommand("Sitzung schliessen", "Schliesst die aktuelle Sitzung (bricht einen "
+            yield SystemCommand("Vorherige Session", "Zur vorherigen offenen Session wechseln (Ctrl+←)",
+                                self.action_previous_session)
+            yield SystemCommand("Session schliessen", "Schliesst die aktuelle Session (bricht einen "
                                                       "laufenden Befehl nach Rückfrage ab)",
                                 self.action_close_session)
         yield SystemCommand("Beenden", "creme beenden (Ctrl+Q)", self.action_quit)
@@ -484,8 +495,8 @@ class CremeApp(App[int]):
             return
         session = self.session
         if session.busy:
-            self.notify("In dieser Sitzung läuft bereits ein Befehl. Esc bricht ihn ab, "
-                        "Ctrl+N öffnet eine neue Sitzung.", severity="warning")
+            self.notify("In dieser Session läuft bereits ein Befehl. Esc bricht ihn ab, "
+                        "Ctrl+N öffnet eine neue Session.", severity="warning")
             return
         session.busy = True
         session.worker = self._run_flow(cmd, session)
@@ -626,14 +637,14 @@ class CremeApp(App[int]):
         session = session or self.session
         self.history.append(record)
         self._refresh_history()
-        if session.closing:  # Sitzung wurde geschlossen: nur noch im Verlauf festhalten
+        if session.closing:  # Session wurde geschlossen: nur noch im Verlauf festhalten
             return
         dur = f"{record.duration:.1f}s"
         mascot = session.query_one(MascotView)
         background = session is not self._active_session()
         if background:  # im Hintergrund fertig → Markierung im Tab, bis man hinschaut
             session.outcome = record.status
-        where = f"Sitzung {self._session_position(session)}: " if background else ""
+        where = f"Session {self._session_position(session)}: " if background else ""
         if record.status == "ok":
             mascot.set_state("success")
             self._set_status(session, f"✔ {record.title} · {dur}")
@@ -654,6 +665,9 @@ class CremeApp(App[int]):
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "cancel_run":
             return self._busy
+        if action in ("next_session", "previous_session"):
+            # nicht hinter Dialogen umschalten; dort springt Ctrl+←/→ in Eingabefeldern wortweise
+            return len(self.screen_stack) == 1 and len(self.sessions()) > 1
         if action == "run_selected":
             sel = self._selected_id() if self.is_mounted else None
             return None if not sel or sel.startswith("plugin:") else True
@@ -762,8 +776,9 @@ class CremeApp(App[int]):
             "| Ctrl+T | Theme wechseln |",
             "| Esc | Laufenden Befehl abbrechen / Dialog schliessen |",
             "| Ctrl+L | Ausgabe leeren |",
-            "| Ctrl+N | Neue Sitzung (parallel arbeiten, während ein Befehl läuft) |",
-            "| Klick auf Tab / × | Sitzung wechseln / schliessen (Tabs ab zwei Sitzungen) |",
+            "| Ctrl+N | Neue Session (parallel arbeiten, während ein Befehl läuft) |",
+            "| Ctrl+← / Ctrl+→ | Zur vorherigen / nächsten Session |",
+            "| Klick auf Tab / × | Session wechseln / schliessen (Tabs ab zwei Sessions) |",
             "| Tab | Fokus wechseln (Baum → Tabs → Ausgabe) |",
             "| F1 | Diese Hilfe |",
             "| Ctrl+Q | Beenden |",

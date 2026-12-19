@@ -85,7 +85,7 @@ def test_splash(snap_compare, make_app, phase):
 
 
 def test_two_sessions_with_tabs(snap_compare, make_app):
-    """Ab zwei Sitzungen erscheinen Tabs zwischen Titelleiste und Panels."""
+    """Ab zwei Sessions erscheinen Tabs zwischen Titelleiste und Panels."""
     async def run_before(pilot):
         await pilot.press("ctrl+n")
         await pilot.pause()

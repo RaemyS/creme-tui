@@ -35,7 +35,7 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 | Ctrl+P | Befehle suchen (Titel, Alias wie `nup`, ID) |
 | Ctrl+E | Einstellungen des gewählten Plugins |
 | Ctrl+T | Theme wechseln |
-| Ctrl+N | Neue Sitzung: parallel weiterarbeiten, während ein Befehl läuft. Ab zwei Sitzungen erscheinen Tabs (Klick wechselt, × schliesst; ✔/✖ zeigt, was im Hintergrund fertig wurde) |
+| Ctrl+N | Neue Session: parallel weiterarbeiten, während ein Befehl läuft. Ab zwei Sessions erscheinen Tabs (Klick oder Ctrl+←/→ wechselt, × schliesst; ✔/✖ zeigt, was im Hintergrund fertig wurde) |
 | Esc | Laufenden Befehl abbrechen / Dialog schliessen |
 | F1 | Hilfe mit allen Befehlen |
 | F5 / F6 / F7 | Notes holen / hochladen / Status |

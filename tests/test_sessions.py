@@ -1,4 +1,4 @@
-"""Mehrere Sitzungen: Ctrl+N, Tabs ab zwei Sitzungen, wechseln, schliessen, parallele Läufe."""
+"""Mehrere Sessions: Ctrl+N, Tabs ab zwei Sessions, wechseln, schliessen, parallele Läufe."""
 
 import pytest
 
@@ -50,7 +50,7 @@ async def test_ctrl_n_opens_second_session_with_tabs(make_app):
         assert app.focused is sessions[1].query_one("#commands")
         assert not sessions[0].display and sessions[1].display
         labels = [str(t.query_one(".session-label").render()) for t in app.query(".session-tab")]
-        assert labels == ["1 Neue Sitzung", "2 Neue Sitzung"]
+        assert labels == ["1 Neue Session", "2 Neue Session"]
         assert _tab(app, 2).has_class("-active")
 
 
@@ -107,7 +107,7 @@ async def test_commands_run_in_parallel_in_different_sessions(slow_app):
                 break
         assert first.outcome == "ok"                         # im Hintergrund fertig → ✔ im Tab
         assert "1 ✔ Lange warten" == str(_tab(app, 1).query_one(".session-label").render())
-        assert any("Sitzung 1: Lange warten" in n.message for n in app._notifications)
+        assert any("Session 1: Lange warten" in n.message for n in app._notifications)
         assert [r.title for r in app.history] == ["Schnell", "Lange warten"]
         await pilot.click(_tab(app, 1).query_one(".session-label"))
         await pilot.pause()
@@ -157,7 +157,7 @@ async def test_last_session_cannot_be_closed(make_app):
         app.action_close_session()
         await pilot.pause()
         assert len(app.sessions()) == 1
-        assert any("letzte Sitzung" in n.message for n in app._notifications)
+        assert any("letzte Session" in n.message for n in app._notifications)
 
 
 async def test_session_limit(make_app):
@@ -175,11 +175,11 @@ async def test_palette_offers_session_commands(make_app):
     async with app.run_test(size=(110, 36)) as pilot:
         await pilot.pause()
         titles = [c.title for c in app.get_system_commands(app.screen)]
-        assert "Neue Sitzung" in titles and "Sitzung schliessen" not in titles
+        assert "Neue Session" in titles and "Session schliessen" not in titles
         await pilot.press("ctrl+n")
         await pilot.pause()
         titles = [c.title for c in app.get_system_commands(app.screen)]
-        assert {"Nächste Sitzung", "Sitzung schliessen"} <= set(titles)
+        assert {"Nächste Session", "Session schliessen"} <= set(titles)
         await app.action_next_session()
         assert app.session.number == 1
         app.action_close_session()
@@ -203,7 +203,7 @@ async def test_history_and_theme_change_reach_all_sessions(slow_app):
 
 def test_session_label():
     s = SessionView(4, None, animations=False)
-    assert s.label(2) == "2 Neue Sitzung"
+    assert s.label(2) == "2 Neue Session"
     s.title = "Ein sehr, sehr langer Befehlstitel"
     assert s.label(2).endswith("…") and len(s.label(2)) <= 2 + 20
     s.busy = True
@@ -212,3 +212,42 @@ def test_session_label():
     assert s.label(1).startswith("1 ✖ ")
     s.animations, s.busy = True, True
     assert s.label(1, tick=3)[2] == "⠸"
+
+
+async def test_ctrl_arrows_switch_sessions_with_wraparound(make_app):
+    app = make_app()
+    async with app.run_test(size=(110, 36)) as pilot:
+        await pilot.press("ctrl+right")                      # nur eine Session: nichts passiert
+        await pilot.pause()
+        assert app.session.number == 1
+        await pilot.press("ctrl+n", "ctrl+n")
+        await pilot.pause()
+        assert app.session.number == 3
+        await pilot.press("ctrl+left")
+        await pilot.pause()
+        assert app.session.number == 2
+        assert app.query_one("#session-tab-2").has_class("-active")
+        await pilot.press("ctrl+left", "ctrl+left")          # 1 → wieder ans Ende
+        await pilot.pause()
+        assert app.session.number == 3
+        await pilot.press("ctrl+right")                      # 3 → wieder an den Anfang
+        await pilot.pause()
+        assert app.session.number == 1
+        assert app.focused is app.session.query_one("#commands")
+
+
+async def test_ctrl_arrows_do_not_switch_behind_a_dialog(make_app):
+    from creme.ui.dialogs import ParamDialog
+    app = make_app()
+    async with app.run_test(size=(110, 36)) as pilot:
+        await pilot.press("ctrl+n")
+        await pilot.pause()
+        app.session.query_one("#commands").select_command("demo.double")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, ParamDialog)
+        await pilot.press(*"12", "ctrl+left")
+        await pilot.pause()
+        assert app.session.number == 2
+        assert isinstance(app.screen, ParamDialog)
+        await pilot.press("escape")
