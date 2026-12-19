@@ -24,6 +24,7 @@ from creme.achievements import FILTER_LABEL, FILTERS, Achievement, AchievementEn
 
 TILE_WIDTH = 26
 GAP = 2
+ROW_GAP = 2  # Leerzeilen zwischen Kachelreihen: Text gehört sichtbar zum Bild darüber
 BODY_LINES = 3
 
 
@@ -36,6 +37,12 @@ def _pad(line: Content, width: int) -> Content:
     return line + Content(" " * missing) if missing > 0 else line
 
 
+def _center(line: Content, width: int) -> Content:
+    """Mittig in die Kachel setzen (wie das Bild darüber)."""
+    left = max(0, (width - line.cell_length) // 2)
+    return _pad(Content(" " * left) + line, width)
+
+
 def _wrap(text: str, width: int, lines: int) -> list[str]:
     wrapped = textwrap.wrap(text, width) or [""]
     if len(wrapped) > lines:
@@ -45,13 +52,15 @@ def _wrap(text: str, width: int, lines: int) -> list[str]:
 
 
 def tile(achievement: Achievement, unlocked_at: str | None, width: int = TILE_WIDTH) -> list[Content]:
-    """Eine Kachel als gleich breite Zeilen (Bild, Titel, Spruch/Tipp)."""
+    """Eine Kachel als gleich breite Zeilen (Bild, Leerzeile, Titel, Spruch/Tipp – Text zentriert)."""
     earned = unlocked_at is not None
     icon = achievement.icon if earned else placeholder_icon()
     lines: list[Content] = []
     indent = Content(" " * max(0, (width - icon.size) // 2))
     for markup in icon.markup().split("\n"):
         lines.append(indent + Content.from_markup(markup))
+    lines.append(Content(""))
+    icon_rows = len(lines)
     if earned:
         lines.append(Content.styled(_fit(f"★ {achievement.title}", width), "bold $accent"))
         body = _wrap(achievement.text, width, BODY_LINES - 1)
@@ -68,7 +77,7 @@ def tile(achievement: Achievement, unlocked_at: str | None, width: int = TILE_WI
         body = _wrap(f"Tipp: {achievement.tip}", width, BODY_LINES)
         lines += [Content.styled(t, "$text-muted") for t in body]
         lines += [Content("")] * (BODY_LINES - len(body))
-    return [_pad(line, width) for line in lines]
+    return [_pad(line, width) for line in lines[:icon_rows]] + [_center(line, width) for line in lines[icon_rows:]]
 
 
 def grid(engine: AchievementEngine, width: int, filter_: str | None = None) -> Content:
@@ -80,7 +89,7 @@ def grid(engine: AchievementEngine, width: int, filter_: str | None = None) -> C
         tiles = [tile(a, engine.unlocked.get(a.id)) for a in items[start:start + cols]]
         for parts in zip(*tiles):
             rows.append(Content(" " * GAP).join(parts))
-        rows.append(Content(""))
+        rows += [Content("")] * ROW_GAP
     return Content("\n").join(rows)
 
 

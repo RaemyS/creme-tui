@@ -20,7 +20,7 @@ from creme.achievements import (
 from creme.achievements.icons import SHAPES, SYMBOLS, badge, symbol
 from creme.api import Mascot
 from creme.testing import _check_achievement_quips
-from creme.ui.trophies import TILE_WIDTH, TrophyCase, grid, header, tile
+from creme.ui.trophies import ROW_GAP, TILE_WIDTH, TrophyCase, grid, header, tile
 from conftest import wait_idle
 
 T0 = datetime(2026, 3, 14, 10, 0, 0)
@@ -365,6 +365,28 @@ def test_tile_shows_icon_and_text_when_earned_otherwise_placeholder_and_tip():
     text = "\n".join(l.plain for l in tile(secret, None))
     assert "???" in text and "Geheim" not in text and "…" in text
     assert "erhalten ?" in "\n".join(l.plain for l in tile(a, "kein Datum"))
+
+
+def test_tile_text_has_gap_below_icon_and_is_centered():
+    a = next(x for x in default_catalog() if x.id == "erster_schritt")
+    for unlocked in ("2026-03-14T10:00:00", None):
+        lines = [l.plain for l in tile(a, unlocked)]
+        title_row = next(i for i, l in enumerate(lines) if "Erster Schritt" in l)
+        assert lines[title_row - 1].strip() == ""  # Abstand zwischen Bild und Titel
+        for line in lines[title_row:]:
+            if line.strip():
+                left, right = len(line) - len(line.lstrip()), len(line) - len(line.rstrip())
+                assert abs(left - right) <= 1, line  # zentriert unter dem Bild
+
+
+def test_grid_rows_are_separated_by_blank_lines():
+    engine, _bus = make()
+    engine.filter = "all"
+    a = engine.visible()[0]
+    height = len(tile(a, None))
+    lines = grid(engine, TILE_WIDTH).plain.split("\n")
+    assert [l.strip() for l in lines[height:height + ROW_GAP]] == [""] * ROW_GAP
+    assert lines[height + ROW_GAP].strip()  # nächste Kachel beginnt mit dem Bild
 
 
 def test_grid_columns_follow_width():
