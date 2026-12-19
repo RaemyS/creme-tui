@@ -3,7 +3,9 @@
 Quellen (in dieser Reihenfolge):
 1. eingebaute Plugins   – Module in ``creme.plugins``
 2. installierte Pakete  – Entry-Point-Gruppe ``creme.plugins``
-3. Benutzer-Plugins     – ``<CREME_HOME>/plugins/*.py`` oder Pakete mit ``__init__.py``
+3. Benutzer-Plugins     – ``<CREME_HOME>/plugins/*.py`` oder Pakete mit ``__init__.py``, dazu
+                          dasselbe in Sammlungen: Unterordnern ohne ``__init__.py`` (z.B. je ein
+                          eigenes Git-Repo), siehe :func:`creme.paths.plugin_collections`
 
 Ein fehlerhaftes Plugin wird übersprungen und protokolliert; creme startet trotzdem.
 """
@@ -13,6 +15,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import pkgutil
+import re
 import sys
 import traceback
 from dataclasses import dataclass, field
@@ -163,8 +166,10 @@ def _load_into(registry: Registry, source: str, loader: Any, config: Config) -> 
         registry.errors.append(LoadError(source, f"{type(exc).__name__}: {exc}", details))
 
 
-def _import_file(path: Path) -> ModuleType:
-    name = f"creme_user_plugins.{path.stem if path.is_file() else path.name}"
+def _import_file(path: Path, collection: Path | None = None) -> ModuleType:
+    stem = path.stem if path.is_file() else path.name
+    prefix = re.sub(r"\W", "_", collection.name) + "." if collection is not None else ""
+    name = f"creme_user_plugins.{prefix}{stem}"
     target = path if path.is_file() else path / "__init__.py"
     spec = importlib.util.spec_from_file_location(
         name, target, submodule_search_locations=[str(path)] if path.is_dir() else None
@@ -202,13 +207,9 @@ def discover(config: Config, user_dir: Path | None = None, store: SettingsStore 
     for ep in eps:
         _load_into(registry, f"paket:{ep.value}", ep.load, config)
 
-    user_dir = user_dir or paths.user_plugin_dir()
-    if user_dir.is_dir():
-        for path in sorted(user_dir.iterdir()):
-            if path.name.startswith(("_", ".")):
-                continue
-            if (path.is_file() and path.suffix == ".py") or (path / "__init__.py").is_file():
-                _load_into(registry, f"benutzer:{path.name}", lambda p=path: _import_file(p), config)
+    for collection, path in paths.user_plugin_entries(user_dir or paths.user_plugin_dir()):
+        where = f"{collection.name}/{path.name}" if collection is not None else path.name
+        _load_into(registry, f"benutzer:{where}", lambda p=path, c=collection: _import_file(p, c), config)
 
     registry.resolve_hotkeys(config.hotkeys)
     return registry

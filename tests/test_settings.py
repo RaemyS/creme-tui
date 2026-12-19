@@ -92,3 +92,16 @@ def test_user_guide_installed_and_respected(creme_home):
     guide.write_text("meine eigenen Notizen", encoding="utf-8")
     paths.install_user_guide()
     assert guide.read_text(encoding="utf-8") == "meine eigenen Notizen"  # vom Nutzer → bleibt
+
+
+def test_user_guide_updated_in_collections_but_never_created(creme_home):
+    from creme import paths
+    managed, own, empty = (creme_home / "plugins" / n for n in ("common", "privat", "leer"))
+    for folder in (managed, own, empty):
+        folder.mkdir()
+    (managed / "AGENTS.md").write_text("<!-- creme-guide v0 -->\nalt", encoding="utf-8")
+    (own / "AGENTS.md").write_text("eigene Notizen", encoding="utf-8")
+    paths.install_user_guide()
+    assert (managed / "AGENTS.md").read_text(encoding="utf-8").startswith(paths.GUIDE_MARKER)
+    assert (own / "AGENTS.md").read_text(encoding="utf-8") == "eigene Notizen"
+    assert not (empty / "AGENTS.md").exists()

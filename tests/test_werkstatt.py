@@ -38,6 +38,7 @@ def no_repo(monkeypatch):
 
 @pytest.fixture
 def client(creme_home):
+    """Hauptordner mit einem Plugin und einem Theme-Paket, dazu die Sammlung „common“ (Git-Repo)."""
     folder = paths.user_plugin_dir()
     (folder / "fs24.py").write_text(PLUGIN_SRC)
     (folder / "_privat.py").write_text(PLUGIN_SRC)  # wird nicht geladen
@@ -45,6 +46,11 @@ def client(creme_home):
     pkg.mkdir()
     (pkg / "__init__.py").write_text("from .theme import *\n")
     (pkg / "theme.py").write_text(THEME_SRC)
+    common = folder / "common"
+    (common / ".git").mkdir(parents=True)
+    (common / "notes.py").write_text(PLUGIN_SRC)
+    (common / "tests").mkdir()
+    (common / "tests" / "test_notes.py").write_text(PLUGIN_SRC)  # keine Plugins
     return folder
 
 
@@ -56,25 +62,30 @@ async def run(cmd, params, **kw):
 
 
 def test_existing_splits_plugins_and_themes(repo, client):
-    assert werkstatt.existing("plugin", repo) == [("client", client / "fs24.py"),
-                                                  ("global", werkstatt.builtin_dir(repo) / "system.py")]
-    assert werkstatt.existing("theme", repo) == [("client", client / "wald"),
-                                                 ("global", werkstatt.builtin_dir(repo) / "faultier.py")]
-    assert werkstatt.existing("theme", None) == [("client", client / "wald")]
+    assert werkstatt.existing("plugin", repo) == [
+        ("Client", client / "fs24.py"), ("Client · common", client / "common" / "notes.py"),
+        ("Global", werkstatt.builtin_dir(repo) / "system.py")]
+    assert werkstatt.existing("theme", repo) == [("Client", client / "wald"),
+                                                 ("Global", werkstatt.builtin_dir(repo) / "faultier.py")]
+    assert werkstatt.existing("theme", None) == [("Client", client / "wald")]
 
 
 def test_choices(repo, client):
     labels = [label for _v, label in werkstatt.item_choices("plugin")({})]
-    assert labels == ["Client · fs24", "Global · system"]
-    assert [v for v, _ in werkstatt.scope_choices({})] == ["client", "global"]
+    assert labels == ["Client · fs24", "Client · common · notes", "Global · system"]
+    assert werkstatt.scope_choices({}) == [("client:common", "Client · common (Git-Repo)"),
+                                           ("client", "Client · Hauptordner (ohne Sammlung)"),
+                                           ("global", "Global (creme-Repo, für alle Clients)")]
+    assert werkstatt.default_scope({}) == "client:common"
 
 
-def test_scope_choices_without_repo(no_repo):
+def test_scope_choices_without_repo(no_repo, creme_home):
     assert [v for v, _ in werkstatt.scope_choices({})] == ["client"]
+    assert werkstatt.client_target("client") == paths.user_plugin_dir()
+    assert werkstatt.client_target("client:x") == paths.user_plugin_dir() / "x"
 
 
-def test_robust_against_missing_and_unreadable(tmp_path, monkeypatch):
-    assert werkstatt.plugin_files(tmp_path / "fehlt") == []
+def test_robust_against_unreadable(tmp_path, monkeypatch):
     broken = tmp_path / "kaputt.py"
     broken.write_text("x")
     monkeypatch.setattr(Path, "read_text", lambda *a, **kw: (_ for _ in ()).throw(OSError("nein")))
@@ -97,7 +108,7 @@ def test_prompt_new_plugin_global(tmp_path):
 def test_prompt_new_theme_client_with_git(tmp_path):
     repo, folder = tmp_path / "r", tmp_path / "plugins"
     text = build_prompt("theme", "Bergsee", scope="client", folder=folder, repo=repo, git=True)
-    assert "creme-Theme" in text and str(folder / "AGENTS.md") in text and "3, 5 und 6" in text
+    assert "creme-Theme" in text and str(paths.user_plugin_dir() / "AGENTS.md") in text and "3, 5 und 6" in text
     assert str(werkstatt.builtin_dir(repo) / "faultier.py") not in text  # Ordner + Dateinamen
     assert str(werkstatt.builtin_dir(repo)) in text and "faultier.py" in text
     assert "4,5:1" in text and "Achievement-Sprüche" in text
@@ -119,6 +130,7 @@ def test_prompt_edit(tmp_path):
 
 
 async def test_plugin_new_client(repo, client):
+    (client / "common" / ".git").rmdir()
     result = await run("plugin-new", {"scope": "client", "agent": "claude", "wish": "Docker\nneu starten"})
     assert result.ok, result.output
     launch = result.launches[0]
@@ -127,11 +139,18 @@ async def test_plugin_new_client(repo, client):
     assert "pushen" not in launch.command[1] and not result.has("info", "Git-Repo")
 
 
-async def test_plugin_new_client_git_asks_for_push(repo, client):
-    (client / ".git").mkdir()
-    result = await run("theme-new", {"wish": "Bergsee"})  # Standard: Client, erster Agent
+async def test_new_in_collection_with_git_asks_for_push(repo, client):
+    result = await run("theme-new", {"wish": "Bergsee"})  # Standard: erste Sammlung, erster Agent
     assert result.ok and result.has("info", "Git-Repo")
-    assert "pushen" in result.launches[0].command[1] and "creme-Theme" in result.launches[0].command[1]
+    launch = result.launches[0]
+    assert launch.cwd == client / "common"
+    assert "pushen" in launch.command[1] and "creme-Theme" in launch.command[1]
+    assert str(client / "AGENTS.md") in launch.command[1]  # Leitfaden im Hauptordner
+
+
+async def test_collection_must_exist(repo, client):
+    result = await run("plugin-new", {"scope": "client:weg", "wish": "x"})
+    assert not result.ok and "Sammlung nicht gefunden" in result.message and result.launches == []
 
 
 async def test_new_global_runs_in_repo(repo, client):
@@ -145,8 +164,8 @@ async def test_new_creates_missing_client_folder(repo, creme_home):
     for f in folder.iterdir():
         f.unlink()
     folder.rmdir()
-    result = await run("plugin-new", {"wish": "x"})
-    assert result.ok and folder.is_dir()
+    result = await run("plugin-new", {"wish": "x"})  # ohne Sammlungen: Hauptordner
+    assert result.ok and folder.is_dir() and result.launches[0].cwd == folder
 
 
 async def test_prompt_via_clipboard_for_agents_without_prompt(repo, client):
@@ -155,6 +174,8 @@ async def test_prompt_via_clipboard_for_agents_without_prompt(repo, client):
 
 
 async def test_edit_client_and_global(repo, client):
+    result = await run("plugin-edit", {"item": str(client / "common" / "notes.py"), "wish": "mehr"})
+    assert result.ok and result.launches[0].cwd == client / "common" and "pushen" in result.launches[0].command[1]
     result = await run("plugin-edit", {"item": str(client / "fs24.py"), "wish": "mehr"})
     assert result.ok and result.launches[0].cwd == client
     assert str(client / "fs24.py") in result.launches[0].command[1]
@@ -167,8 +188,9 @@ async def test_edit_client_and_global(repo, client):
 async def test_errors(repo, client, monkeypatch):
     result = await run("plugin-new", {"wish": "  "})
     assert not result.ok and "Kein Wunsch" in result.message
-    result = await run("plugin-new", {"scope": "mond", "wish": "x"})
-    assert "Unbekanntes Ziel" in result.message
+    for scope in ("mond", "client:", "client:../x", "client:a\\b"):
+        result = await run("plugin-new", {"scope": scope, "wish": "x"})
+        assert "Unbekanntes Ziel" in result.message, scope
     result = await run("plugin-edit", {"wish": "x"})
     assert "Kein Plugin gewählt" in result.message
     result = await run("theme-edit", {"item": str(client / "weg.py"), "wish": "x"})
@@ -186,7 +208,7 @@ async def test_client_folder_not_creatable(repo, creme_home, monkeypatch):
     blocker = creme_home / "datei"
     blocker.write_text("x")
     monkeypatch.setattr(werkstatt, "client_dir", lambda: blocker / "plugins")
-    result = await run("plugin-new", {"wish": "x"})
+    result = await run("plugin-new", {"scope": "client", "wish": "x"})
     assert not result.ok and "nicht anlegbar" in result.message
 
 

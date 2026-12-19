@@ -13,7 +13,7 @@ from creme import paths
 from creme.api import CommandContext, CommandError, Param, Plugin, agent_param
 
 Kind = Literal["plugin", "theme"]
-Scope = Literal["global", "client"]
+Scope = Literal["global", "client"]  # für build_prompt; Ziele im Dialog: global, client, client:<sammlung>
 
 plugin = Plugin(
     id="werkstatt",
@@ -35,6 +35,12 @@ def client_dir() -> Path:
     return paths.user_plugin_dir()
 
 
+def client_target(scope: str) -> Path:
+    """Ordner zu einem Ziel ``client`` (Hauptordner) bzw. ``client:<sammlung>``."""
+    _, _, name = scope.partition(":")
+    return client_dir() / name if name else client_dir()
+
+
 def builtin_dir(repo: Path) -> Path:
     return repo / "src" / "creme" / "plugins"
 
@@ -44,10 +50,17 @@ def is_git_repo(folder: Path) -> bool:
 
 
 def scope_choices(_config: dict[str, Any]) -> list[tuple[str, str]]:
-    choices = [("client", "Nur dieser Client (eigene Plugins)")]
+    """Sammlungen dieses Clients (je ein Unterordner, oft ein eigenes Git-Repo), Hauptordner, global."""
+    choices = [(f"client:{c.name}", f"Client · {c.name}" + (" (Git-Repo)" if is_git_repo(c) else ""))
+               for c in paths.plugin_collections(client_dir())]
+    choices.append(("client", "Client · Hauptordner (ohne Sammlung)"))
     if paths.source_repo() is not None:
         choices.append(("global", "Global (creme-Repo, für alle Clients)"))
     return choices
+
+
+def default_scope(config: dict[str, Any]) -> str:
+    return scope_choices(config)[0][0]
 
 
 def _source(path: Path) -> str:
@@ -67,34 +80,19 @@ def is_theme(path: Path) -> bool:
     return any(marker in source for marker in THEME_MARKERS)
 
 
-def plugin_files(folder: Path) -> list[Path]:
-    """Plugins in einem Ordner, wie creme sie lädt: ``*.py`` oder Pakete, ohne ``_``/``.`` am Anfang."""
-    try:
-        entries = sorted(folder.iterdir(), key=lambda e: e.name.lower())
-    except OSError:
-        return []
-    found = []
-    for entry in entries:
-        if entry.name.startswith(("_", ".")):
-            continue
-        if (entry.is_file() and entry.suffix == ".py") or (entry.is_dir() and (entry / "__init__.py").is_file()):
-            found.append(entry)
-    return found
-
-
-def existing(kind: Kind, repo: Path | None = None) -> list[tuple[Scope, Path]]:
-    """Bestehende Plugins (ohne Themes) bzw. Themes: zuerst die eigenen, dann die eingebauten."""
-    folders: list[tuple[Scope, Path]] = [("client", client_dir())]
+def existing(kind: Kind, repo: Path | None = None) -> list[tuple[str, Path]]:
+    """Bestehende Plugins (ohne Themes) bzw. Themes als (Herkunft, Pfad): zuerst die eigenen
+    (Hauptordner, dann Sammlungen), danach die eingebauten."""
+    found: list[tuple[str, Path]] = [(f"Client · {c.name}" if c else "Client", p)
+                                     for c, p in paths.user_plugin_entries(client_dir())]
     if repo is not None:
-        folders.append(("global", builtin_dir(repo)))
-    return [(scope, path) for scope, folder in folders for path in plugin_files(folder)
-            if is_theme(path) == (kind == "theme")]
+        found += [("Global", p) for p in paths.plugin_entries(builtin_dir(repo))]
+    return [(origin, path) for origin, path in found if is_theme(path) == (kind == "theme")]
 
 
 def item_choices(kind: Kind) -> Any:
     def choices(_config: dict[str, Any]) -> list[tuple[str, str]]:
-        label = {"client": "Client", "global": "Global"}
-        return [(str(path), f"{label[scope]} · {path.stem}") for scope, path in existing(kind, paths.source_repo())]
+        return [(str(path), f"{origin} · {path.stem}") for origin, path in existing(kind, paths.source_repo())]
     return choices
 
 
@@ -128,9 +126,9 @@ def build_prompt(kind: Kind, wish: str, *, scope: Scope, folder: Path, repo: Pat
         parts.append(f"{where} Lies zuerst AGENTS.md im Repo, verbindlich sind die Abschnitte {sections}, "
                      "dazu src/creme/plugins/AGENTS.md und die API in src/creme/api.py.")
     else:
-        guide = folder / "AGENTS.md"
+        guide = client_dir() / "AGENTS.md"
         where = (f"Lege es nur für diesen Client an: als eigene Datei <id>.py in {folder} (die ID passend "
-                 "wählen), nicht im creme-Repo." if file is None
+                 "wählen), nicht im creme-Repo und nicht in anderen Ordnern daneben." if file is None
                  else f"Es ist ein eigenes Plugin dieses Clients in {folder}; ändere nichts im creme-Repo.")
         repo_hint = (f"AGENTS.md im creme-Repo {repo}" if repo is not None else "AGENTS.md im creme-Repo")
         parts.append(f"{where} Lies zuerst den Leitfaden {guide} sowie {repo_hint} (Abschnitte {sections}) "
@@ -143,7 +141,7 @@ def build_prompt(kind: Kind, wish: str, *, scope: Scope, folder: Path, repo: Pat
                      "(add_theme_family), Kontrast Schrift/Hintergrund mindestens 4,5:1, Maskottchen höchstens "
                      "32 Zellen breit mit Kontur, seltener Spezialauftritt und mindestens 3 Achievement-Sprüche.")
     else:
-        parts.append(f"Vorlagen in {templates}: system.py (einfach) und obsidian.py (Settings, Prozesse, "
+        parts.append(f"Vorlagen in {templates}: system.py (einfach) und werkstatt.py (Parameter, Auswahl, "
                      "Fehlerfälle). Nur creme.api importieren, Handler async, Ausgaben nur über ctx.")
     if file is not None:
         parts.append("Plugin-ID, Befehls-IDs, Setting-Schlüssel, Aliase und Theme-Namen nicht umbenennen.")
@@ -177,32 +175,45 @@ def _wish(ctx: CommandContext) -> str:
     return wish
 
 
-async def _launch(ctx: CommandContext, kind: Kind, wish: str, scope: Scope, file: Path | None) -> None:
+async def _launch(ctx: CommandContext, kind: Kind, wish: str, scope: str, file: Path | None) -> None:
+    """``scope``: ``global``, ``client`` (Hauptordner) oder ``client:<sammlung>``."""
     agent = ctx.find_agent(ctx.params.get("agent"))
     repo = paths.source_repo()
     if scope == "global":
         if repo is None:
             raise CommandError("creme-Repo nicht gefunden.",
-                               hint="creme läuft nicht aus einem git-Klon. „Nur dieser Client“ wählen.")
+                               hint="creme läuft nicht aus einem git-Klon. Ein Ziel „Client“ wählen.")
         folder, cwd, git = builtin_dir(repo), repo, False
     else:
-        folder = client_dir()
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            raise CommandError(f"Plugin-Ordner nicht anlegbar: {folder}", hint=str(exc)) from exc
+        folder = client_target(scope)
+        if scope == "client":
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise CommandError(f"Plugin-Ordner nicht anlegbar: {folder}", hint=str(exc)) from exc
+        elif not folder.is_dir():
+            raise CommandError(f"Sammlung nicht gefunden: {folder}",
+                               hint="Unterordner im Plugin-Ordner anlegen (z.B. ein Git-Repo klonen).")
         cwd, git = folder, is_git_repo(folder)
-    prompt = build_prompt(kind, wish, scope=scope, folder=folder, repo=repo, file=file, git=git)
+    prompt = build_prompt(kind, wish, scope="global" if scope == "global" else "client", folder=folder,
+                          repo=repo, file=file, git=git)
     action = "erstellen" if file is None else "bearbeiten"
     ctx.info(f"Ziel: {'creme-Repo ' + str(repo) if scope == 'global' else folder}"
              + (" (Git-Repo: Der Agent fragt am Ende nach dem Push)" if git else ""))
     await ctx.launch_agent(agent.id, cwd, prompt=prompt, title=f"{NOUN[kind]} {action} · {agent.name}")
 
 
+def _valid_scope(scope: str) -> bool:
+    if scope in ("client", "global"):
+        return True
+    prefix, _, name = scope.partition(":")
+    return prefix == "client" and bool(name) and "/" not in name and "\\" not in name and name not in (".", "..")
+
+
 async def _create(ctx: CommandContext, kind: Kind) -> None:
     wish = _wish(ctx)
-    scope = ctx.params.get("scope") or "client"
-    if scope not in ("client", "global"):
+    scope = str(ctx.params.get("scope") or default_scope(ctx.config))
+    if not _valid_scope(scope):
         raise CommandError(f"Unbekanntes Ziel: {scope}")
     await _launch(ctx, kind, wish, scope, None)
 
@@ -216,12 +227,17 @@ async def _edit(ctx: CommandContext, kind: Kind) -> None:
     if not file.exists():
         raise CommandError(f"Nicht gefunden: {file}")
     wish = _wish(ctx)
-    scope: Scope = "client" if _inside(file, client_dir()) else "global"
+    if not _inside(file, client_dir()):
+        scope = "global"
+    else:
+        collection = next((c for c in paths.plugin_collections(client_dir()) if _inside(file, c)), None)
+        scope = f"client:{collection.name}" if collection is not None else "client"
     await _launch(ctx, kind, wish, scope, file)
 
 
-SCOPE = Param("scope", "Ziel", "Global landet im creme-Repo und gilt nach einem Update für alle Clients.",
-              kind="choice", choices=scope_choices, default="client")
+SCOPE = Param("scope", "Ziel", "Client: ein Ordner (oft ein eigenes Git-Repo) unter den eigenen Plugins. "
+              "Global landet im creme-Repo und gilt nach einem Update für alle Clients.",
+              kind="choice", choices=scope_choices, default=default_scope)
 AGENT = agent_param(prompt=True)
 
 

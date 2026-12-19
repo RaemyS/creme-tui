@@ -161,3 +161,44 @@ def test_param_choices_from_function_get_config():
     p = Param("reg", "Registry", kind="choice", choices=lambda cfg: [(k, cfg[k]) for k in ("a", "b")])
     assert p.resolve_choices({"a": "https://a", "b": 2}) == [("a", "https://a"), ("b", "2")]
     assert Param("x", "X").resolve_choices({}) == []
+
+
+def test_discover_loads_plugin_collections(creme_home):
+    """Unterordner ohne __init__.py (z.B. je ein Git-Repo) ergeben zusammen die eigenen Plugins."""
+    plugins = creme_home / "plugins"
+    for folder, pid in (("personal", "hallo"), ("common", "gemein")):
+        (plugins / folder / ".git").mkdir(parents=True)
+        (plugins / folder / f"{pid}.py").write_text(
+            f"from creme.api import Plugin\nplugin = Plugin('{pid}', '{pid}', 'Aus {folder}.')\n"
+            f"@plugin.command('go', 'Go', 'Tut nichts Besonderes.')\nasync def go(ctx): ...\n", encoding="utf-8")
+        (plugins / folder / "tests").mkdir()
+        (plugins / folder / "tests" / "test_x.py").write_text("raise RuntimeError('kein Plugin')")
+    (plugins / "common" / "same.py").write_text("x = 1", encoding="utf-8")   # Fehler, aber kein Absturz
+    (plugins / "personal" / "same.py").write_text(                          # gleicher Dateiname, eigenes Modul
+        "from creme.api import Plugin\nplugin = Plugin('same', 'Same', 'Gleicher Name.')\n"
+        "@plugin.command('go', 'Go', 'Tut nichts Besonderes.')\nasync def go(ctx): ...\n", encoding="utf-8")
+    (plugins / "_aus").mkdir()
+    (plugins / "_aus" / "x.py").write_text("raise RuntimeError('nie geladen')")
+    reg = discover(load_config())
+    assert reg.plugins["hallo"].source == "benutzer:personal/hallo.py"
+    assert reg.plugins["gemein"].source == "benutzer:common/gemein.py"
+    assert "same.go" in reg.commands
+    sources = [e.source for e in reg.errors]
+    assert sources == ["benutzer:common/same.py"]
+
+
+def test_plugin_collection_helpers(tmp_path):
+    from creme import paths
+    tmp_path = tmp_path / "plugins"
+    tmp_path.mkdir()
+    (tmp_path / "a.py").write_text("")
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "repo" / "b.py").write_text("")
+    (tmp_path / "Tests").mkdir()
+    (tmp_path / ".git").mkdir()
+    assert paths.plugin_collections(tmp_path) == [tmp_path / "repo"]
+    assert paths.user_plugin_entries(tmp_path) == [(None, tmp_path / "a.py"), (None, tmp_path / "pkg"),
+                                                   (tmp_path / "repo", tmp_path / "repo" / "b.py")]
+    assert paths.plugin_collections(tmp_path / "fehlt") == [] and paths.plugin_entries(tmp_path / "fehlt") == []

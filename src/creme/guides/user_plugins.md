@@ -4,6 +4,12 @@
 Dieser Ordner enthält **private Plugins** für creme. Jede `*.py`-Datei (oder jeder Ordner mit
 `__init__.py`) wird beim Start geladen. Dateien, die mit `_` oder `.` beginnen, werden ignoriert.
 
+**Sammlungen:** Jeder Unterordner *ohne* `__init__.py` ist eine Sammlung, typischerweise ein
+eigenes Git-Repo (z.B. `common\` für alle Geräte, `personal-desktop\` nur für diesen PC). Ihre
+Plugins werden genauso geladen, zusammen ergeben sie die eigenen Plugins. Ordner wie `tests`
+oder `__pycache__` sind nie Sammlungen. Ein neues Plugin gehört in genau eine Sammlung; Tests
+liegen in deren `tests\`. Plugin-IDs müssen über alle Sammlungen hinweg eindeutig sein.
+
 ## Rahmenbedingungen
 
 - Die vollständigen Regeln stehen in `AGENTS.md` im creme-Repository (Abschnitte 3, 5 und 6).

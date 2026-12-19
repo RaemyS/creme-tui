@@ -90,7 +90,7 @@ Alles liegt unter `%APPDATA%\creme`. Mit der Umgebungsvariable `CREME_HOME` läs
 |---|---|
 | `config.toml` | App-Konfiguration (Theme, Animationen, deaktivierte Plugins, Hotkeys) |
 | `settings.json` | Plugin-Einstellungen (verwaltet über Ctrl+E) |
-| `plugins\` | eigene Plugins (`*.py` oder Paket-Ordner) samt Leitfaden `AGENTS.md` |
+| `plugins\` | eigene Plugins (`*.py` oder Paket-Ordner) samt Leitfaden `AGENTS.md`; Unterordner ohne `__init__.py` sind **Sammlungen** (z.B. je ein Git-Repo), deren Plugins ebenfalls geladen werden |
 | `logs\creme.log` | App-Log inkl. **jeder Ausgabezeile** jedes Befehls (rotierend) |
 | `logs\history.jsonl` | Verlauf aller Aufrufe mit Parametern, Status, Dauer und Ausgabe |
 | `state.json` | zuletzt gewähltes Theme |

@@ -30,6 +30,47 @@ def user_plugin_dir() -> Path:
     return home_dir() / "plugins"
 
 
+# Unterordner, die nie Plugins enthalten (Tests, Caches …)
+NOT_PLUGINS = {"tests", "test", "__pycache__", "node_modules", "venv", ".venv"}
+
+
+def plugin_entries(folder: Path) -> list[Path]:
+    """Plugins direkt in ``folder``: ``*.py`` oder Pakete (Ordner mit ``__init__.py``).
+
+    Namen mit ``_`` oder ``.`` am Anfang zählen nicht. Sortiert nach Name, wirft nie.
+    """
+    try:
+        entries = sorted(folder.iterdir(), key=lambda e: e.name.lower())
+    except OSError:
+        return []
+    return [e for e in entries if not e.name.startswith(("_", "."))
+            and ((e.is_file() and e.suffix == ".py") or (e.is_dir() and (e / "__init__.py").is_file()))]
+
+
+def plugin_collections(folder: Path | None = None) -> list[Path]:
+    """Sammlungen im Benutzer-Plugin-Ordner: Unterordner ohne ``__init__.py`` (z.B. je ein Git-Repo).
+
+    Ihre Plugins werden geladen wie die im Hauptordner. Nicht berücksichtigt: Namen mit ``_``/``.``
+    am Anfang und Ordner wie ``tests`` oder ``__pycache__``.
+    """
+    folder = folder or user_plugin_dir()
+    try:
+        entries = sorted(folder.iterdir(), key=lambda e: e.name.lower())
+    except OSError:
+        return []
+    return [e for e in entries if e.is_dir() and not e.name.startswith(("_", "."))
+            and e.name.lower() not in NOT_PLUGINS and not (e / "__init__.py").exists()]
+
+
+def user_plugin_entries(folder: Path | None = None) -> list[tuple[Path | None, Path]]:
+    """Alle Benutzer-Plugins als (Sammlung oder None für den Hauptordner, Pfad)."""
+    folder = folder or user_plugin_dir()
+    found: list[tuple[Path | None, Path]] = [(None, p) for p in plugin_entries(folder)]
+    for collection in plugin_collections(folder):
+        found += [(collection, p) for p in plugin_entries(collection)]
+    return found
+
+
 def source_repo() -> Path | None:
     """Repo-Wurzel, falls creme aus einem git-Klon läuft (src/creme/paths.py → ../..), sonst None."""
     root = Path(__file__).resolve().parents[2]
@@ -50,17 +91,26 @@ def ensure_dirs() -> None:
 def install_user_guide() -> None:
     """Legt den KI-/Entwickler-Leitfaden (AGENTS.md) im Benutzer-Plugin-Ordner ab bzw. aktualisiert ihn.
 
-    Eine Datei ohne creme-Marker gilt als vom Nutzer erstellt und wird nie überschrieben.
+    Eine Datei ohne creme-Marker gilt als vom Nutzer erstellt und wird nie überschrieben. In
+    Sammlungen (Unterordnern) wird eine vorhandene, von creme verwaltete Kopie ebenfalls
+    aktualisiert, aber nie neu angelegt.
     """
     from importlib.resources import files
 
-    target = user_plugin_dir() / "AGENTS.md"
     try:
         guide = files("creme.guides").joinpath("user_plugins.md").read_text(encoding="utf-8")
-        if target.exists():
-            current = target.read_text(encoding="utf-8")
-            if not current.startswith("<!-- creme-guide") or current == guide:
-                return
-        target.write_text(guide, encoding="utf-8")
     except OSError:
-        pass  # Leitfaden ist hilfreich, aber nie ein Grund für einen Fehlstart
+        return
+    targets = [(user_plugin_dir() / "AGENTS.md", True)]
+    targets += [(c / "AGENTS.md", False) for c in plugin_collections()]
+    for target, create in targets:
+        try:
+            if target.exists():
+                current = target.read_text(encoding="utf-8")
+                if not current.startswith("<!-- creme-guide") or current == guide:
+                    continue
+            elif not create:
+                continue
+            target.write_text(guide, encoding="utf-8")
+        except OSError:
+            pass  # Leitfaden ist hilfreich, aber nie ein Grund für einen Fehlstart
