@@ -51,8 +51,18 @@ def check() -> int:
     return 0
 
 
+def _tolerant_console() -> None:
+    """Nicht darstellbare Zeichen (z.B. ✔ in einer cp1252-Konsole) ersetzen statt abstürzen."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):  # pragma: no cover – kein TextIOWrapper
+            pass
+
+
 def main() -> int:
     if len(sys.argv) > 1:
+        _tolerant_console()
         if sys.argv[1] == "check":
             return check()
         if sys.argv[1] in ("--version", "-V"):

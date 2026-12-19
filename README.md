@@ -147,6 +147,9 @@ plugin.add_theme_family(
 - Pflicht ist ein seltener Spezialauftritt: `Mascot(..., special=Special(frames, quip="…", chance=0.04))`.
 - Der Kontrast Schrift/Hintergrund muss mindestens 4,5:1 betragen. `creme check` prüft das.
 - Mit `animations = false` in der config.toml bleibt die Oberfläche ruhig.
+- Beim Start erscheint ein animierter Startbildschirm (Startprotokoll mit allen Plugins, Logo,
+  Ladebalken; ca. 4 s). Jede Taste oder ein Klick überspringt ihn, `splash = false` schaltet ihn ab.
+  Ohne Angabe folgt er `animations`.
 
 ### Zufalls-Theme
 

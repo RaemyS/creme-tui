@@ -67,3 +67,18 @@ def test_appearance_settings_dialog(snap_compare, make_app):
         pilot.app.action_appearance()
         await pilot.pause(0.3)
     assert snap_compare(make_app(), terminal_size=(110, 44), run_before=run_before)
+
+
+@pytest.mark.parametrize("phase", ["post", "logo"])
+def test_splash(snap_compare, make_app, phase):
+    """Startbildschirm: Startprotokoll und Logo mit halbvollem Ladebalken."""
+    async def run_before(pilot):
+        boot = pilot.app.screen
+        boot.stop_timer()
+        if phase == "post":
+            boot.show_step(boot.post_end - 1)
+        else:
+            boot.show_step(boot.post_end + splash.REVEAL + splash.LOAD // 2)
+        await pilot.pause()
+    from creme.ui import splash
+    assert snap_compare(make_app(splash=True), terminal_size=SIZE, run_before=run_before)

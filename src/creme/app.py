@@ -25,6 +25,7 @@ from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
 from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, pick_random
 from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, resolve_param_choices
+from creme.ui.splash import BootScreen
 from creme.ui.palette import CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
 
@@ -148,6 +149,16 @@ class CremeApp(App[int]):
             self._check_updates()
         log.info("creme %s gestartet (%d Plugins, %d Befehle)",
                  __version__, len(self.registry.plugins), len(self.registry.commands))
+        if self.config.splash:
+            spec = self.registry.themes.get(self.theme)
+            self.push_screen(BootScreen(self.registry, spec.label if spec else self.theme),
+                             callback=lambda _: self._startup_notices())
+        else:
+            self._startup_notices()
+
+    def _startup_notices(self) -> None:
+        """Hinweise beim Start – nach dem Startbildschirm, damit sie nicht dahinter verschwinden."""
+        self._q(CommandMenu).focus()
         if self.config.error:
             self.notify(self.config.error, title="Konfiguration", severity="error", timeout=12)
         if self._theme_note:

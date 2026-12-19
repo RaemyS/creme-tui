@@ -23,6 +23,9 @@ theme = "faultier"
 # Kleine Animationen (Maskottchen, Logo). false = ruhige Oberfläche.
 animations = true
 
+# Animierter Startbildschirm (ca. 4 s, jede Taste überspringt). Standard: wie "animations".
+# splash = false
+
 # Beim Start im Hintergrund prüfen, ob origin/main neuer ist (nur bei Installation aus git).
 # Dann erscheint oben in der Befehlsliste „creme aktualisieren“.
 [update]
@@ -57,6 +60,10 @@ class Config:
     @property
     def animations(self) -> bool:
         return bool(self.data.get("animations", True))
+
+    @property
+    def splash(self) -> bool:
+        return bool(self.data.get("splash", self.animations))
 
     @property
     def update_check(self) -> bool:

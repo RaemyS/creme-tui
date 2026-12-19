@@ -111,3 +111,17 @@ def test_checker_validates_choice_params():
     assert "Parameter 'viele' fehlerhaft" in problems
     assert "'text': choices nur bei Typ" in problems
     assert "'ok'" not in problems  # Funktionen sind erst zur Laufzeit prüfbar
+
+
+def test_cli_check_survives_non_utf8_console(monkeypatch, creme_home):
+    """Bug: `creme check` stürzte bei einer cp1252-Konsole am ✔ in der Schlussmeldung ab."""
+    import io
+    import sys
+
+    from creme.__main__ import main
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    monkeypatch.setattr(sys, "argv", ["creme", "check"])
+    assert main() == 0
+    sys.stdout.flush()
+    assert "keine Probleme" in raw.getvalue().decode("cp1252")
