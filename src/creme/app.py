@@ -410,6 +410,9 @@ class CremeApp(App[int]):
         yield SystemCommand("Ausgabe leeren", "Leert die Ausgabe-Ansicht (Ctrl+L)", self.action_clear_output)
         yield SystemCommand("Neue Session", "Weitere Session öffnen, z.B. während ein langer Befehl läuft "
                                             "(Ctrl+N)", self.action_new_session)
+        yield SystemCommand("Achievements zurücksetzen", "Löscht alle erhaltenen Achievements und ihre "
+                                                       "Zähler (mit Sicherheitsabfrage)",
+                            self.action_reset_achievements)
         if self._achievements_on:
             yield SystemCommand("Trophäen anzeigen", "Erreichte Achievements und Tipps für die übrigen "
                                                      "(Tab „Trophäen“, F wechselt den Filter)",
@@ -870,6 +873,7 @@ class CremeApp(App[int]):
             "| Klick auf Tab / × | Session wechseln / schliessen (Tabs ab zwei Sessions) |",
             "| Tab | Fokus wechseln (Baum → Tabs → Ausgabe) |",
             "| F (im Tab Trophäen) | Filter: erhaltene → alle → noch nicht erhaltene |",
+            "| Ctrl+P → „Achievements zurücksetzen“ | Alle Achievements und Zähler löschen (mit Rückfrage) |",
             "| F1 | Diese Hilfe |",
             "| Ctrl+Q | Beenden |",
             "",
@@ -943,6 +947,27 @@ class CremeApp(App[int]):
         case = self._q(TrophyCase)
         case.focus()
         self.call_after_refresh(case.refresh_view, True)
+
+    def action_reset_achievements(self) -> None:
+        self._reset_achievements_flow()
+
+    @work(exclusive=True, group="achievements", exit_on_error=False)
+    async def _reset_achievements_flow(self) -> None:
+        try:
+            n = len(self.trophies.unlocked)
+            question = (f"Alle {n} erhaltenen Achievements und sämtliche Zähler dafür werden gelöscht. "
+                        "Das lässt sich nicht rückgängig machen. Fortfahren?")
+            if not await self.push_screen_wait(ConfirmDialog("Achievements zurücksetzen?", question)):
+                return
+            self.achievements.queue.clear()  # Ereignisse von vorher nicht mehr verbuchen
+            self.trophies.reset()
+            for session in self.sessions():
+                session.query_one(TrophyCase).refresh_view()
+            log.info("Achievements zurückgesetzt (%d entfernt)", n)
+            self.notify("Alle Achievements zurückgesetzt. Auf ein Neues!", title="★ Trophäen", timeout=5)
+        except Exception:  # noqa: BLE001
+            log.exception("Achievements konnten nicht zurückgesetzt werden")
+            self.notify("Interner Fehler – Details in creme.log", severity="error")
 
     def on_trophy_case_filter_requested(self, _message: TrophyCase.FilterRequested) -> None:
         self.trophies.cycle_filter()

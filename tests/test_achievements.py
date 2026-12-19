@@ -522,3 +522,50 @@ async def test_celebrate_never_interrupts_work_or_special(make_app):
         assert view.state == "success" and view._quip == "Juhu"
         await pilot.pause()
         assert app.trophies.stats.count("mascot.state") >= 3
+
+
+def test_reset_clears_unlocks_and_counters_but_keeps_runtime_info(tmp_path):
+    path = tmp_path / "a.json"
+    engine, bus = make(path=path)
+    bus.emit("app.start", theme_count=4)
+    run_end(bus)
+    engine.filter = "all"
+    engine.reset()
+    assert engine.unlocked == {} and engine.stats.count("run.ok") == 0
+    assert engine.stats.info["theme_count"] == 4 and engine.filter == "all"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["unlocked"] == {} and saved["stats"]["total"] == {}
+    run_end(bus)
+    assert engine.is_unlocked("erster_schritt")  # zählt danach normal weiter
+
+
+async def test_reset_command_asks_first(make_app, creme_home):
+    from creme.ui.dialogs import ConfirmDialog
+
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        await run_double(app, pilot)
+        assert app.trophies.is_unlocked("erster_schritt")
+        app.action_reset_achievements()
+        await pilot.pause()
+        assert isinstance(app.screen, ConfirmDialog)
+        await pilot.press("n")
+        await pilot.pause()
+        assert app.trophies.is_unlocked("erster_schritt")      # abgelehnt → nichts passiert
+        app.action_trophies()
+        app.action_reset_achievements()
+        await pilot.pause()
+        await pilot.press("j")
+        await pilot.pause(0.2)
+        assert app.trophies.unlocked == {} and app.trophies.stats.count("run.ok") == 0
+        assert any("zurückgesetzt" in str(n.message) for n in app._notifications)
+        assert "Noch keine Trophäen" in str(app.session.query_one("#trophy-grid").render())
+        saved = json.loads((creme_home / "achievements.json").read_text(encoding="utf-8"))
+        assert saved["unlocked"] == {}
+
+
+async def test_reset_command_is_in_the_palette(make_app):
+    app = make_app()
+    async with app.run_test(size=(120, 40)):
+        titles = [c.title for c in app.get_system_commands(app.screen)]
+        assert "Achievements zurücksetzen" in titles

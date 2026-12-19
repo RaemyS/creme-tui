@@ -67,7 +67,8 @@ creme verteilt Achievements – meistens für Unsinn („Putzteufel“: eine lee
 ab und zu für echte Erfolge („Glückssträhne“: zehn Erfolge in Folge). Jedes hat ein kleines
 Pixelbild. Der Tab **Trophäen** zeigt die erhaltenen; mit **F** (oder Klick auf die Kopfzeile)
 erscheinen alle bzw. die noch offenen, mit einem vagen Tipp. Ausschalten lässt sich das unter
-Ctrl+P → „Einstellungen: Darstellung“; gezählt wird dann still weiter.
+Ctrl+P → „Einstellungen: Darstellung“; gezählt wird dann still weiter. Ctrl+P →
+„Achievements zurücksetzen“ löscht alle erhaltenen Achievements samt Zählern (mit Rückfrage).
 
 ### Einstellungen & Erstkonfiguration
 

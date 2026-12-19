@@ -234,7 +234,9 @@ Ein bewusst unsinniges (und ab und zu ernstes) Abzeichen-System im Kern, kein Pl
   Regeln testen mit `AchievementBus(engine, clock=...)` ohne UI (`tests/test_achievement_catalog.py`).
   Tests, die genaue Maskottchen-Zustände prüfen, markieren auslösende Achievements vorab.
 - Sichtbarkeit: Ctrl+P → „Einstellungen: Darstellung“ → „Achievements anzeigen“. Ausgeschaltet
-  wird still weitergezählt.
+  wird still weitergezählt. Ctrl+P → „Achievements zurücksetzen“ löscht alles (`engine.reset()`).
+- Eigene Python-Schnipsel ausserhalb von pytest, die eine Engine, Settings oder die App anfassen,
+  nur mit gesetztem `CREME_HOME` ausführen – sonst landen Testdaten im echten `%APPDATA%\creme`.
 
 ## 8. Befehle
 

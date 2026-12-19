@@ -347,6 +347,20 @@ class AchievementEngine:
                 new.append(a)
         return new
 
+    def reset(self) -> None:
+        """Alles zurück auf Anfang: erhaltene Achievements und alle Zähler (sofort gespeichert).
+
+        Nur die Laufzeit-Infos (z.B. Anzahl Themes, aktuelles Theme) bleiben, damit Regeln wie
+        „Weltenbummler“ weiter wissen, worauf sie zählen. Der Filter bleibt ebenfalls.
+        """
+        info = self.stats.info
+        self.stats = Stats()
+        self.stats.info = info
+        self.unlocked.clear()
+        self.broken.clear()
+        self.dirty = True
+        self.save()
+
     def is_unlocked(self, achievement_id: str) -> bool:
         return achievement_id in self.unlocked
 
