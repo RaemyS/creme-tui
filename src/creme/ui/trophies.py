@@ -1,4 +1,4 @@
-"""Tab „Trophäen“: Achievements als Kacheln mit Pixelbild, Titel und Spruch bzw. vagem Tipp.
+"""Tab „Achievements“: Achievements als Kacheln mit Pixelbild, Titel und Spruch bzw. vagem Tipp.
 
 Filter (Taste F oder Klick auf die Kopfzeile): Erhaltene (Standard) → Alle → Noch nicht erhalten.
 Noch nicht erhaltene zeigen ein gemeinsames Platzhalterbild, geheime zusätzlich „???“.
@@ -95,7 +95,7 @@ def header(engine: AchievementEngine) -> Content:
 
 
 EMPTY = {
-    "earned": "Noch keine Trophäen. Einfach creme benutzen – manches passiert ganz von allein.\n"
+    "earned": "Noch keine Achievements. Einfach creme benutzen – manches passiert ganz von allein.\n"
               "F zeigt alle, die es zu holen gibt.",
     "open": "Alles erreicht. Wirklich alles. Respekt – oder Langeweile?",
     "all": "Keine Achievements vorhanden.",
@@ -103,7 +103,7 @@ EMPTY = {
 
 
 class TrophyCase(VerticalScroll):
-    """Inhalt des Tabs „Trophäen“. Der Name kollidiert bewusst mit keinem Textual-Widget."""
+    """Inhalt des Tabs „Achievements“. Der Name kollidiert bewusst mit keinem Textual-Widget."""
 
     can_focus = True
     BINDINGS = [Binding("f", "cycle_filter", "Filter wechseln")]

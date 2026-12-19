@@ -108,7 +108,7 @@ def test_two_sessions_with_tabs(snap_compare, make_app):
 
 
 def test_trophies_tab(snap_compare, make_app):
-    """Tab „Trophäen“: erhaltene mit Bild und Spruch, Filter „Alle“ zeigt Platzhalter und Tipps."""
+    """Tab „Achievements“: erhaltene mit Bild und Spruch, Filter „Alle“ zeigt Platzhalter und Tipps."""
     async def run_before(pilot):
         app = pilot.app
         for aid in ("erster_schritt", "putzteufel", "weltenbummler"):

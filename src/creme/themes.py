@@ -106,7 +106,7 @@ def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
                     "Markierte Themes werden nie zufällig gewählt (manuell bleiben sie wählbar).",
                     kind="multi", default=[], choices=family_choices),
             Setting("achievements", "Achievements anzeigen",
-                    "Meldungen, Maskottchen-Sprüche und Tab „Trophäen“. Ausgeschaltet wird still "
+                    "Meldungen, Maskottchen-Sprüche und Tab „Achievements“. Ausgeschaltet wird still "
                     "weitergezählt, nichts geht verloren.", kind="bool", default=True),
         ],
     )

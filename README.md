@@ -38,7 +38,7 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 | Ctrl+N | Neue Session: parallel weiterarbeiten, während ein Befehl läuft. Ab zwei Sessions erscheinen Tabs (Klick oder Ctrl+←/→ wechselt, × schliesst; ✔/✖ zeigt, was im Hintergrund fertig wurde) |
 | Esc | Laufenden Befehl abbrechen / Dialog schliessen |
 | F1 | Hilfe mit allen Befehlen |
-| F (im Tab „Trophäen“) | Filter: erhaltene → alle → noch offene |
+| F (im Tab „Achievements“) | Filter: erhaltene → alle → noch offene |
 | F5 / F6 / F7 | Notes holen / hochladen / Status |
 | Ctrl+Q | Beenden |
 
@@ -61,11 +61,11 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 Jedes Maskottchen hat einen seltenen Spezialauftritt, der überraschen soll. Was genau passiert,
 wird hier nicht verraten.
 
-### Trophäen
+### Achievements
 
 creme verteilt Achievements – meistens für Unsinn („Putzteufel“: eine leere Ausgabe leeren),
 ab und zu für echte Erfolge („Glückssträhne“: zehn Erfolge in Folge). Jedes hat ein kleines
-Pixelbild. Der Tab **Trophäen** zeigt die erhaltenen; mit **F** (oder Klick auf die Kopfzeile)
+Pixelbild. Der Tab **Achievements** zeigt die erhaltenen; mit **F** (oder Klick auf die Kopfzeile)
 erscheinen alle bzw. die noch offenen, mit einem vagen Tipp. Ausschalten lässt sich das unter
 Ctrl+P → „Einstellungen: Darstellung“; gezählt wird dann still weiter. Ctrl+P →
 „Achievements zurücksetzen“ löscht alle erhaltenen Achievements samt Zählern (mit Rückfrage).

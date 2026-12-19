@@ -427,7 +427,7 @@ async def test_filter_cycles_and_shows_placeholder_for_open(make_app):
         app.action_trophies()
         await pilot.pause()
         grid_widget = app.session.query_one("#trophy-grid")
-        assert "Noch keine Trophäen" in str(grid_widget.render())
+        assert "Noch keine Achievements" in str(grid_widget.render())
         await pilot.press("f")
         await pilot.pause()
         assert app.trophies.filter == "all"
@@ -559,7 +559,7 @@ async def test_reset_command_asks_first(make_app, creme_home):
         await pilot.pause(0.2)
         assert app.trophies.unlocked == {} and app.trophies.stats.count("run.ok") == 0
         assert any("zurückgesetzt" in str(n.message) for n in app._notifications)
-        assert "Noch keine Trophäen" in str(app.session.query_one("#trophy-grid").render())
+        assert "Noch keine Achievements" in str(app.session.query_one("#trophy-grid").render())
         saved = json.loads((creme_home / "achievements.json").read_text(encoding="utf-8"))
         assert saved["unlocked"] == {}
 

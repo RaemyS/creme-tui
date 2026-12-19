@@ -29,7 +29,7 @@ src/creme/
   config.py       config.toml (App-Einstellungen: Theme, Animationen, deaktivierte Plugins, Hotkeys)
   app.py          Hauptanwendung (Layout, Ablauf: Erstkonfiguration → Parameter → Bestätigung → Lauf)
   app.tcss        Layout-CSS, ausschliesslich mit Theme-Variablen ($primary, $surface …)
-  ui/             Widgets, Dialoge, Command-Palette-Provider, Tab „Trophäen“ (trophies.py)
+  ui/             Widgets, Dialoge, Command-Palette-Provider, Tab „Achievements“ (trophies.py)
   achievements/   Achievement-System: engine.py (Ereignisse, Regeln, Speicherung), icons.py
                   (Pixelbilder), catalog.py (alle Achievements). Siehe Abschnitt 7a.
   plugins/        eingebaute Plugins (jedes Modul mit `plugin = Plugin(...)` wird geladen)

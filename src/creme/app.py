@@ -417,8 +417,8 @@ class CremeApp(App[int]):
                                                        "Zähler (mit Sicherheitsabfrage)",
                             self.action_reset_achievements)
         if self._achievements_on:
-            yield SystemCommand("Trophäen anzeigen", "Erreichte Achievements und Tipps für die übrigen "
-                                                     "(Tab „Trophäen“, F wechselt den Filter)",
+            yield SystemCommand("Achievements anzeigen", "Erreichte Achievements und Tipps für die übrigen "
+                                                         "(Tab „Achievements“, F wechselt den Filter)",
                                 self.action_trophies)
         if len(self.sessions()) > 1:
             yield SystemCommand("Nächste Session", "Zur nächsten offenen Session wechseln (Ctrl+→)",
@@ -875,7 +875,7 @@ class CremeApp(App[int]):
             "| Ctrl+← / Ctrl+→ | Zur vorherigen / nächsten Session |",
             "| Klick auf Tab / × | Session wechseln / schliessen (Tabs ab zwei Sessions) |",
             "| Tab | Fokus wechseln (Baum → Tabs → Ausgabe) |",
-            "| F (im Tab Trophäen) | Filter: erhaltene → alle → noch nicht erhaltene |",
+            "| F (im Tab Achievements) | Filter: erhaltene → alle → noch nicht erhaltene |",
             "| Ctrl+P → „Achievements zurücksetzen“ | Alle Achievements und Zähler löschen (mit Rückfrage) |",
             "| F1 | Diese Hilfe |",
             "| Ctrl+Q | Beenden |",
@@ -905,14 +905,14 @@ class CremeApp(App[int]):
 
     @property
     def _achievements_on(self) -> bool:
-        """Toasts, Maskottchen-Sprüche und Tab „Trophäen“ anzeigen? (Darstellung → Achievements)"""
+        """Toasts, Maskottchen-Sprüche und Tab „Achievements“ anzeigen? (Darstellung → Achievements)"""
         try:
             return bool(self.appearance_values().get("achievements", True))
         except Exception:  # noqa: BLE001
             return True
 
     def _on_achievements(self, new: list[Achievement]) -> None:
-        """Neu erreichte Achievements: Trophäen-Tabs aktualisieren, melden, Maskottchen jubeln lassen."""
+        """Neu erreichte Achievements: Achievements-Tabs aktualisieren, melden, Maskottchen jubeln lassen."""
         for session in self.sessions():
             session.query_one(TrophyCase).refresh_view()
         if not self._achievements_on:
@@ -920,7 +920,7 @@ class CremeApp(App[int]):
         for a in new[:3]:
             self._achievement_toast(f"{a.title} – {a.text}", "★ Achievement erhalten")
         if len(new) > 3:
-            self._achievement_toast(f"… und {len(new) - 3} weitere. Siehe Tab „Trophäen“.", "★ Achievements")
+            self._achievement_toast(f"… und {len(new) - 3} weitere. Siehe Tab „Achievements“.", "★ Achievements")
         session = self._active_session()
         if session is None or session.busy:
             return
@@ -1023,7 +1023,7 @@ class CremeApp(App[int]):
             for session in self.sessions():
                 session.query_one(TrophyCase).refresh_view()
             log.info("Achievements zurückgesetzt (%d entfernt)", n)
-            self.notify("Alle Achievements zurückgesetzt. Auf ein Neues!", title="★ Trophäen", timeout=5)
+            self.notify("Alle Achievements zurückgesetzt. Auf ein Neues!", title="★ Achievements", timeout=5)
         except Exception:  # noqa: BLE001
             log.exception("Achievements konnten nicht zurückgesetzt werden")
             self.notify("Interner Fehler – Details in creme.log", severity="error")

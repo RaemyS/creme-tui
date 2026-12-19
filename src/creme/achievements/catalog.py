@@ -636,13 +636,13 @@ ach("detektiv", "Detektiv", "Einen fehlgeschlagenen Lauf nochmals angeschaut.",
     "Wer Fehler versteht, macht sie seltener.", ("medal", "plain", "magnifier"), where(status="error"),
     on="history.view", kind="real")
 ach("tab_tourist", "Tab-Tourist", "Hundertmal die Tabs gewechselt.",
-    "Ausgabe, Verlauf, Plugins, Trophäen – und wieder von vorn.", ("tile", "fun", "tabs"),
+    "Ausgabe, Verlauf, Plugins, Achievements – und wieder von vorn.", ("tile", "fun", "tabs"),
     total("tab.switch", 100), on="tab.switch")
 ach("plugin_tourist", "Plugin-Tourist", "Fünfmal im Tab „Plugins“ vorbeigeschaut.",
     "Was steckt eigentlich alles drin?", ("tile", "fun", "puzzle"),
     lambda e, s: s.count("tab:tab-plugins") >= 5, on="tab.switch")
 
-# --------------------------------------------------------------------------- Trophäen
+# --------------------------------------------------------------------------- Achievements (Meta)
 
 for n, rim, title, text, tip in (
         (10, "bronze", "Trophäenjäger", "Zehn Achievements gesammelt.", "Eins kommt selten allein."),
@@ -657,9 +657,9 @@ ach("komplettist", "Komplettist", "Alles. Wirklich alles. Was machst du eigentli
     "Der letzte Stern fehlt noch.", ("shield", "gold", "star"),
     lambda e, s: int(e.get("count") or 0) >= len(CATALOG) - 1, on="achievement.unlocked", kind="real")
 ach("blitzsammler", "Blitzsammler", "Drei Achievements innert einer Minute.",
-    "Manchmal regnet es Trophäen.", ("shield", "secret", "lightning"), burst("achievement.unlocked", 3, 60),
+    "Manchmal regnet es Achievements.", ("shield", "secret", "lightning"), burst("achievement.unlocked", 3, 60),
     on="achievement.unlocked", secret=True)
-ach("schaufensterbummel", "Schaufensterbummel", "25 Mal die Trophäen bewundert.",
+ach("schaufensterbummel", "Schaufensterbummel", "25 Mal die Achievements bewundert.",
     "Anschauen kostet nichts.", ("tile", "fun", "binoculars"),
     lambda e, s: s.count("tab:tab-trophies") >= 25, on="tab.switch")
 ach("spoiler", "Spoiler-Alarm", "Nachgeschaut, was noch fehlt.",

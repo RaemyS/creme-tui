@@ -57,7 +57,7 @@ class SessionView(Horizontal):
                     yield DataTable(id="history", cursor_type="row", zebra_stripes=True)
                 with TabPane("Plugins", id="tab-plugins"):
                     yield Markdown(id="plugins-info")
-                with TabPane("Trophäen", id="tab-trophies"):
+                with TabPane("Achievements", id="tab-trophies"):
                     yield TrophyCase()
 
     def label(self, position: int, tick: int = 0) -> str:
