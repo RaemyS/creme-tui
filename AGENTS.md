@@ -227,6 +227,12 @@ Ein bewusst unsinniges (und ab und zu ernstes) Abzeichen-System im Kern, kein Pl
 - **Keine Redundanz:** `check_catalog` (Test) meldet doppelte IDs, Titel, Sprüche, Tipps und
   Bilder. Stufen für denselben Zähler höchstens drei (Bronze/Silber/Gold).
 - IDs sind stabil (hängen an `achievements.json`), nie umbenennen.
+- Jubel des Maskottchens unterbricht nie Arbeit, Fehleranzeige, Schlaf oder Spezialauftritt; er
+  wartet, bis das Maskottchen wieder in Ruhe ist.
+- **Tests:** `make_app` setzt eine feste Achievement-Zeit und markiert „Willkommen“ als erhalten.
+  Snapshots, die Themes oder Layout zeigen, rufen `quiet(app)` (alles erhalten, keine Toasts).
+  Regeln testen mit `AchievementBus(engine, clock=...)` ohne UI (`tests/test_achievement_catalog.py`).
+  Tests, die genaue Maskottchen-Zustände prüfen, markieren auslösende Achievements vorab.
 - Sichtbarkeit: Ctrl+P → „Einstellungen: Darstellung“ → „Achievements anzeigen“. Ausgeschaltet
   wird still weitergezählt.
 

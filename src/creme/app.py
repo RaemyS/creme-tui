@@ -197,6 +197,8 @@ class CremeApp(App[int]):
             return
         changed = switcher.current != view.id
         switcher.current = view.id
+        if changed:
+            self._ach("session.switch", outcome=view.outcome)
         if changed and view.outcome:
             self._ach("session.outcome_seen", outcome=view.outcome)
         view.outcome = None
@@ -938,7 +940,9 @@ class CremeApp(App[int]):
         if not self._achievements_on:
             return
         self._q(TabbedContent).active = "tab-trophies"
-        self._q(TrophyCase).focus()
+        case = self._q(TrophyCase)
+        case.focus()
+        self.call_after_refresh(case.refresh_view, True)
 
     def on_trophy_case_filter_requested(self, _message: TrophyCase.FilterRequested) -> None:
         self.trophies.cycle_filter()

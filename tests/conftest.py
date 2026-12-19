@@ -84,8 +84,16 @@ def make_app(monkeypatch, creme_home):
 
     def _make(**config):
         # Update-Prüfung aus: Tests fetchen nie das echte creme-Repo (gezielt: test_updater.py)
-        return CremeApp(config=Config({"animations": False, "update": {"check": False}, **config}))
+        app = CremeApp(config=Config({"animations": False, "update": {"check": False}, **config}))
+        # Achievements deterministisch: feste Zeit (ein gewöhnlicher Mittwoch, kein Vollmond) und
+        # „Willkommen“ schon erhalten – sonst stünde sein Toast in jedem Snapshot.
+        app.achievements.clock = lambda: ACHIEVEMENT_TIME
+        app.trophies.unlocked.setdefault("willkommen", "2026-01-01T00:00:00")
+        return app
     return _make
+
+
+ACHIEVEMENT_TIME = datetime(2026, 1, 7, 9, 30, 0)
 
 
 async def wait_idle(app, pilot, timeout=20.0):

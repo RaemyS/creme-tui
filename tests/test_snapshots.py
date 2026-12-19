@@ -8,6 +8,14 @@ Die Abweichungen zeigt pytest als HTML-Report (snapshot_report.html).
 SIZE = (110, 36)
 
 
+def quiet(app):
+    """Alle Achievements als erhalten markieren: Diese Snapshots zeigen Themes und Layout,
+    keine Achievement-Meldungen (die zeigen test_result_output und test_trophies_*)."""
+    for aid in app.trophies.catalog:
+        app.trophies.unlocked.setdefault(aid, "2026-01-01T00:00:00")
+    return app
+
+
 def test_main_screen(snap_compare, make_app):
     assert snap_compare(make_app(), terminal_size=SIZE)
 
@@ -16,7 +24,7 @@ def test_main_screen_light(snap_compare, make_app):
     async def run_before(pilot):
         pilot.app.apply_theme("faultier-hell")
         await pilot.pause()
-    assert snap_compare(make_app(), terminal_size=SIZE, run_before=run_before)
+    assert snap_compare(quiet(make_app()), terminal_size=SIZE, run_before=run_before)
 
 
 def test_first_run_settings_dialog(snap_compare, make_app):
@@ -34,7 +42,8 @@ def test_param_dialog(snap_compare, make_app):
 def test_result_output(snap_compare, make_app):
     async def run_before(pilot):
         # „Zeitreisender“ hängt an der gemessenen Laufzeit → vorab als erhalten markieren (deterministisch)
-        pilot.app.trophies.unlocked["zeitreisender"] = "2026-01-01T00:00:00"
+        for aid in ("zeitreisender", "eigenbau"):  # Laufzeit-abhängig bzw. Demo ist ein Eigenbau-Plugin
+            pilot.app.trophies.unlocked[aid] = "2026-01-01T00:00:00"
         pilot.app.query_one("#commands").select_command("demo.double")
         await pilot.press("enter", *"21", "enter")
         for _ in range(40):
@@ -61,7 +70,7 @@ def test_theme_variants(snap_compare, make_app, theme):
     async def run_before(pilot):
         pilot.app.apply_theme(theme)
         await pilot.pause()
-    assert snap_compare(make_app(), terminal_size=SIZE, run_before=run_before)
+    assert snap_compare(quiet(make_app()), terminal_size=SIZE, run_before=run_before)
 
 
 def test_appearance_settings_dialog(snap_compare, make_app):
@@ -95,7 +104,7 @@ def test_two_sessions_with_tabs(snap_compare, make_app):
         pilot.app.sessions()[0].outcome = "ok"
         pilot.app.query_one("#session-bar").relabel()
         await pilot.pause()
-    assert snap_compare(make_app(), terminal_size=SIZE, run_before=run_before)
+    assert snap_compare(quiet(make_app()), terminal_size=SIZE, run_before=run_before)
 
 
 def test_trophies_tab(snap_compare, make_app):

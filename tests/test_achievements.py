@@ -37,8 +37,17 @@ class Clock:
         self.t += timedelta(seconds=seconds)
 
 
+FIRST = {"fehlerkultur", "reue", "chamaeleon", "nachteule", "putzteufel", "hallo_hallo", "zeitreisender",
+         "hilfe", "erster_schritt", "fleissiges_bienchen", "gluecksstraehne", "weltenbummler"}
+
+
+def first_twelve():
+    """Die ersten zwölf Achievements – Grundlage der Engine-Tests (der ganze Katalog: eigene Tests)."""
+    return [a for a in default_catalog() if a.id in FIRST]
+
+
 def make(path=None, clock=None, items=None):
-    engine = AchievementEngine(default_catalog() if items is None else items, path=path)
+    engine = AchievementEngine(first_twelve() if items is None else items, path=path)
     return engine, AchievementBus(engine, clock=clock or Clock())
 
 
@@ -200,7 +209,7 @@ def test_emit_never_raises_even_with_broken_values_and_rules(caplog):
         raise RuntimeError("kaputte Regel")
 
     bad = Achievement("kaputt", "K", "k", "k", placeholder_icon(), boom)
-    engine, bus = make(items=[bad, *default_catalog()])
+    engine, bus = make(items=[bad, *first_twelve()])
     bus.emit("run.end", status="ok", duration=lambda: 1 / 0)  # Wert-Funktion wirft
     bus.emit("run.end", status="ok", command="a", duration=1)
     assert "kaputt" in engine.broken
@@ -226,7 +235,7 @@ def test_track_errors_are_swallowed(monkeypatch):
 
 def test_schedule_defers_evaluation_and_meta_events_follow():
     scheduled = []
-    engine = AchievementEngine(default_catalog())
+    engine = AchievementEngine(first_twelve())
     unlocked = []
     bus = AchievementBus(engine, schedule=scheduled.append, on_unlock=unlocked.extend, clock=Clock())
     run_end(bus)
@@ -238,7 +247,7 @@ def test_schedule_defers_evaluation_and_meta_events_follow():
 
 
 def test_failing_schedule_keeps_event_for_later():
-    engine = AchievementEngine(default_catalog())
+    engine = AchievementEngine(first_twelve())
     calls = []
 
     def schedule(fn):
@@ -255,7 +264,7 @@ def test_failing_schedule_keeps_event_for_later():
 
 
 def test_queue_is_bounded():
-    engine = AchievementEngine(default_catalog())
+    engine = AchievementEngine(first_twelve())
     bus = AchievementBus(engine, schedule=lambda fn: None, clock=Clock())
     for _ in range(AchievementBus.MAX_QUEUE + 50):
         bus.emit("key", key="char")
@@ -274,7 +283,7 @@ def test_reentrant_drain_is_ignored():
 
 def test_save_is_debounced_and_flush_writes(tmp_path):
     path = tmp_path / "a.json"
-    engine = AchievementEngine(default_catalog(), path=path)
+    engine = AchievementEngine(first_twelve(), path=path)
     timers = []
     bus = AchievementBus(engine, timer=lambda d, fn: timers.append((d, fn)), clock=Clock())
     run_end(bus)
@@ -290,7 +299,7 @@ def test_save_is_debounced_and_flush_writes(tmp_path):
 
 def test_failing_timer_saves_immediately(tmp_path):
     path = tmp_path / "a.json"
-    engine = AchievementEngine(default_catalog(), path=path)
+    engine = AchievementEngine(first_twelve(), path=path)
 
     def timer(d, fn):
         raise RuntimeError("kein Timer")
@@ -306,7 +315,7 @@ def test_reload_keeps_unlocks_filter_and_stats(tmp_path):
     run_end(bus)
     engine.cycle_filter()
     bus.flush()
-    again = AchievementEngine(default_catalog(), path=path)
+    again = AchievementEngine(first_twelve(), path=path)
     assert again.is_unlocked("erster_schritt") and again.filter == "all"
     assert again.stats.count("run.ok") == 1
 
@@ -314,17 +323,17 @@ def test_reload_keeps_unlocks_filter_and_stats(tmp_path):
 def test_corrupt_file_starts_fresh_with_backup(tmp_path):
     path = tmp_path / "a.json"
     path.write_text("{kaputt", encoding="utf-8")
-    engine = AchievementEngine(default_catalog(), path=path)
+    engine = AchievementEngine(first_twelve(), path=path)
     assert engine.unlocked == {}
     assert (tmp_path / "a.json.bak").exists()
     path.write_text("[1, 2]", encoding="utf-8")
-    assert AchievementEngine(default_catalog(), path=path).unlocked == {}
+    assert AchievementEngine(first_twelve(), path=path).unlocked == {}
 
 
 def test_save_errors_are_logged_not_raised(tmp_path):
     blocker = tmp_path / "datei"
     blocker.write_text("x")
-    engine = AchievementEngine(default_catalog(), path=blocker / "a.json")  # Elternordner ist eine Datei
+    engine = AchievementEngine(first_twelve(), path=blocker / "a.json")  # Elternordner ist eine Datei
     engine.dirty = True
     engine.save()
     assert engine.dirty
@@ -414,6 +423,7 @@ async def test_unlock_shows_toast_trophy_and_mascot_quip(make_app):
 async def test_filter_cycles_and_shows_placeholder_for_open(make_app):
     app = make_app()
     async with app.run_test(size=(120, 40)) as pilot:
+        app.trophies.unlocked.clear()  # „Willkommen“ aus der Fixture weg → leerer Zustand
         app.action_trophies()
         await pilot.pause()
         grid_widget = app.session.query_one("#trophy-grid")
@@ -499,6 +509,9 @@ async def test_celebrate_never_interrupts_work_or_special(make_app):
         view.set_state("special")
         view.celebrate("Juhu")
         assert view.state == "special"
+        view.set_state("sleep")
+        view.celebrate("Nicht wecken")
+        assert view.state == "sleep"                     # Schlaf bleibt ungestört
         view.set_state("error")
         view.celebrate("Später")
         assert view.state == "error"                     # Fehleranzeige bleibt stehen

@@ -193,10 +193,10 @@ class MascotView(Static):
     def celebrate(self, quip: str) -> None:
         """Kurz jubeln (Zustand ``success``) mit festem Spruch, z.B. für ein neues Achievement.
 
-        Arbeit, Fehleranzeige und Spezialauftritt haben Vorrang: Dann wartet der Jubel, bis das
-        Maskottchen wieder in Ruhe ist (der neueste gewinnt).
+        Arbeit, Fehleranzeige, Schlaf und Spezialauftritt haben Vorrang: Dann wartet der Jubel,
+        bis das Maskottchen wieder in Ruhe ist (der neueste gewinnt).
         """
-        if self.state in ("working", "special", "error"):
+        if self.state in ("working", "special", "error", "sleep"):
             self._pending_cheer = quip
             return
         self._pending_cheer = None

@@ -16,7 +16,7 @@ import os
 from collections import Counter, deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -148,60 +148,119 @@ class Stats:
         return stats
 
 
-STREAK_RESETS = {"ok": ("error",), "error": ("ok",), "cancelled": ()}
+STREAK_RESETS = {"ok": ("error", "cancelled"), "error": ("ok",), "cancelled": ()}
+SEQ = 12  # so viele letzte Werte merken (Status, Befehle, Tasten) – nur für diesen Programmlauf
+
+
+def _seq(stats: Stats, name: str, value: Any) -> None:
+    stats.info.setdefault(name, deque(maxlen=SEQ)).append(value)
 
 
 def track(stats: Stats, event: AppEvent) -> None:
-    """Überträgt ein Ereignis in die Statistik. Regeln lesen danach nur noch ``stats``."""
+    """Überträgt ein Ereignis in die Statistik. Regeln lesen danach nur noch ``stats``.
+
+    Zusätzlich zu den Zählern pro Ereignisart (``total[art]``) entstehen hier abgeleitete Werte,
+    z.B. ``run.ok``, ``cmd:<befehl>``, ``ok@<datum>``, ``key:<taste>`` und Serien.
+    """
     kind, at = event.kind, event.at
     stats.add(kind)
     stats.recent.setdefault(kind, deque(maxlen=Stats.RECENT)).append(at)
 
     if kind == "app.start":
         today = at.date()
+        days = stats.seen("days")
+        last = max(days) if days else None
+        stats.info["gap_days"] = (today - date.fromisoformat(last)).days if last else None
         if stats.put("days", today.isoformat()):
             yesterday = (today - timedelta(days=1)).isoformat()
             stats.streak["days"] = stats.streak["days"] + 1 if yesterday in stats.seen("days") else 1
             stats.high("days_in_row", stats.streak["days"])
         stats.put("weekdays", at.weekday())
         stats.put("months", at.month)
+        stats.add(f"start@{today.isoformat()}")
+        if event.get("random"):
+            stats.add("app.start.random")
         stats.info.update(event.data)
         if event.get("theme"):
             stats.put("themes", event.get("theme"))
             stats.put("families", event.get("family"))
             stats.put("variants", event.get("variant"))
+    elif kind == "run.request":
+        command = event.get("command")
+        prev = stats.info.get("last_request")
+        stats.info["repeat_request"] = bool(prev and prev[0] == command
+                                            and (at - prev[1]).total_seconds() <= 3)
+        stats.info["last_request"] = (command, at)
     elif kind == "run.start":
         stats.put("start_hours", at.hour)
     elif kind == "run.end":
-        status = str(event.get("status", "?"))
-        command = str(event.get("command", "?"))
-        stats.add(f"run.{status}")
-        stats.add(f"cmd:{command}")
-        stats.streak[status] += 1
-        for other in STREAK_RESETS.get(status, ()):
-            stats.streak[other] = 0
-        if status == "ok":
-            stats.streak["cancelled"] = 0
-            stats.put("commands_ok", command)
-            stats.put("ok_days", at.date().isoformat())
-        stats.high(f"streak.{status}", stats.streak[status])
-        stats.put("commands", command)
-        stats.put("plugins", event.get("plugin", "?"))
-        stats.put("hours", at.hour)
-        duration = float(event.get("duration") or 0)
-        stats.add("run.seconds", duration)
-        stats.add("run.lines", int(event.get("lines") or 0))
-        stats.high("duration", duration)
+        _track_run(stats, event)
     elif kind == "theme.change":
         stats.put("themes", event.get("theme"))
         stats.put("families", event.get("family"))
         stats.put("variants", event.get("variant"))
+        stats.info.update(theme=event.get("theme"), family=event.get("family"), variant=event.get("variant"))
     elif kind == "key":
-        stats.put("keys", event.get("key"))
+        key = str(event.get("key"))
+        stats.put("keys", key)
+        stats.add(f"key:{key}")
+        if key != "char":
+            _seq(stats, "keys_seq", key)
     elif kind == "tab.switch":
         stats.put("tabs", event.get("tab"))
+        stats.add(f"tab:{event.get('tab')}")
     elif kind == "settings.save":
         stats.put("configured", event.get("plugin"))
+    elif kind == "mascot.state":
+        stats.add(f"mascot:{event.get('state')}")
+    elif kind == "mascot.special":
+        stats.put("special_themes", event.get("theme"))
+    elif kind == "dialog.cancel":
+        stats.add(f"cancel:{event.get('what')}")
+    elif kind == "clipboard.copy":
+        stats.add("clipboard.ok" if event.get("ok") else "clipboard.fail")
+    elif kind == "session.new":
+        stats.high("sessions", float(event.get("count") or 0))
+
+
+def _track_run(stats: Stats, event: AppEvent) -> None:
+    at = event.at
+    status = str(event.get("status", "?"))
+    command = str(event.get("command", "?"))
+    day = at.date().isoformat()
+    stats.add(f"run.{status}")
+    stats.add(f"cmd:{command}")
+    stats.recent.setdefault(f"run.{status}", deque(maxlen=Stats.RECENT)).append(at)
+    stats.info["broken_streak"] = {other: stats.streak[other] for other in STREAK_RESETS.get(status, ())}
+    stats.streak[status] += 1
+    for other in STREAK_RESETS.get(status, ()):
+        stats.streak[other] = 0
+    stats.high(f"streak.{status}", stats.streak[status])
+    _seq(stats, "status_seq", status)
+    _seq(stats, "cmd_seq", command)
+    stats.put("commands", command)
+    stats.put("plugins", event.get("plugin", "?"))
+    stats.put("hours", at.hour)
+    if at.hour >= 22 or at.hour < 5:
+        stats.add("run.night")
+    if status == "ok":
+        stats.put("commands_ok", command)
+        stats.put("ok_days", day)
+        stats.put("ok_hours", at.hour)
+        stats.add(f"okcmd:{command}")
+        stats.add(f"ok@{day}")
+        stats.add(f"okfam:{stats.info.get('family')}")
+        stats.add(f"okvar:{stats.info.get('variant')}")
+        if event.get("background"):
+            stats.add("run.background")
+        if not event.get("warnings") and not event.get("errors"):
+            stats.add("run.clean")
+    elif status == "error":
+        stats.add(f"err@{day}")
+    duration = float(event.get("duration") or 0)
+    stats.add("run.seconds", duration)
+    stats.add("run.lines", int(event.get("lines") or 0))
+    stats.high("duration", duration)
 
 
 # --------------------------------------------------------------------------- Achievements

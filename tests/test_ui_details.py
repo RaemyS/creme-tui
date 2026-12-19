@@ -10,6 +10,7 @@ from creme.ui.widgets import MascotView, TopBar
 
 async def test_animations_run_without_errors(make_app):
     app = make_app(animations=True)
+    app.trophies.unlocked["schlafmuetze"] = "2026-01-01T00:00:00"  # sonst jubelt es nach dem Schlaf
     async with app.run_test() as pilot:
         bar = app.query_one(TopBar)
         bar._start_shimmer()
@@ -26,6 +27,7 @@ async def test_animations_run_without_errors(make_app):
 
 async def test_mascot_falls_asleep_and_wakes(make_app):
     app = make_app()
+    app.trophies.unlocked["schlafmuetze"] = "2026-01-01T00:00:00"  # sonst jubelt es beim Aufwachen
     async with app.run_test() as pilot:
         mascot = app.query_one(MascotView)
         mascot.SLEEP_AFTER = 0
