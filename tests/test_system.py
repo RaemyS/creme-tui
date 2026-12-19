@@ -135,3 +135,45 @@ async def test_plugin_repo_add_errors(tmp_path):
     res = await run_command(plugin, "plugin-repo-add", params={"url": str(tmp_path / "gibts-nicht.git")})
     assert res.status == "error" and "Klonen fehlgeschlagen" in res.message
     assert not (paths.user_plugin_dir() / "gibts-nicht").exists()
+
+
+# --------------------------------------------------------------------------- Troubleshooting
+
+
+async def test_troubleshoot_launches_agent_in_home(monkeypatch):
+    monkeypatch.setattr("creme.plugins.system.paths.source_repo", lambda: None)
+    res = await run_command(plugin, "troubleshoot", {"agent": "claude", "problem": "Notes holen\nbricht ab"},
+                            agents=["claude"])
+    assert res.ok
+    launch = res.launches[0]
+    assert launch.cwd == paths.home_dir() and launch.prompt_passed
+    prompt = launch.command[1]
+    assert "Problem: Notes holen bricht ab" in prompt
+    assert str(paths.log_dir() / "creme.log") in prompt and "Analysiere zuerst" in prompt
+    assert "creme-Quellcode" not in prompt
+
+
+async def test_troubleshoot_mentions_repo_and_uses_default_agent(monkeypatch, tmp_path):
+    monkeypatch.setattr("creme.plugins.system.paths.source_repo", lambda: tmp_path)
+    res = await run_command(plugin, "troubleshoot", {"problem": "x"}, agents=["claude", "codex"],
+                            agent_settings={"default_agent": "codex"})
+    assert res.ok and res.launches[0].agent_id == "codex"
+    assert str(tmp_path / "AGENTS.md") in " ".join(res.launches[0].command)
+
+
+async def test_troubleshoot_needs_problem():
+    res = await run_command(plugin, "troubleshoot", {"agent": "claude", "problem": "  \n "}, agents=["claude"])
+    assert res.status == "error" and "Kein Problem" in res.message and res.launches == []
+
+
+async def test_troubleshoot_without_agent():
+    res = await run_command(plugin, "troubleshoot", {"problem": "x"}, agents=[])
+    assert res.status == "error" and res.launches == []
+
+
+async def test_troubleshoot_home_not_creatable(monkeypatch, tmp_path):
+    blocker = tmp_path / "datei"
+    blocker.write_text("")
+    monkeypatch.setattr("creme.plugins.system.paths.home_dir", lambda: blocker / "creme")
+    res = await run_command(plugin, "troubleshoot", {"problem": "x"}, agents=["claude"])
+    assert res.status == "error" and "nicht anlegbar" in res.message

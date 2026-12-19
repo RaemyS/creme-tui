@@ -6,14 +6,15 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 from creme import paths
-from creme.api import CommandContext, CommandError, Param, Plugin, open_path
+from creme.api import CommandContext, CommandError, Param, Plugin, agent_param, open_path
 
 plugin = Plugin(
     id="system",
     name="System",
-    description="Konfiguration, Logs und Plugin-Ordner von creme.",
+    description="Konfiguration, Logs, Plugin-Ordner und Troubleshooting von creme.",
     icon="⚙",
     version="1.0.0",
 )
@@ -161,3 +162,55 @@ def _list(ctx: CommandContext, what: str, commits: list[str]) -> None:
         ctx.out(f"  • {subject}")
     if n > 10:
         ctx.out(f"  … und {n - 10} weitere")
+
+
+def troubleshoot_prompt(problem: str, home: Path, repo: Path | None) -> str:
+    """Erste Nachricht an den Agent: Problem, wo creme seine Daten hat, und wie vorgehen."""
+    logs = home / "logs"
+    places = [
+        f"Log: {logs / 'creme.log'} (jede Ausgabezeile, Fehler mit Traceback)",
+        f"Verlauf: {logs / 'history.jsonl'} (ausgeführte Befehle mit Status)",
+        f"App-Einstellungen: {home / 'config.toml'}",
+        f"Plugin-Einstellungen: {home / 'settings.json'}",
+        f"Eigene Plugins: {home / 'plugins'} (Sammlungen in Unterordnern, oft je ein Git-Repo)",
+    ]
+    if repo is not None:
+        places.append(f"creme-Quellcode: {repo} (Leitfaden {repo / 'AGENTS.md'})")
+    return "\n".join([
+        "Hilf mir bei einem Problem mit creme, meinem Terminal-UI (Python, Textual).",
+        f"Problem: {problem}",
+        "Wichtige Orte: " + "; ".join(places) + ".",
+        "Analysiere zuerst: Lies die neuesten Einträge im Log und im Verlauf, prüfe die Einstellungen und "
+        "den betroffenen Code. Nenne mir dann die wahrscheinliche Ursache mit Belegen und schlage eine Lösung vor.",
+        "Ändere keine Dateien und führe keine verändernden Befehle aus, bevor ich zugestimmt habe. Gib keine "
+        "Passwörter oder Tokens aus den Einstellungen wieder.",
+        "Behebst du später etwas im Code, halte dich an den Leitfaden AGENTS.md im jeweiligen Ordner.",
+        "Ist etwas unklar, frag mich zuerst.",
+    ])
+
+
+@plugin.command(
+    "troubleshoot",
+    "Problem analysieren",
+    "Öffnet einen Coding-Agent in einem neuen Terminal im creme-Datenordner. Erste Nachricht: dein "
+    "Problem samt Hinweis auf Log, Verlauf, Einstellungen und Code, mit dem Auftrag, zuerst nur zu "
+    "analysieren. creme selbst ändert nichts; der Agent fragt vor Änderungen nach.",
+    aliases=["troubleshooting", "debug", "fehler", "hilfe"],
+    params=[
+        agent_param(prompt=True),
+        Param("problem", "Problem", "Was geht nicht? Wird dem Agent als erste Nachricht übergeben.",
+              required=True, placeholder="z.B. „Notes holen“ bricht mit einem Fehler ab"),
+    ],
+)
+async def troubleshoot(ctx: CommandContext) -> None:
+    problem = " ".join(str(ctx.params.get("problem") or "").split())
+    if not problem:
+        raise CommandError("Kein Problem beschrieben.", hint="Kurz beschreiben, was nicht funktioniert.")
+    agent = ctx.find_agent(ctx.params.get("agent"))
+    home = paths.home_dir()
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise CommandError(f"Datenordner nicht anlegbar: {home}", hint=str(exc)) from exc
+    prompt = troubleshoot_prompt(problem, home, paths.source_repo())
+    await ctx.launch_agent(agent.id, home, prompt=prompt, title=f"Troubleshooting · {agent.name}")
