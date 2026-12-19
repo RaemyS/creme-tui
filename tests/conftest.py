@@ -50,6 +50,13 @@ def repos(tmp_path):
 
 
 @pytest.fixture
+def sample_plugins(creme_home):
+    """Legt die Testkopie des Obsidian-Plugins in den Benutzer-Plugin-Ordner (seit es nicht mehr eingebaut ist)."""
+    shutil.copy(Path(__file__).parent / "fixtures" / "obsidian.py", creme_home / "plugins" / "obsidian.py")
+    return creme_home / "plugins"
+
+
+@pytest.fixture
 def configure(creme_home):
     """Schreibt Plugin-Einstellungen in settings.json, als hätte der Nutzer sie gespeichert."""
     def _configure(plugin_id, **values):
@@ -67,10 +74,11 @@ class _FrozenDateTime(datetime):
 
 
 @pytest.fixture
-def make_app(monkeypatch, creme_home):
+def make_app(monkeypatch, creme_home, sample_plugins):
     """Deterministische App (keine Animationen, feste Uhr, feste Sprüche) – für Snapshots & UI-Tests.
 
-    Enthält zusätzlich das Test-Plugin `tests/fixtures/demo.py` (Befehl mit Parameter).
+    Enthält zusätzlich die Test-Plugins `tests/fixtures/demo.py` (Befehl mit Parameter) und
+    `tests/fixtures/obsidian.py` (Einstellungen, F-Tasten, Prozesse, Sicherheitsabfrage).
     """
     shutil.copy(Path(__file__).parent / "fixtures" / "demo.py", creme_home / "plugins" / "demo.py")
     import creme.app

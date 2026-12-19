@@ -122,8 +122,9 @@ ach("weltenbummler", "Weltenbummler", "Einmal um die ganze Theme-Welt.",
 
 # --------------------------------------------------------------------------- weitere Bausteine
 
-# eingebaute Plugins mit Befehlen – alles andere gilt als „Eigenbau“
-BUILTIN_PLUGINS = {"coding", "creme", "obsidian", "system"}
+# eingebaute Plugins mit Befehlen – alles andere gilt als „Eigenbau“ (auch Coding und Obsidian Notes,
+# seit sie in einer eigenen Sammlung liegen)
+BUILTIN_PLUGINS = {"creme", "system", "werkstatt"}
 SEASONS = ({12, 1, 2}, {3, 4, 5}, {6, 7, 8}, {9, 10, 11})
 KONAMI = ["up", "up", "down", "down", "left", "right", "left", "right"]
 F_KEYS = {f"f{i}" for i in range(1, 13)}

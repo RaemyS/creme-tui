@@ -1,4 +1,10 @@
-"""Obsidian Notes – Git-Synchronisation des Vaults.
+"""Testkopie des Obsidian-Plugins für die UI-Tests des Kerns (wird ins temporäre Plugin-Verzeichnis kopiert).
+
+Das echte Plugin liegt seit der Auslagerung im Repo creme-tui-plugins-common. Diese Kopie ist ein
+eingefrorenes, realistisches Beispiel: Pflicht-Einstellungen (Erstkonfiguration), F-Tasten, Aliase,
+Git-Prozesse und eine Sicherheitsabfrage. Sie muss nicht mit dem Original Schritt halten.
+
+Original-Beschreibung: Obsidian Notes – Git-Synchronisation des Vaults.
 
 Übernommen aus dem PowerShell-Profil (ndown / nup / nfix), ergänzt um Prüfungen
 (Pfad, Git, Merge-/Rebase-Zustand) und verständliche Fehlermeldungen.

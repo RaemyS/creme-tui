@@ -34,10 +34,10 @@ def test_config_created_and_broken(creme_home):
     assert cfg.error and cfg.theme == "faultier"
 
 
-def test_discover_builtin_and_broken_user_plugin(creme_home):
+def test_discover_builtin_and_broken_user_plugin(creme_home, sample_plugins):
     (creme_home / "plugins" / "broken.py").write_text("raise RuntimeError('boom')", encoding="utf-8")
     (creme_home / "plugins" / "empty.py").write_text("x = 1", encoding="utf-8")
-    (creme_home / "plugins" / "hello.py").write_text(
+    (creme_home / "plugins" / "zz_hello.py").write_text(  # lädt nach obsidian.py
         "from creme.api import Plugin\n"
         "plugin = Plugin('hello', 'Hallo')\n"
         "@plugin.command('hi', 'Hi', 'sagt hi', hotkey='f5')\n"

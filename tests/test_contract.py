@@ -22,12 +22,13 @@ def _registry(tmp_path_factory=None):
     return REGISTRY
 
 
-BUILTIN = ["australien", "coding", "einhorn", "faultier", "island", "lappland", "malediven", "neuseeland", "norwegen", "obsidian", "palast", "schottland",
+BUILTIN = ["australien", "einhorn", "faultier", "island", "lappland", "malediven", "neuseeland", "norwegen", "palast", "schottland",
            "spaghetti", "system", "teekanne", "thisisfine", "werkstatt"]
 
 
 def test_all_builtin_plugins_load():
-    assert sorted(_registry().plugins) == BUILTIN
+    builtin = [pid for pid, loaded in _registry().plugins.items() if loaded.source.startswith("eingebaut:")]
+    assert sorted(builtin) == BUILTIN
     assert _registry().errors == []
 
 
@@ -77,12 +78,12 @@ def test_checker_detects_broken_theme():
 def test_checker_detects_cross_plugin_alias(tmp_path, creme_home):
     (creme_home / "plugins" / "dup.py").write_text(
         "from creme.api import Plugin\n"
-        "plugin = Plugin('dup', 'Dup', 'Kollidiert mit obsidian')\n"
-        "@plugin.command('c', 'C', 'Benutzt einen fremden Alias.', aliases=['nup'])\n"
+        "plugin = Plugin('dup', 'Dup', 'Kollidiert mit werkstatt')\n"
+        "@plugin.command('c', 'C', 'Benutzt einen fremden Alias.', aliases=['neues-plugin'])\n"
         "async def c(ctx): ...\n", encoding="utf-8")
     from creme.config import load_config
     problems = check_registry(discover(load_config()))
-    assert any("Alias 'nup' doppelt" in p for p in problems)
+    assert any("Alias 'neues-plugin' doppelt" in p for p in problems)
 
 
 def test_cli_check(capsys, creme_home):

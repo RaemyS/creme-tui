@@ -46,9 +46,7 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 
 | Plugin | Befehle |
 |---|---|
-| λ **Coding** | Coding-Session starten (F8: Repo wählen, IDE + Agent öffnen), Agent im Repo öffnen, Letzte Session fortsetzen, IDE öffnen, Installierte Agents & IDEs, Repo-Übersicht, Worktree anlegen/entfernen, Repo klonen & starten. Erkennt Claude Code, Codex, OpenCode, Pi u.a. sowie WebStorm, Rider, PyCharm und VS Code; startet Agents in Windows Terminal, tmux oder einem Linux-Terminal |
-| ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im creme-Repo oder nur für diesen Client. Ist der eigene Plugin-Ordner ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
-| ✎ **Obsidian Notes** | Notes holen (`ndown`), Notes hochladen (`nup`), Konflikte lösen (`nfix`), Status, In Obsidian öffnen |
+| ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im creme-Repo oder in einer Sammlung dieses Clients. Ist die Sammlung ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
 | ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen |
 | ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
 | ∿ **Spaghettimonster-Themes** | Das Fliegende Spaghettimonster mit wackelnden Nudelärmchen |
@@ -58,6 +56,10 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 | ⁂ **Australien-Themes** | Rotes Outback und Wattle-Gold – mit einem Känguru (samt Beutel) |
 | ❧ **Neuseeland-Themes** | Silberfarn und Pounamu-Grün – mit einem Kiwi, der im Boden stochert |
 | ᐂ **This-is-fine-Themes** | Rauch und Glut – mit einem Hund, der in aller Ruhe Kaffee trinkt |
+
+**Coding** (Repo wählen, IDE und Coding-Agent starten, Worktrees, F8) und **Obsidian Notes**
+(Notes holen/hochladen/Konflikte lösen, F5–F7) sind nicht mehr eingebaut. Sie liegen im Repo
+`creme-tui-plugins-common` und werden als Sammlung in `%APPDATA%\creme\plugins\common` geklont.
 
 Jedes Maskottchen hat einen seltenen Spezialauftritt, der überraschen soll. Was genau passiert,
 wird hier nicht verraten.
@@ -78,7 +80,7 @@ Plugins deklarieren ihre Einstellungen selbst, z.B. den Repository-Pfad oder die
 Erstkonfiguration. Danach lassen sich die Werte jederzeit mit **Ctrl+E** ändern. In der Palette
 (Ctrl+P) sind sie unter „Einstellungen: …“ zu finden.
 
-Was für alle Plugins gilt, die einen Coding-Agent starten (Coding, Werkstatt …), steht unter
+Was für alle Plugins gilt, die einen Coding-Agent starten (Werkstatt, Coding …), steht unter
 Ctrl+P → „Einstellungen: Coding-Agents“: Standard-Agent, Terminal, „Shell offen lassen“ und
 Zusatzargumente je Agent. Frühere Werte aus dem Coding-Plugin werden beim ersten Start übernommen.
 
@@ -191,7 +193,7 @@ uv run pytest tests/test_snapshots.py --snapshot-update   # bewusst gewollte UI-
 | Ebene | Was wird geprüft |
 |---|---|
 | Vertragstests (`test_contract.py`) | jedes Plugin gegen die Kern-API: IDs, Beschreibungen, Defaults, Theme-Markup, Kollisionen |
-| Plugin-Tests (`test_obsidian.py`, `test_system.py`, …) | Befehle ohne UI über `creme.testing.run_command`, Git gegen temporäre Repos |
+| Plugin-Tests (`test_system.py`, `test_werkstatt.py`, …) | Befehle ohne UI über `creme.testing.run_command`, Git gegen temporäre Repos |
 | TUI-Tests (`test_app.py`, `test_ui_details.py`) | Bedienabläufe per Pilot: Erstkonfiguration, Dialoge, Abbruch, Palette, Abstürze in Plugins |
 | Snapshots (`test_snapshots.py`) | visuelle Regressionen der wichtigsten Ansichten (SVG) |
 

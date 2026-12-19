@@ -25,7 +25,7 @@ def test_stage_text_follows_progress():
     assert stage_text(1.0) == "Bereit."
 
 
-def test_post_lines_show_real_plugins_skips_and_errors():
+def test_post_lines_show_real_plugins_skips_and_errors(sample_plugins):
     reg = discover(Config({"plugins": {"disabled": ["system"]}}))
     reg.errors.append(LoadError("kaputt.py", "SyntaxError"))
     lines = post_lines(reg, "Palast (dunkel)")

@@ -87,7 +87,8 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
     Aliase sind **nur Suchbegriffe**: Ctrl+P findet sie, angezeigt werden sie bloss in der F1-Hilfe.
     Die Befehlsliste zeigt Titel und F-Taste; der Titel muss also für sich allein verständlich sein.
 11. **Hotkeys sparsam** einsetzen, nur F-Tasten. Reserviert sind: `ctrl+p/e/t/l/n/q`, `ctrl+left/right`, `f1`,
-    `enter`, `escape`, `f5`–`f7` (Obsidian), `f8` (Coding). Kollisionen meldet `creme check`.
+    `enter`, `escape`, `f5`–`f7` (Obsidian), `f8` (Coding); beide liegen in der Sammlung „common“
+    (Repo `creme-tui-plugins-common`), die Tasten bleiben trotzdem reserviert. Kollisionen meldet `creme check`.
 12. **Echte Nutzerdaten sind tabu**, beim Entwickeln wie in Tests. Repos, Dateien und Pfade immer
     temporär erzeugen.
 
@@ -96,8 +97,9 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
 1. Prüfe, ob die Aufgabe mit der bestehenden API lösbar ist. Den Kern nur ändern, wenn wirklich eine
    API-Erweiterung nötig ist, und dann **rückwärtskompatibel** (siehe Abschnitt 7).
 2. Datei `src/creme/plugins/<id>.py` anlegen (eingebaut) oder `%APPDATA%\creme\plugins\<sammlung>\<id>.py`
-   (privat, siehe den Leitfaden dort). Vorlagen: `plugins/system.py` (einfach), `plugins/obsidian.py`
-   (Settings, Prozesse, Fehlerfälle).
+   (privat, siehe den Leitfaden dort). Vorlagen: `plugins/system.py` (einfach), `plugins/werkstatt.py`
+   (Parameter, Auswahl, Fehlerfälle). Für Settings und Git-Prozesse: `obsidian.py` im Repo
+   `creme-tui-plugins-common` (bzw. die Testkopie `tests/fixtures/obsidian.py`).
 3. Gerüst:
 
    ```python

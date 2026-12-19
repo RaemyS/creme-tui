@@ -53,7 +53,7 @@ def test_needs_setup():
     assert not Plugin("q", "Q", "d", settings=[Setting("opt", "Opt")]).needs_setup(None, {})
 
 
-def test_effective_config_priority(creme_home, configure):
+def test_effective_config_priority(creme_home, configure, sample_plugins):
     (creme_home / "config.toml").write_text(
         '[plugins.obsidian]\ndefault_commit_message = "aus toml"\nnetwork_timeout = 5\n', encoding="utf-8")
     configure("obsidian", default_commit_message="aus settings")
@@ -64,7 +64,7 @@ def test_effective_config_priority(creme_home, configure):
     assert cfg["conflict_files"]                               # Default
 
 
-def test_update_settings_persists_known_keys_only(creme_home):
+def test_update_settings_persists_known_keys_only(creme_home, sample_plugins):
     reg = discover(Config())
     assert reg.needs_setup("obsidian")
     reg.update_settings("obsidian", {"repo_path": "C:/x", "conflict_files": ["a"],
