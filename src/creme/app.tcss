@@ -113,6 +113,13 @@ TabPane { padding: 0; }
 #trophy-head:hover { background: $boost; }
 #trophy-grid { height: auto; }
 
+/* Achievement-Toasts: eigener Rahmen; mit Animationen läuft ein Licht darum (app.py) */
+Toast.-achievement {
+    border: round $accent;
+    padding: 0 1;
+}
+Toast.-achievement .toast--title { color: $accent; }
+
 Footer { background: $panel; }
 
 /* ---------------------------------------------------------------- Dialoge */

@@ -34,6 +34,9 @@ from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
 
 log = get_logger("app")
 
+ACHIEVEMENT_TOAST_SECONDS = 9.0  # etwas länger als normale Meldungen (3–5 s)
+ACHIEVEMENT_SEVERITY = "achievement"  # Textual macht daraus die CSS-Klasse „-achievement“ am Toast
+TOAST_FRAME_INTERVAL = 0.2  # ≥ 0.2 s: dezent (AGENTS.md), eine Runde = 0.8 s
 STATUS_LABEL = {"ok": "✔ ok", "error": "✖ Fehler", "cancelled": "■ abgebrochen", "running": "… läuft"}
 STATE_FILE = "state.json"
 
@@ -915,10 +918,9 @@ class CremeApp(App[int]):
         if not self._achievements_on:
             return
         for a in new[:3]:
-            self.notify(f"{a.title} – {a.text}", title="★ Achievement erhalten", timeout=6)
+            self._achievement_toast(f"{a.title} – {a.text}", "★ Achievement erhalten")
         if len(new) > 3:
-            self.notify(f"… und {len(new) - 3} weitere. Siehe Tab „Trophäen“.", title="★ Achievements",
-                        timeout=6)
+            self._achievement_toast(f"… und {len(new) - 3} weitere. Siehe Tab „Trophäen“.", "★ Achievements")
         session = self._active_session()
         if session is None or session.busy:
             return
@@ -928,6 +930,63 @@ class CremeApp(App[int]):
 
             quip = random.choice(quips).replace("{title}", new[0].title)
             session.query_one(MascotView).celebrate(quip)
+
+    def _achievement_toast(self, message: str, title: str) -> None:
+        """Toast im Achievement-Stil: länger sichtbar, mit umlaufendem Licht (falls Animationen an)."""
+        self.notify(message, title=title, severity=ACHIEVEMENT_SEVERITY,  # type: ignore[arg-type]
+                    timeout=ACHIEVEMENT_TOAST_SECONDS)
+        if self.config.animations and self._toast_timer is None:
+            self._toast_frame = 0
+            self._toast_timer = self.set_interval(TOAST_FRAME_INTERVAL, self._animate_achievement_toasts)
+
+    _toast_timer = None
+    _toast_frame = 0
+
+    def _animate_achievement_toasts(self) -> None:
+        """Ein Lichtpunkt wandert im Uhrzeigersinn um den Rahmen (oben → rechts → unten → links).
+
+        Textual-Rahmen haben eine Farbe pro Seite: Die führende Seite leuchtet (Warnfarbe ≈ Gold),
+        dahinter klingt es über Akzent und Primär- zur Sekundärfarbe ab. Läuft nur, solange ein
+        Achievement-Toast offen ist; Fehler beenden die Animation still.
+        """
+        try:
+            toasts = self.achievement_toasts()
+            if not toasts:
+                self._stop_toast_animation()
+                return
+            from textual.color import Color
+
+            css = self.get_css_variables()
+            trail = [Color.parse(css[name]) for name in ("warning", "accent", "primary", "secondary")]
+            self._toast_frame += 1
+            lead = self._toast_frame % 4
+            for toast in toasts:
+                edges = {}
+                for edge_index, edge in enumerate(("top", "right", "bottom", "left")):
+                    edges[edge] = ("round", trail[(lead - edge_index) % 4])
+                toast.styles.border_top = edges["top"]
+                toast.styles.border_right = edges["right"]
+                toast.styles.border_bottom = edges["bottom"]
+                toast.styles.border_left = edges["left"]
+        except Exception:  # noqa: BLE001 – Dekoration darf nie stören
+            log.exception("Toast-Animation fehlgeschlagen")
+            self._stop_toast_animation()
+
+    def achievement_toasts(self) -> list:
+        """Offene Achievement-Toasts des aktuellen Screens (Textual hält sie in einer eigenen
+        ToastRack ausserhalb des normalen Widget-Baums – ``screen.query`` findet sie nicht)."""
+        from textual.widgets._toast import Toast, ToastRack
+
+        try:
+            rack = self.screen.get_child_by_type(ToastRack)
+        except NoMatches:
+            return []
+        return [t for t in rack.query(Toast) if t.has_class(f"-{ACHIEVEMENT_SEVERITY}")]
+
+    def _stop_toast_animation(self) -> None:
+        if self._toast_timer is not None:
+            self._toast_timer.stop()
+            self._toast_timer = None
 
     def _apply_achievements_visibility(self) -> None:
         on = self._achievements_on

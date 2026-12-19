@@ -569,3 +569,46 @@ async def test_reset_command_is_in_the_palette(make_app):
     async with app.run_test(size=(120, 40)):
         titles = [c.title for c in app.get_system_commands(app.screen)]
         assert "Achievements zurücksetzen" in titles
+
+
+async def test_achievement_toast_lasts_longer_and_has_own_style(make_app):
+    from creme.app import ACHIEVEMENT_TOAST_SECONDS
+
+    app = make_app()
+    async with app.run_test(size=(120, 40), notifications=True) as pilot:
+        await run_double(app, pilot)
+        await pilot.pause()
+        notes = list(app._notifications)
+        trophy = next(n for n in notes if "Erster Schritt" in n.message)
+        normal = next(n for n in notes if "erledigt" in n.message)
+        assert trophy.severity == "achievement" and trophy.timeout == ACHIEVEMENT_TOAST_SECONDS
+        assert trophy.timeout > normal.timeout
+        toast = app.achievement_toasts()[0]
+        assert toast.styles.border_top[0] == "round"   # eigener Rahmen rundherum
+        assert app._toast_timer is None                 # ohne Animationen: ruhig
+
+
+async def test_light_runs_around_the_toast_border_and_stops_afterwards(make_app):
+    from textual.color import Color
+
+    app = make_app(animations=True, splash=False)
+    app.trophies.unlocked["schlafmuetze"] = "2026-01-01T00:00:00"
+    async with app.run_test(size=(120, 40), notifications=True) as pilot:
+        app._achievement_toast("Test – juhu", "★ Achievement erhalten")
+        await pilot.pause()
+        assert app._toast_timer is not None
+        toast = app.achievement_toasts()[0]
+        gold = Color.parse(app.get_css_variables()["warning"])
+        leads = []
+        for _ in range(4):
+            app._animate_achievement_toasts()
+            edges = [toast.styles.border_top, toast.styles.border_right,
+                     toast.styles.border_bottom, toast.styles.border_left]
+            leads.append(next(i for i, (_kind, color) in enumerate(edges) if color == gold))
+        assert sorted(leads) == [0, 1, 2, 3]            # das Licht war einmal auf jeder Seite
+        assert leads == sorted(leads, key=lambda i: leads.index(i))
+        assert [(b - a) % 4 for a, b in zip(leads, leads[1:])] == [1, 1, 1]  # im Uhrzeigersinn
+        app.clear_notifications()
+        await pilot.pause()
+        app._animate_achievement_toasts()
+        assert app._toast_timer is None                 # kein Toast mehr → Timer aus
