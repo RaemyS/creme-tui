@@ -105,3 +105,15 @@ def test_user_guide_updated_in_collections_but_never_created(creme_home):
     assert (managed / "AGENTS.md").read_text(encoding="utf-8").startswith(paths.GUIDE_MARKER)
     assert (own / "AGENTS.md").read_text(encoding="utf-8") == "eigene Notizen"
     assert not (empty / "AGENTS.md").exists()
+
+
+def test_user_guide_left_alone_in_git_collections(creme_home):
+    """Eine Sammlung mit eigenem Git-Repo pflegt ihre AGENTS.md selbst. Würde creme sie
+    überschreiben, wäre das Repo „geändert“ und `git pull` im Plugin-Update bräche ab."""
+    from creme import paths
+    repo = creme_home / "plugins" / "common"
+    (repo / ".git").mkdir(parents=True)
+    old = "<!-- creme-guide v0 -->\nalt"
+    (repo / "AGENTS.md").write_text(old, encoding="utf-8")
+    paths.install_user_guide()
+    assert (repo / "AGENTS.md").read_text(encoding="utf-8") == old

@@ -93,7 +93,8 @@ def install_user_guide() -> None:
 
     Eine Datei ohne creme-Marker gilt als vom Nutzer erstellt und wird nie überschrieben. In
     Sammlungen (Unterordnern) wird eine vorhandene, von creme verwaltete Kopie ebenfalls
-    aktualisiert, aber nie neu angelegt.
+    aktualisiert, aber nie neu angelegt. Ausgenommen sind Sammlungen mit eigenem Git-Repo: Dort
+    pflegt das Repo die Datei, eine Änderung durch creme würde ``git pull`` im Update blockieren.
     """
     from importlib.resources import files
 
@@ -102,7 +103,7 @@ def install_user_guide() -> None:
     except OSError:
         return
     targets = [(user_plugin_dir() / "AGENTS.md", True)]
-    targets += [(c / "AGENTS.md", False) for c in plugin_collections()]
+    targets += [(c / "AGENTS.md", False) for c in plugin_collections() if not (c / ".git").exists()]
     for target, create in targets:
         try:
             if target.exists():

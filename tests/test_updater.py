@@ -394,6 +394,18 @@ async def test_plugin_update_failure_is_reported(plugin_repos):
     assert res.has("warn", "common: git pull fehlgeschlagen")
 
 
+async def test_plugin_update_failure_names_reason_and_local_changes(plugin_repos):
+    folder, common, dev = plugin_repos
+    publish(dev, ("theme.py", "x = 2\n", "remote"))
+    updates, _ = await updater.check_plugins(folder)
+    (common / "theme.py").write_text("x = 3\n")  # lokale Änderung an einer Datei, die das Update ändert
+    res = await run_command(updater.make_command(None, updates).plugin, "update")
+    assert res.status == "error"
+    warn = next(line.text for line in res.lines if line.level == "warn")
+    assert "git pull fehlgeschlagen" in warn and not warn.rstrip(").").lower().endswith(("aborting", "abbruch"))
+    assert res.has("warn", "Lokal geändert: theme.py")
+
+
 async def test_plugin_failure_does_not_block_creme_update(plugin_repos, creme_repos):
     folder, common, dev = plugin_repos
     installed, creme_dev = creme_repos
@@ -427,3 +439,19 @@ async def test_app_offers_plugin_update(make_app, plugin_repos, monkeypatch):
         assert isinstance(app.screen, ConfirmDialog) and (common / "neu.py").exists()
         await pilot.press("n")
         await wait_idle(app, pilot)
+
+
+@pytest.mark.parametrize(("stderr", "expected"), [
+    ("error: Your local changes to the following files would be overwritten by merge:\n\tAGENTS.md\n"
+     "Please commit your changes or stash them before you merge.\nAborting\n",
+     "Your local changes to the following files would be overwritten by merge"),
+    ("hint: Diverging branches can't be fast-forwarded.\nhint: use --rebase\n"
+     "fatal: Not possible to fast-forward, aborting.\n", "Not possible to fast-forward, aborting."),
+    ("Hinweis: bla\nFehler: Ihre lokalen Änderungen in den folgenden Dateien würden durch den Merge\n"
+     "überschrieben werden:\n\tx.py\nBitte committen Sie Ihre Änderungen.\nAbbruch\n",
+     "Ihre lokalen Änderungen in den folgenden Dateien würden durch den Merge überschrieben werden"),
+    ("irgendwas ging schief\n", "irgendwas ging schief"),
+    ("", "unbekannter Fehler"),
+])
+def test_pull_error_picks_meaningful_line(stderr, expected):
+    assert updater.pull_error(stderr) == expected

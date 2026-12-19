@@ -206,6 +206,28 @@ def make_command(info: UpdateInfo | None, plugins: list[PluginRepoUpdate] | None
     return plugin.commands[0]
 
 
+def pull_error(stderr: str) -> str:
+    """Die aussagekräftige Zeile aus der Fehlerausgabe von git.
+
+    git schliesst oft mit einem nichtssagenden „Aborting“/„Abbruch“ und gibt dazwischen Hinweise
+    aus. Gesucht ist deshalb die erste Zeile mit Präfix (``error:``, ``fatal:``, lokalisiert z.B.
+    ``Fehler:``), die kein Hinweis ist.
+    """
+    raw = [line.rstrip() for line in stderr.splitlines() if line.strip()]
+    hints = ("hint:", "hinweis:")
+    for i, line in enumerate(raw):
+        head, sep, rest = line.partition(":")
+        if not sep or not rest.strip() or " " in head.strip() or line.lower().startswith(hints):
+            continue
+        text = rest.strip()
+        for more in raw[i + 1:]:  # umbrochene Meldung (z.B. deutsch) fortsetzen, Dateiliste nicht
+            if text.endswith((":", ".")) or more[:1].isspace():
+                break
+            text += " " + more.strip()
+        return text.rstrip(":")
+    return raw[-1].strip() if raw else "unbekannter Fehler"
+
+
 async def pull_plugins(ctx: CommandContext, upd: PluginRepoUpdate) -> bool:
     """git pull --ff-only in einem Plugin-Repo. Fehler werden gemeldet, brechen aber nicht ab."""
     repo = upd.repo
@@ -214,8 +236,12 @@ async def pull_plugins(ctx: CommandContext, upd: PluginRepoUpdate) -> bool:
     result = await ctx.run(["git", "pull", "--ff-only"], cwd=repo, timeout=PULL_TIMEOUT, env=GIT_ENV,
                            check=False, quiet=True)
     if not result.ok:
-        reason = (result.stderr.strip().splitlines() or ["unbekannter Fehler"])[-1]
-        ctx.warn(f"{upd.name}: git pull fehlgeschlagen – nichts geändert ({reason}).")
+        ctx.warn(f"{upd.name}: git pull fehlgeschlagen – nichts geändert ({pull_error(result.stderr)}).")
+        dirty = await ctx.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=repo,
+                              quiet=True, timeout=30, check=False, env=GIT_ENV)
+        changed = [line[3:] for line in dirty.stdout.splitlines() if line.strip()]
+        if changed:
+            ctx.warn(f"Lokal geändert: {', '.join(changed)}")
         ctx.info(f"Tipp: In {repo} lokale Änderungen committen oder verwerfen bzw. den Stand bereinigen.")
         return False
     new = await ctx.run(["git", "rev-parse", "HEAD"], cwd=repo, quiet=True, timeout=30, check=False, env=GIT_ENV)
