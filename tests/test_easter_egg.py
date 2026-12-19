@@ -24,7 +24,7 @@ async def test_five_clicks_force_special_for_normal_duration(make_app):
     from creme.ui.widgets import MascotView
     app = make_app()
     async with app.run_test(size=(110, 40)) as pilot:
-        app.apply_theme("teekanne"); await pilot.pause()
+        app.apply_theme("faultier"); await pilot.pause()
         app.trophies.unlocked["hallo_hallo"] = "2026-01-01T00:00:00"  # sonst jubelt es danach
         view = app.query_one(MascotView)
         clock = [100.0]
@@ -32,7 +32,7 @@ async def test_five_clicks_force_special_for_normal_duration(make_app):
         await _click(pilot, view, clock, 4)
         assert view.state == "idle"                       # 4 Klicks reichen nicht
         await _click(pilot, view, clock, 1)
-        assert view.state == "special" and "418" in str(view.render())
+        assert view.state == "special" and "Mojito" in str(view.render())
         special = view.mascot.special
         assert view.special_duration() == len(special.frames) * special.repeats * special.interval
         await pilot.pause(view.special_duration() + 0.3)  # ohne Animationen per Timer

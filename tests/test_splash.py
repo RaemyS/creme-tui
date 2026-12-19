@@ -30,7 +30,7 @@ def test_post_lines_show_real_plugins_skips_and_errors(sample_plugins):
     reg.errors.append(LoadError("kaputt.py", "SyntaxError"))
     lines = post_lines(reg, "Palast (dunkel)")
     kinds = {(ln.kind, ln.text) for ln in lines}
-    assert ("ok", "obsidian") in kinds and ("ok", "palast") in kinds
+    assert ("ok", "obsidian") in kinds and ("ok", "faultier") in kinds
     assert ("off", "system") in kinds
     assert ("fail", "kaputt.py") in kinds
     assert lines[0].kind == "head" and lines[-1].kind == "start"
@@ -65,7 +65,7 @@ async def test_splash_click_skips(make_app):
 
 
 async def test_splash_runs_through_all_phases_and_ends_by_itself(make_app):
-    app = make_app(splash=True, theme="palast")
+    app = make_app(splash=True, theme="kiesel")
     async with app.run_test(size=(110, 36)) as pilot:
         await pilot.pause()
         boot = app.screen

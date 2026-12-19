@@ -51,8 +51,10 @@ def repos(tmp_path):
 
 @pytest.fixture
 def sample_plugins(creme_home):
-    """Legt die Testkopie des Obsidian-Plugins in den Benutzer-Plugin-Ordner (seit es nicht mehr eingebaut ist)."""
-    shutil.copy(Path(__file__).parent / "fixtures" / "obsidian.py", creme_home / "plugins" / "obsidian.py")
+    """Test-Plugins in den Benutzer-Plugin-Ordner: die Testkopie des Obsidian-Plugins und das
+    Test-Theme „Kiesel“ (zweite Theme-Familie mit eigenem Maskottchen, seit nur Faultier eingebaut ist)."""
+    for name in ("obsidian.py", "kiesel.py"):
+        shutil.copy(Path(__file__).parent / "fixtures" / name, creme_home / "plugins" / name)
     return creme_home / "plugins"
 
 
@@ -78,7 +80,8 @@ def make_app(monkeypatch, creme_home, sample_plugins):
     """Deterministische App (keine Animationen, feste Uhr, feste Sprüche) – für Snapshots & UI-Tests.
 
     Enthält zusätzlich die Test-Plugins `tests/fixtures/demo.py` (Befehl mit Parameter) und
-    `tests/fixtures/obsidian.py` (Einstellungen, F-Tasten, Prozesse, Sicherheitsabfrage).
+    `tests/fixtures/obsidian.py` (Einstellungen, F-Tasten, Prozesse, Sicherheitsabfrage) sowie das
+    Test-Theme `tests/fixtures/kiesel.py`.
     """
     shutil.copy(Path(__file__).parent / "fixtures" / "demo.py", creme_home / "plugins" / "demo.py")
     import creme.app

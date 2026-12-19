@@ -215,3 +215,11 @@ async def test_client_folder_not_creatable(repo, creme_home, monkeypatch):
 def test_source_repo_points_at_checkout():
     root = Path(__file__).resolve().parents[1]
     assert paths.source_repo() == root and (root / "AGENTS.md").is_file()
+
+
+def test_theme_prompt_points_to_examples_in_collection(client, tmp_path):
+    text = build_prompt("theme", "x", scope="client", folder=client / "common", repo=tmp_path)
+    assert "Weitere Beispiele" not in text
+    (client / "common" / "spaghetti.py").write_text(THEME_SRC)
+    text = build_prompt("theme", "x", scope="client", folder=client / "common", repo=tmp_path)
+    assert f"Weitere Beispiele in {client / 'common'}: spaghetti.py" in text

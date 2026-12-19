@@ -136,8 +136,11 @@ def build_prompt(kind: Kind, wish: str, *, scope: Scope, folder: Path, repo: Pat
 
     templates = builtin_dir(repo) if scope == "client" and repo is not None else Path("src/creme/plugins")
     if kind == "theme":
-        parts.append(f"Vorlagen in {templates}: faultier.py (Theme + Maskottchen als Pixel-Art), "
-                     "spaghetti.py, teekanne.py, einhorn.py. Pflicht: Familie mit dunkler und heller Variante "
+        more = next((c for c in paths.plugin_collections(client_dir()) if (c / "spaghetti.py").is_file()), None)
+        examples = (f" Weitere Beispiele in {more}: spaghetti.py (prozedural, Kostüme), teekanne.py, einhorn.py."
+                    if more is not None else "")
+        parts.append(f"Vorlage in {templates}: faultier.py (Theme + Maskottchen als Pixel-Art).{examples} "
+                     "Pflicht: Familie mit dunkler und heller Variante "
                      "(add_theme_family), Kontrast Schrift/Hintergrund mindestens 4,5:1, Maskottchen höchstens "
                      "32 Zellen breit mit Kontur, seltener Spezialauftritt und mindestens 3 Achievement-Sprüche.")
     else:

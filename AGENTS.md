@@ -172,8 +172,10 @@ Themes sind Plugins. Vorlage: `plugins/faultier.py`.
     erreicht wird. Der Platzhalter `{title}` wird durch den Titel ersetzt
     (`"„{title}“ – Ramen!"`), andere `{…}` sind nicht erlaubt. Gilt für **jedes** neue Theme;
     `creme check` und der Vertragstest melden fehlende oder zu wenige Sprüche.
-  - Weitere Vorlagen: `plugins/spaghetti.py` (prozedural, Kostüm-Frames), `plugins/teekanne.py`
-    (Sterne, Einlagen), `plugins/einhorn.py` (Theme-Variablen in der Palette, z.B. `$panel`).
+  - Weitere Vorlagen im Repo `creme-tui-plugins-common` (Sammlung `common`): `spaghetti.py`
+    (prozedural, Kostüm-Frames), `teekanne.py` (Sterne, Einlagen), `einhorn.py` (Theme-Variablen in
+    der Palette, z.B. `$panel`). Eingebaut ist nur noch `plugins/faultier.py`; Kern-Tests nutzen
+    zusätzlich das Test-Theme `tests/fixtures/kiesel.py`.
 - Beide Varianten (dunkel/hell) visuell prüfen, z.B. per Snapshot-Test.
 
 ## 6. Tests – Definition of Done

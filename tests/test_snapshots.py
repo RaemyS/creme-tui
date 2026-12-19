@@ -5,6 +5,8 @@
 Die Abweichungen zeigt pytest als HTML-Report (snapshot_report.html).
 """
 
+import pytest
+
 SIZE = (110, 36)
 
 
@@ -53,24 +55,6 @@ def test_result_output(snap_compare, make_app):
         pilot.app.query_one("#commands").focus()
         await pilot.pause()
     assert snap_compare(make_app(), terminal_size=SIZE, run_before=run_before)
-
-
-import pytest  # noqa: E402
-
-
-@pytest.mark.parametrize("theme", ["spaghetti", "spaghetti-hell", "teekanne", "teekanne-hell",
-                                   "einhorn", "einhorn-hell", "island", "island-hell",
-                                   "australien", "australien-hell", "neuseeland", "neuseeland-hell",
-                                   "thisisfine", "thisisfine-hell",
-                                   "schottland", "schottland-hell", "lappland", "lappland-hell",
-                                   "malediven", "malediven-hell", "norwegen", "norwegen-hell",
-                                   "palast", "palast-hell"])
-def test_theme_variants(snap_compare, make_app, theme):
-    """Jedes Theme in beiden Varianten (dunkel/hell) inkl. Maskottchen."""
-    async def run_before(pilot):
-        pilot.app.apply_theme(theme)
-        await pilot.pause()
-    assert snap_compare(quiet(make_app()), terminal_size=SIZE, run_before=run_before)
 
 
 def test_appearance_settings_dialog(snap_compare, make_app):

@@ -49,17 +49,12 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 | ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im creme-Repo oder in einer Sammlung dieses Clients. Ist die Sammlung ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
 | ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen |
 | ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
-| ∿ **Spaghettimonster-Themes** | Das Fliegende Spaghettimonster mit wackelnden Nudelärmchen |
-| ⌓ **Teekannen-Themes** | Russells Teekanne im Orbit zwischen Erde und Mars |
-| ✧ **Einhorn-Themes** | Das Unsichtbare Rosa Einhorn – meistens nur ein Schimmer |
-| ᐃ **Island-Themes** | Nordlicht und Gletscher – mit einem Papageitaucher auf dem Lavafelsen |
-| ⁂ **Australien-Themes** | Rotes Outback und Wattle-Gold – mit einem Känguru (samt Beutel) |
-| ❧ **Neuseeland-Themes** | Silberfarn und Pounamu-Grün – mit einem Kiwi, der im Boden stochert |
-| ᐂ **This-is-fine-Themes** | Rauch und Glut – mit einem Hund, der in aller Ruhe Kaffee trinkt |
 
-**Coding** (Repo wählen, IDE und Coding-Agent starten, Worktrees, F8) und **Obsidian Notes**
-(Notes holen/hochladen/Konflikte lösen, F5–F7) sind nicht mehr eingebaut. Sie liegen im Repo
-`creme-tui-plugins-common` und werden als Sammlung in `%APPDATA%\creme\plugins\common` geklont.
+**Coding** (Repo wählen, IDE und Coding-Agent starten, Worktrees, F8), **Obsidian Notes**
+(Notes holen/hochladen/Konflikte lösen, F5–F7) und alle Themes ausser dem Faultier (Spaghettimonster,
+Teekanne, Einhorn, Island, Australien, Neuseeland, This is fine, Schottland, Lappland, Malediven,
+Norwegen, Palast) sind nicht mehr eingebaut. Sie liegen im Repo `creme-tui-plugins-common` und
+werden als Sammlung in `%APPDATA%\creme\plugins\common` geklont.
 
 Jedes Maskottchen hat einen seltenen Spezialauftritt, der überraschen soll. Was genau passiert,
 wird hier nicht verraten.

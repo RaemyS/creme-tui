@@ -196,9 +196,9 @@ async def test_history_and_theme_change_reach_all_sessions(slow_app):
         await wait_idle(app, pilot)
         for s in app.sessions():
             assert s.query_one("#history").row_count == 1
-        app.apply_theme("palast")
+        app.apply_theme("kiesel")
         await pilot.pause()
-        assert all(s.mascot is app.registry.themes["palast"].mascot for s in app.sessions())
+        assert all(s.mascot is app.registry.themes["kiesel"].mascot for s in app.sessions())
 
 
 def test_session_label():
