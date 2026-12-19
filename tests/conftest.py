@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -85,6 +86,7 @@ def make_app(monkeypatch, creme_home, sample_plugins):
     """
     shutil.copy(Path(__file__).parent / "fixtures" / "demo.py", creme_home / "plugins" / "demo.py")
     import creme.app
+    import creme.ui.splash as splash
     import creme.ui.widgets as widgets
     from creme.app import CremeApp
     from creme.config import Config
@@ -92,6 +94,10 @@ def make_app(monkeypatch, creme_home, sample_plugins):
     monkeypatch.setattr(widgets, "datetime", _FrozenDateTime)
     monkeypatch.setattr(creme.app, "datetime", _FrozenDateTime)
     monkeypatch.setattr(widgets.random, "choice", lambda seq: seq[0])
+    # Startprotokoll zeigt Python-Version und OS: fest wie auf der Hauptplattform, sonst hinge der
+    # Splash-Snapshot von der Maschine ab, auf der er erzeugt wurde.
+    monkeypatch.setattr(splash, "platform", SimpleNamespace(python_version=lambda: "3.12.12",
+                                                            system=lambda: "Windows"))
 
     def _make(**config):
         # Update-Prüfung aus: Tests fetchen nie das echte creme-Repo (gezielt: test_updater.py)
@@ -114,3 +120,12 @@ async def wait_idle(app, pilot, timeout=20.0):
         if not app._busy:
             return
     raise AssertionError("Befehl wurde nicht rechtzeitig fertig")
+
+
+async def wait_until(pilot, condition, timeout=10.0, what="Bedingung"):
+    """Wartet, bis ``condition()`` wahr ist – statt fester Pausen, die unter Last zu kurz sind."""
+    for _ in range(int(timeout / 0.05)):
+        if condition():
+            return
+        await pilot.pause(0.05)
+    raise AssertionError(f"{what} nicht rechtzeitig erfüllt")

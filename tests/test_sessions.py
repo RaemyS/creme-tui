@@ -2,7 +2,7 @@
 
 import pytest
 
-from conftest import wait_idle
+from conftest import wait_idle, wait_until
 from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
 
 SLOW = ("import asyncio\nfrom creme.api import Plugin\nplugin = Plugin('slow', 'Slow', 'Langsam.')\n"
@@ -177,13 +177,13 @@ async def test_palette_offers_session_commands(make_app):
         titles = [c.title for c in app.get_system_commands(app.screen)]
         assert "Neue Session" in titles and "Session schliessen" not in titles
         await pilot.press("ctrl+n")
-        await pilot.pause()
+        await wait_until(pilot, lambda: app.session.number == 2, what="Neue Session aktiv")
         titles = [c.title for c in app.get_system_commands(app.screen)]
         assert {"Nächste Session", "Session schliessen"} <= set(titles)
         await app.action_next_session()
         assert app.session.number == 1
         app.action_close_session()
-        await pilot.pause(0.2)
+        await wait_until(pilot, lambda: len(app.sessions()) == 1, what="Session geschlossen")
         assert [s.number for s in app.sessions()] == [2]
 
 
