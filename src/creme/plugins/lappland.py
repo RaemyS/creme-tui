@@ -296,6 +296,8 @@ MASCOT = Mascot(
         "success": ["Wuff!", "Angekommen!", "Das war ein guter Lauf."],
         "error": ["Wuu …", "Da ist was eingefroren.", "Falsche Spur."],
         "sleep": ["Zzz … unter dem Nordlicht.", "Polarnacht – noch fünf Minuten …"],
+        "achievement": ['„{title}“ – Wuff, wuff!', 'Trophäe im Schlitten verstaut!',
+                        'Ich heul vor Freude. Auuuu!', 'Schwanzwedeln auf Maximum.'],
     },
     special=Special(AVALANCHE, quip="… wer hat das Licht ausgemacht? Und wieso ist es so kalt?",
                     interval=0.4, repeats=1),

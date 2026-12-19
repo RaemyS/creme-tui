@@ -127,6 +127,13 @@ class MascotView(Static):
     class SpecialRequested(Message):
         """Easter Egg ausgelöst – die App entscheidet, ob es gerade passt (nicht während Befehlen)."""
 
+    class StateChanged(Message):
+        """Zustand gewechselt (z.B. eingeschlafen) – nur zur Information, z.B. für Achievements."""
+
+        def __init__(self, state: str) -> None:
+            super().__init__()
+            self.state = state
+
     def __init__(self, mascot: Mascot | None, animations: bool = True) -> None:
         super().__init__(id="mascot")
         self.mascot = mascot
@@ -137,6 +144,7 @@ class MascotView(Static):
         self._state_since = time.monotonic()
         self._last_poke = time.monotonic()
         self._quip = ""
+        self._pending_cheer: str | None = None  # Achievement-Jubel, der auf Ruhe wartet
         self._clicks = ClickCounter(self.SPECIAL_CLICKS)
         self._clock = time.monotonic  # für Tests austauschbar
 
@@ -159,6 +167,14 @@ class MascotView(Static):
             self.set_state("idle")
 
     def set_state(self, state: str) -> None:
+        if state == "idle" and self._pending_cheer:  # wartender Achievement-Jubel statt Ruhe
+            quip, self._pending_cheer = self._pending_cheer, None
+            self.set_state("success")
+            self._quip = quip
+            self._draw()
+            return
+        if state != self.state:
+            self.post_message(self.StateChanged(state))
         self.state = state
         self._frame = 0
         self._state_since = time.monotonic()
@@ -172,6 +188,20 @@ class MascotView(Static):
         elif state == "special" and self.mascot and self.mascot.special:
             # ohne Animationen: erster Frame, aber gleich lange sichtbar wie animiert
             self._timer = self.set_timer(self.special_duration(), lambda: self.set_state("idle"))
+        self._draw()
+
+    def celebrate(self, quip: str) -> None:
+        """Kurz jubeln (Zustand ``success``) mit festem Spruch, z.B. für ein neues Achievement.
+
+        Arbeit, Fehleranzeige und Spezialauftritt haben Vorrang: Dann wartet der Jubel, bis das
+        Maskottchen wieder in Ruhe ist (der neueste gewinnt).
+        """
+        if self.state in ("working", "special", "error"):
+            self._pending_cheer = quip
+            return
+        self._pending_cheer = None
+        self.set_state("success")
+        self._quip = quip
         self._draw()
 
     def special_duration(self) -> float:

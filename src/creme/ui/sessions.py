@@ -18,6 +18,7 @@ from textual.message import Message
 from textual.widgets import DataTable, Markdown, Static, TabbedContent, TabPane
 
 from creme.api import Mascot
+from creme.ui.trophies import TrophyCase
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, theme_style
 
 MAX_SESSIONS = 9
@@ -56,6 +57,8 @@ class SessionView(Horizontal):
                     yield DataTable(id="history", cursor_type="row", zebra_stripes=True)
                 with TabPane("Plugins", id="tab-plugins"):
                     yield Markdown(id="plugins-info")
+                with TabPane("Trophäen", id="tab-trophies"):
+                    yield TrophyCase()
 
     def label(self, position: int, tick: int = 0) -> str:
         """Tab-Beschriftung, z.B. ``2 ⠹ Notes holen`` oder ``1 ✔ Status``."""

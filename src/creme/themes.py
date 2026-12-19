@@ -94,7 +94,7 @@ def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
     return Plugin(
         APPEARANCE_ID,
         "Darstellung",
-        "Theme-Auswahl von creme.",
+        "Theme-Auswahl und Anzeige von creme.",
         icon="◐",
         settings=[
             Setting("random_theme", "Zufälliges Theme bei jedem Start",
@@ -105,11 +105,15 @@ def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
             Setting("random_exclude", "Vom Zufall ausschliessen",
                     "Markierte Themes werden nie zufällig gewählt (manuell bleiben sie wählbar).",
                     kind="multi", default=[], choices=family_choices),
+            Setting("achievements", "Achievements anzeigen",
+                    "Meldungen, Maskottchen-Sprüche und Tab „Trophäen“. Ausgeschaltet wird still "
+                    "weitergezählt, nichts geht verloren.", kind="bool", default=True),
         ],
     )
 
 
 def appearance_values(store_entry: dict[str, Any] | None) -> dict[str, Any]:
-    values: dict[str, Any] = {"random_theme": False, "random_variants": "both", "random_exclude": []}
+    values: dict[str, Any] = {"random_theme": False, "random_variants": "both", "random_exclude": [],
+                              "achievements": True}
     values.update(store_entry or {})
     return values

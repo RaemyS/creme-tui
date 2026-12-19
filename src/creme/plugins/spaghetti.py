@@ -260,6 +260,8 @@ MASCOT = Mascot(
         "success": ["Ramen!", "Perfekt al dente.", "Mit Nudelarm erledigt."],
         "error": ["Sauce verschüttet …", "Das war zerkocht.", "Zu viel Parmesan im Getriebe."],
         "sleep": ["Freitag ist Feiertag …", "Zzz … Fleischbällchen …"],
+        "achievement": ['„{title}“ – Ramen!', 'Mit Nudelarm verliehen.',
+                        "Dafür gibt's eine Extraportion Sauce.", 'Eine Trophäe, al dente!'],
     },
     special=Special(PIRATE, quip=ARRR, interval=0.5, repeats=3),
 )

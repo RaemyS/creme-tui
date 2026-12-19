@@ -230,6 +230,8 @@ MASCOT = Mascot(
         "success": ["Blubb!", "Riff-tastisch!", "Erledigt – ab in die Lagune."],
         "error": ["Blubb?!", "Da hat's gerade Wellen geschlagen.", "Ich schwimm im Kreis …"],
         "sleep": ["Zzz … im Schleimkokon.", "Nur kurz unter die Koralle …"],
+        "achievement": ['„{title}“ – Blubb-tastisch!', 'Eine Trophäe! Ich mach eine Luftblase.',
+                        'Riff-Rekord!', 'Glänzt fast so schön wie Perlmutt.'],
     },
     special=Special(SHARK_ATTACK, quip="Hai-light des Tages: gefressen – und wieder ausgespuckt!",
                     interval=0.4, repeats=1),

@@ -293,6 +293,8 @@ MASCOT = Mascot(
         "error": ["Autsch. Details in der Ausgabe.", "Da hat's mich fast vom Ast gehauen.",
                   "Hoppla – siehe Ausgabe."],
         "sleep": ["zzz…", "Nur kurz die Augen zu…"],
+        "achievement": ['„{title}“ … wow. Langsam beeindruckt.', 'Eine Trophäe! Zeit für ein Nickerchen.',
+                        'Ich klatsche … gleich … gaaanz bald.', 'Verdient. Ganz ohne Hektik.'],
     },
     # selten: genüsslich einen Mojito schlürfen
     special=Special(MOJITO, quip="Ahh … ein Mojito. Gaaanz langsam.", interval=0.45, repeats=1),

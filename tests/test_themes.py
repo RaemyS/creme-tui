@@ -180,7 +180,8 @@ async def test_appearance_dialog_saves(make_app, creme_home):
         dlg.query_one("#s-random_exclude", SelectionList).select("faultier")
         await pilot.press("ctrl+s"); await pilot.pause(0.3)
     saved = json.loads((creme_home / "settings.json").read_text(encoding="utf-8"))["creme"]
-    assert saved == {"random_theme": True, "random_variants": "dark", "random_exclude": ["faultier"]}
+    assert saved == {"random_theme": True, "random_variants": "dark", "random_exclude": ["faultier"],
+                     "achievements": True}
 
 
 async def test_appearance_defaults_button(make_app, creme_home):

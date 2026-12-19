@@ -17,6 +17,8 @@ from textual.widgets import ContentSwitcher, DataTable, Footer, Markdown, Option
 from textual.worker import Worker
 
 from creme import __version__, clipboard, paths, updater
+from creme.achievements import Achievement, AchievementBus, AchievementEngine
+from creme.achievements import default_catalog
 from creme.api import Command, UpdateStatus
 from creme.config import Config, load_config
 from creme.logs import get_logger, load_history, setup_logging
@@ -27,6 +29,7 @@ from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDia
 from creme.ui.splash import BootScreen
 from creme.ui.palette import CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
+from creme.ui.trophies import TrophyCase
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
 
 log = get_logger("app")
@@ -78,6 +81,14 @@ class CremeApp(App[int]):
         self.history: list[RunRecord] = []
         self._session_counter = 1
         self._update: Command | None = None  # verfügbares Update (Hintergrund-Prüfung beim Start)
+        # Achievements: reiner Zuschauer – Ereignisse werden später ausgewertet, Fehler nur geloggt
+        self.trophies = AchievementEngine(default_catalog())
+        self.achievements = AchievementBus(
+            self.trophies,
+            schedule=lambda fn: self.call_later(fn),
+            timer=lambda delay, fn: self.set_timer(delay, fn),
+            on_unlock=self._on_achievements,
+        )
         for spec in self.registry.themes.values():
             self.register_theme(spec.theme)
         self.theme = self._initial_theme()
@@ -147,6 +158,9 @@ class CremeApp(App[int]):
         table.add_columns("Zeit", "Befehl", "Status", "Dauer", "Meldung")
         self._fill_history(table)
         self._fill_plugins_info(session)
+        session.query_one(TrophyCase).bind_engine(self.trophies)
+        if not self._achievements_on:
+            session.query_one(TabbedContent).hide_tab("tab-trophies")
         session.query_one(MascotView).display = self.size.height >= self.MASCOT_MIN_HEIGHT
         out = session.query_one(OutputView)
         if session.number == 1:
@@ -164,6 +178,7 @@ class CremeApp(App[int]):
         sessions = self.sessions()
         if len(sessions) >= MAX_SESSIONS:
             self.notify(f"Höchstens {MAX_SESSIONS} Sessions gleichzeitig.", severity="warning")
+            self._ach("session.limit", count=len(sessions))
             return
         self._session_counter += 1
         view = SessionView(self._session_counter, self._mascot(), animations=self.config.animations)
@@ -172,6 +187,7 @@ class CremeApp(App[int]):
         self._init_session(view)
         log.info("Neue Session %d", view.number)
         await self.switch_session(view.number)
+        self._ach("session.new", count=lambda: len(self.sessions()))
 
     async def switch_session(self, number: int) -> None:
         switcher = self._q("#sessions", ContentSwitcher)
@@ -179,7 +195,10 @@ class CremeApp(App[int]):
             view = switcher.query_one(f"#session-{number}", SessionView)
         except NoMatches:
             return
+        changed = switcher.current != view.id
         switcher.current = view.id
+        if changed and view.outcome:
+            self._ach("session.outcome_seen", outcome=view.outcome)
         view.outcome = None
         self._q(TopBar).set_status(view.status, busy=view.status_busy)
         view.query_one(CommandMenu).focus()
@@ -230,8 +249,10 @@ class CremeApp(App[int]):
             was_active = session is self._active_session()
             i = sessions.index(session)
             session.closing = True
+            busy = session.busy
             await session.remove()
             log.info("Session %d geschlossen", session.number)
+            self._ach("session.close", busy=busy, count=lambda: len(self.sessions()))
             rest = self.sessions()
             if was_active:
                 await self.switch_session(rest[min(i, len(rest) - 1)].number)
@@ -291,6 +312,14 @@ class CremeApp(App[int]):
         self._init_session(self.session)
         self._q(CommandMenu).focus()
         self.theme_changed_signal.subscribe(self, self._on_theme_changed)
+        spec = self.registry.themes.get(self.theme)
+        self._ach("app.start", theme=self.theme, family=spec.family if spec else None,
+                  variant=spec.variant if spec else None,
+                  random=bool(self._theme_note and self._theme_note[1] == "information"),
+                  theme_count=len(self.registry.themes),
+                  family_count=lambda: len({s.family for s in self.registry.themes.values()}),
+                  command_count=len(self.registry.commands), plugin_count=len(self.registry.plugins),
+                  plugin_errors=len(self.registry.errors), version=__version__)
         if self.config.update_check:
             self._check_updates()
         log.info("creme %s gestartet (%d Plugins, %d Befehle)",
@@ -316,6 +345,7 @@ class CremeApp(App[int]):
     MASCOT_MIN_HEIGHT = 34  # darunter haben die Befehle Vorrang vor dem Maskottchen
 
     def on_resize(self, event: events.Resize) -> None:
+        self._ach("resize", width=event.size.width, height=event.size.height)
         for session in self.sessions():
             try:
                 session.query_one(MascotView).display = event.size.height >= self.MASCOT_MIN_HEIGHT
@@ -338,7 +368,10 @@ class CremeApp(App[int]):
         self.state["theme"] = name
         _save_state(self.state)
 
-    def _on_theme_changed(self, _theme) -> None:
+    def _on_theme_changed(self, theme) -> None:
+        spec = self.registry.themes.get(getattr(theme, "name", ""))
+        self._ach("theme.change", theme=getattr(theme, "name", None), family=spec.family if spec else None,
+                  variant=spec.variant if spec else None)
         try:
             if not self._q("#detail").is_mounted:
                 return
@@ -348,6 +381,7 @@ class CremeApp(App[int]):
             session.mascot = self._mascot()
             session.query_one(MascotView).set_mascot(session.mascot)
             session.query_one(OutputView).rerender()
+            session.query_one(TrophyCase).refresh_view()
             if self._update is not None:  # Update-Eintrag ist in Theme-Farbe gefärbt
                 session.query_one(CommandMenu).populate(self.registry, self._update)
             self._update_detail(session)
@@ -374,6 +408,10 @@ class CremeApp(App[int]):
         yield SystemCommand("Ausgabe leeren", "Leert die Ausgabe-Ansicht (Ctrl+L)", self.action_clear_output)
         yield SystemCommand("Neue Session", "Weitere Session öffnen, z.B. während ein langer Befehl läuft "
                                             "(Ctrl+N)", self.action_new_session)
+        if self._achievements_on:
+            yield SystemCommand("Trophäen anzeigen", "Erreichte Achievements und Tipps für die übrigen "
+                                                     "(Tab „Trophäen“, F wechselt den Filter)",
+                                self.action_trophies)
         if len(self.sessions()) > 1:
             yield SystemCommand("Nächste Session", "Zur nächsten offenen Session wechseln (Ctrl+→)",
                                 self.action_next_session)
@@ -395,6 +433,7 @@ class CremeApp(App[int]):
             if info is None:
                 return
             cmd = self._offer_update(info)
+            self._ach("update.offered", commits=len(info.commits))
             n = len(info.commits)
             self.notify(f"{n} neue Änderung{'en' if n != 1 else ''} – oben in der Liste „{cmd.title}“.",
                         title="Update verfügbar", timeout=8)
@@ -511,7 +550,9 @@ class CremeApp(App[int]):
         if session.busy:
             self.notify("In dieser Session läuft bereits ein Befehl. Esc bricht ihn ab, "
                         "Ctrl+N öffnet eine neue Session.", severity="warning")
+            self._ach("run.blocked", command=full_id)
             return
+        self._ach("run.request", command=full_id)
         session.busy = True
         session.worker = self._run_flow(cmd, session)
 
@@ -524,6 +565,7 @@ class CremeApp(App[int]):
             if self.registry.needs_setup(cmd.plugin.id):
                 if not await self._edit_settings(cmd.plugin.id, first_run=True):
                     self.notify("Ohne Einstellungen kann der Befehl nicht starten.", severity="warning")
+                    self._ach("dialog.cancel", what="setup", command=cmd.full_id)
                     return
             config = self.registry.config_for(cmd)
             params: dict[str, Any] = {}
@@ -536,10 +578,14 @@ class CremeApp(App[int]):
                     status("")
                 result = await self.push_screen_wait(ParamDialog(cmd, config, choices, choice_errors))
                 if result is None:
+                    self._ach("dialog.cancel", what="param", command=cmd.full_id)
                     return
                 params = result
             if cmd.confirm and not await self.push_screen_wait(ConfirmDialog(cmd.title, cmd.confirm)):
+                self._ach("dialog.cancel", what="confirm", command=cmd.full_id)
                 return
+            if cmd.confirm:
+                self._ach("confirm.yes", command=cmd.full_id)
 
             self.refresh_bindings()
             out = session.query_one(OutputView)
@@ -548,6 +594,8 @@ class CremeApp(App[int]):
             session.title = cmd.title
             mascot.set_state("working")
             status(f"{cmd.title} läuft …  (Esc bricht ab)", busy=True)
+            self._ach("run.start", command=cmd.full_id, plugin=cmd.plugin.id, params=len(params),
+                      busy=lambda: sum(1 for s in self.sessions() if s.busy))
             self._q(SessionBar).relabel()
 
             record = await execute(
@@ -576,10 +624,13 @@ class CremeApp(App[int]):
     async def _copy_for_plugin(self, text: str) -> bool:
         """Zwischenablage für ``ctx.copy_to_clipboard``: Systemprogramm, sonst OSC 52."""
         if await clipboard.copy_native(text):
+            self._ach("clipboard.copy", ok=True, size=len(text))
             return True
         if not clipboard.osc52_supported():
+            self._ach("clipboard.copy", ok=False, size=len(text))
             return False
         self.copy_to_clipboard(text)
+        self._ach("clipboard.copy", ok=True, size=len(text))
         return True
 
     async def _edit_settings(self, plugin_id: str, first_run: bool = False) -> bool:
@@ -595,6 +646,7 @@ class CremeApp(App[int]):
             self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
             return False
         self.notify(f"Einstellungen für {loaded.plugin.name} gespeichert.", timeout=3)
+        self._ach("settings.save", plugin=plugin_id, first_run=first_run)
         for session in self.sessions():
             self._update_detail(session)
         self._refresh_plugins_info()
@@ -612,6 +664,9 @@ class CremeApp(App[int]):
             return False
         hint = " Das Zufalls-Theme wirkt ab dem nächsten Start." if values.get("random_theme") else ""
         self.notify(f"Darstellung gespeichert.{hint}", timeout=4)
+        self._apply_achievements_visibility()
+        self._ach("appearance.save", random=bool(values.get("random_theme")),
+                  achievements=bool(values.get("achievements", True)))
         return True
 
     def action_appearance(self) -> None:
@@ -652,6 +707,14 @@ class CremeApp(App[int]):
         session = session or self.session
         self.history.append(record)
         self._refresh_history()
+        self._ach("run.end", command=record.command_id, plugin=record.command_id.split(".")[0],
+                  status=record.status, duration=record.duration, lines=len(record.lines),
+                  errors=sum(1 for l in record.lines if l.level == "error"),
+                  warnings=sum(1 for l in record.lines if l.level == "warn"),
+                  params=len(record.params), closing=session.closing,
+                  background=lambda: session is not self._active_session(),
+                  sessions=lambda: len(self.sessions()),
+                  busy=lambda: sum(1 for s in self.sessions() if s.busy and s is not session))
         if session.closing:  # Session wurde geschlossen: nur noch im Verlauf festhalten
             return
         dur = f"{record.duration:.1f}s"
@@ -676,6 +739,7 @@ class CremeApp(App[int]):
     def action_cancel_run(self) -> None:
         if self._worker and self._busy:
             self._worker.cancel()
+            self._ach("run.cancel")
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action == "cancel_run":
@@ -695,6 +759,8 @@ class CremeApp(App[int]):
             self._q(MascotView).poke()
         except Exception:  # noqa: BLE001
             pass
+        # nur Namen von Sondertasten, nie getippte Zeichen (könnten z.B. Passwörter sein)
+        self._ach("key", key=event.key if len(event.key) > 1 and not event.is_printable else "char")
         if len(self.screen_stack) == 1 and event.key in self.registry.hotkeys:
             event.stop()
             event.prevent_default()
@@ -716,6 +782,7 @@ class CremeApp(App[int]):
         view.poke()
         if view.play_special(force=True):
             log.info("Easter Egg: Spezialauftritt erzwungen")
+            self._ach("mascot.special", forced=True, theme=self.theme)
 
     def _refresh_history(self) -> None:
         self.history = self.history[-200:]
@@ -740,9 +807,14 @@ class CremeApp(App[int]):
         if rec:
             self._q(OutputView).show_record(rec)
             self._q(TabbedContent).active = "tab-output"
+            self._ach("history.view", status=rec.status, command=rec.command_id,
+                      age_days=(datetime.now() - rec.started).days)
 
     def action_clear_output(self) -> None:
-        self._q(OutputView).clear_all()
+        out = self._q(OutputView)
+        empty = not out._entries
+        out.clear_all()
+        self._ach("output.clear", empty=empty)
 
     # ------------------------------------------------------------------ Plugins & Hilfe
 
@@ -795,6 +867,7 @@ class CremeApp(App[int]):
             "| Ctrl+← / Ctrl+→ | Zur vorherigen / nächsten Session |",
             "| Klick auf Tab / × | Session wechseln / schliessen (Tabs ab zwei Sessions) |",
             "| Tab | Fokus wechseln (Baum → Tabs → Ausgabe) |",
+            "| F (im Tab Trophäen) | Filter: erhaltene → alle → noch nicht erhaltene |",
             "| F1 | Diese Hilfe |",
             "| Ctrl+Q | Beenden |",
             "",
@@ -813,3 +886,82 @@ class CremeApp(App[int]):
                f"Jeder Aufruf wird mit sämtlicher Ausgabe in `{paths.log_dir()}` protokolliert "
                "(`creme.log` und `history.jsonl`). Im Tab **Verlauf** kannst du frühere Läufe erneut ansehen."]
         self.push_screen(HelpScreen("\n".join(md)))
+        self._ach("help.open")
+
+    # ------------------------------------------------------------------ Achievements
+
+    def _ach(self, kind: str, **data: Any) -> None:
+        """Ereignis an die Achievements melden – wirft nie, wirkt nie auf den Ablauf zurück."""
+        self.achievements.emit(kind, **data)
+
+    @property
+    def _achievements_on(self) -> bool:
+        """Toasts, Maskottchen-Sprüche und Tab „Trophäen“ anzeigen? (Darstellung → Achievements)"""
+        try:
+            return bool(self.appearance_values().get("achievements", True))
+        except Exception:  # noqa: BLE001
+            return True
+
+    def _on_achievements(self, new: list[Achievement]) -> None:
+        """Neu erreichte Achievements: Trophäen-Tabs aktualisieren, melden, Maskottchen jubeln lassen."""
+        for session in self.sessions():
+            session.query_one(TrophyCase).refresh_view()
+        if not self._achievements_on:
+            return
+        for a in new[:3]:
+            self.notify(f"{a.title} – {a.text}", title="★ Achievement erhalten", timeout=6)
+        if len(new) > 3:
+            self.notify(f"… und {len(new) - 3} weitere. Siehe Tab „Trophäen“.", title="★ Achievements",
+                        timeout=6)
+        session = self._active_session()
+        if session is None or session.busy:
+            return
+        quips = session.mascot.quips.get("achievement", []) if session.mascot else []
+        if quips:
+            import random
+
+            quip = random.choice(quips).replace("{title}", new[0].title)
+            session.query_one(MascotView).celebrate(quip)
+
+    def _apply_achievements_visibility(self) -> None:
+        on = self._achievements_on
+        for session in self.sessions():
+            tabs = session.query_one(TabbedContent)
+            if on:
+                tabs.show_tab("tab-trophies")
+            else:
+                if tabs.active == "tab-trophies":
+                    tabs.active = "tab-output"
+                tabs.hide_tab("tab-trophies")
+
+    def action_trophies(self) -> None:
+        if not self._achievements_on:
+            return
+        self._q(TabbedContent).active = "tab-trophies"
+        self._q(TrophyCase).focus()
+
+    def on_trophy_case_filter_requested(self, _message: TrophyCase.FilterRequested) -> None:
+        self.trophies.cycle_filter()
+        for session in self.sessions():
+            session.query_one(TrophyCase).refresh_view()
+        self._ach("trophies.filter", filter=self.trophies.filter)
+
+    @on(TabbedContent.TabActivated, "#tabs")
+    def _on_tab_activated(self, event: TabbedContent.TabActivated) -> None:
+        self._ach("tab.switch", tab=event.pane.id if event.pane is not None else None)
+
+    def on_mascot_view_state_changed(self, message: MascotView.StateChanged) -> None:
+        self._ach("mascot.state", state=message.state)
+
+    def action_command_palette(self) -> None:
+        self._ach("palette.open")
+        super().action_command_palette()
+
+    def on_unmount(self) -> None:
+        self._ach("app.quit")
+        try:
+            self.achievements.schedule = None  # Event-Loop endet: direkt auswerten und speichern
+            self.achievements.timer = None
+            self.achievements.flush()
+        except Exception:  # noqa: BLE001
+            log.exception("Achievements konnten beim Beenden nicht gespeichert werden")

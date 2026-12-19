@@ -214,6 +214,8 @@ MASCOT = Mascot(
         "success": ["Braw!", "Pure dead brilliant!", "Erledigt – darauf einen Dram."],
         "error": ["Och naw.", "Das war wohl nix.", "Haar in der Suppe."],
         "sleep": ["Zzz … nur kurz im Heidekraut.", "Döst im Nieselregen …"],
+        "achievement": ['„{title}“ – Pure dead brilliant!', 'Darauf einen Dram!',
+                        'Eine Trophäe! Ich seh sie nicht, aber ich glaub dir.', 'Och aye, gut gemacht.'],
     },
     special=Special(SUNBATH, quip="Zwei Minuten Sonne – Sonnenbrand! Sommerferien halt.",
                     interval=0.45, repeats=1),

@@ -209,6 +209,8 @@ MASCOT = Mascot(
         "success": ["Tee ist fertig!", "Bewiesen – sozusagen.", "Perfekt aufgebrüht."],
         "error": ["Sprung in der Schüssel …", "Übergekocht.", "Das war nicht mein Tee."],
         "sleep": ["Zzz … im Orbit …", "Wird kalt …"],
+        "achievement": ['„{title}“ – das verdient eine Tasse.', 'Trophäe empfangen, im Orbit gelagert.',
+                        'Bewiesen! Diesmal wirklich.', 'Ich pfeife vor Freude.'],
     },
     special=Special(TEAPOT_418_FRAMES, quip=TEAPOT_418, interval=0.5, repeats=3),
 )

@@ -107,6 +107,12 @@ TabPane { padding: 0; }
 #plugins-info { padding: 0 2; background: $background; }
 #tab-plugins { overflow-y: auto; }
 
+#trophies { padding: 0 1; background: $background; scrollbar-size-vertical: 1; }
+#trophies:focus { background-tint: $foreground 2%; }
+#trophy-head { height: auto; padding: 1 0; }
+#trophy-head:hover { background: $boost; }
+#trophy-grid { height: auto; }
+
 Footer { background: $panel; }
 
 /* ---------------------------------------------------------------- Dialoge */

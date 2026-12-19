@@ -25,6 +25,7 @@ async def test_five_clicks_force_special_for_normal_duration(make_app):
     app = make_app()
     async with app.run_test(size=(110, 40)) as pilot:
         app.apply_theme("teekanne"); await pilot.pause()
+        app.trophies.unlocked["hallo_hallo"] = "2026-01-01T00:00:00"  # sonst jubelt es danach
         view = app.query_one(MascotView)
         clock = [100.0]
         view._clock = lambda: clock[0]

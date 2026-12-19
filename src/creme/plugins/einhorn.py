@@ -192,6 +192,8 @@ MASCOT = Mascot(
         "success": ["Ups – jetzt hast du mich gesehen!", "Geschafft. Rosa!", "Magie."],
         "error": ["Das war … nicht ich.", "Selbst Magie hat Grenzen.", "Unsichtbar enttäuscht."],
         "sleep": ["Zzz … (unsichtbar)", "Träume in Rosa …"],
+        "achievement": ['„{title}“ – unsichtbar verliehen.', 'Glitzer für dich!',
+                        'Eine Trophäe. Rosa natürlich.', "Ich hab applaudiert. Hast du's gesehen? Eben."],
     },
     special=Special(RAINBOW_FRAMES, quip="Blöööarg … ein Regenbogen!", interval=0.4, repeats=1),
 )

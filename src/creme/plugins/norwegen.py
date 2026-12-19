@@ -227,6 +227,8 @@ MASCOT = Mascot(
         "success": ["Ja vel!", "Bra jobbet!", "Erledigt – haltbar für Jahre."],
         "error": ["Uff da.", "Das ist mir zu trocken.", "Da stinkt was."],
         "sleep": ["Zzz … unter der Mitternachtssonne.", "Ein Nickerchen am Gestell …"],
+        "achievement": ['„{title}“ – Ja vel!', 'Eine Trophäe! Haltbar für Jahre.',
+                        'Das hänge ich gleich ans Gestell.', 'Bra jobbet, wirklich.'],
     },
     special=Special(FALL_APART, quip="Huch – da ist wohl alles abgefallen. Nur noch Haut und Knochen. "
                                      "Ohne Haut.", interval=0.4, repeats=1),

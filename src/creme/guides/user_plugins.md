@@ -31,6 +31,8 @@ Dieser Ordner enthält **private Plugins** für creme. Jede `*.py`-Datei (oder j
   Unvollständige Themes werden nicht geladen. Der Kontrast Schrift/Hintergrund muss ≥ 4,5:1 sein.
 - Ein Maskottchen braucht einen seltenen Spezialauftritt:
   `Mascot(..., special=Special(frames, quip="…", chance=0.04))` (Import aus `creme.api`).
+- Ein Maskottchen braucht mindestens 3 passende Sprüche für erreichte Achievements:
+  `quips={"achievement": ["„{title}“ – juhu!", "…", "…"]}` (`{title}` = Titel des Achievements).
 - Plugin-ID, Befehls-IDs, Setting-Schlüssel und Aliase nicht umbenennen.
 - Echte Daten nie zum Testen verwenden.
 

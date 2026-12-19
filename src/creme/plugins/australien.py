@@ -223,6 +223,8 @@ MASCOT = Mascot(
         "success": ["Ripper! Erledigt.", "Bonzer!", "Sogar der Kleine im Beutel freut sich."],
         "error": ["Strewth! Das ging schief.", "Fair dinkum – ein Fehler.", "Autsch, Kaktus."],
         "sleep": ["Zzz … unter dem Eukalyptus …", "Siesta im Schatten …"],
+        "achievement": ['„{title}“ – ein echter Ripper!', 'Ab in den Beutel damit!',
+                        'Strewth, eine Trophäe! Hop!', 'Das gibt einen Extrasprung.'],
     },
     special=Special(BOXING, quip="Nazis? Wegboxen!", interval=0.3, repeats=1),
 )

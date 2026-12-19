@@ -217,6 +217,8 @@ MASCOT = Mascot(
         "success": ["Fang des Tages!", "Erledigt – mit Fisch.", "Frábært!"],
         "error": ["Bei dem Wind? Nein.", "Das ist ins Meer gefallen.", "Ojojoj."],
         "sleep": ["Zzz … Mitternachtssonne …", "Nur kurz die Augen zu …"],
+        "achievement": ['„{title}“ – Frábært!', 'Das ist mein Fang des Jahres!',
+                        'Eine Trophäe! Þetta reddast.', 'Ich flatter vor Stolz.'],
     },
     special=Special(GEYSER, quip="Strokkur bricht aus – huiii!", interval=0.25, repeats=1),
 )

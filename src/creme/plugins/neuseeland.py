@@ -243,6 +243,8 @@ MASCOT = Mascot(
         "success": ["Choice!", "Sweet as – erledigt.", "Good as gold."],
         "error": ["Yeah, nah.", "Hmm, da ist ein Wurm drin.", "Auē!"],
         "sleep": ["Zzz … Kiwis sind nachtaktiv, aber trotzdem …", "Nur kurz im Farn …"],
+        "achievement": ['„{title}“ – Choice, bro!', 'Sweet as! Eine Trophäe!',
+                        'Gold, wie ein Kiwi im Farn.', 'Ich würde fliegen vor Freude. Kann ich aber nicht.'],
     },
     special=Special(TRANSFORM, quip="Moment … bin ich etwa eine Frucht?!", interval=0.3, repeats=1),
 )

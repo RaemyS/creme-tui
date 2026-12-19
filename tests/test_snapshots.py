@@ -33,6 +33,8 @@ def test_param_dialog(snap_compare, make_app):
 
 def test_result_output(snap_compare, make_app):
     async def run_before(pilot):
+        # „Zeitreisender“ hängt an der gemessenen Laufzeit → vorab als erhalten markieren (deterministisch)
+        pilot.app.trophies.unlocked["zeitreisender"] = "2026-01-01T00:00:00"
         pilot.app.query_one("#commands").select_command("demo.double")
         await pilot.press("enter", *"21", "enter")
         for _ in range(40):
@@ -94,3 +96,26 @@ def test_two_sessions_with_tabs(snap_compare, make_app):
         pilot.app.query_one("#session-bar").relabel()
         await pilot.pause()
     assert snap_compare(make_app(), terminal_size=SIZE, run_before=run_before)
+
+
+def test_trophies_tab(snap_compare, make_app):
+    """Tab „Trophäen“: erhaltene mit Bild und Spruch, Filter „Alle“ zeigt Platzhalter und Tipps."""
+    async def run_before(pilot):
+        app = pilot.app
+        for aid in ("erster_schritt", "putzteufel", "weltenbummler"):
+            app.trophies.unlocked[aid] = "2026-01-02T09:00:00"
+        app.trophies.filter = "all"
+        app.action_trophies()
+        await pilot.pause()
+    assert snap_compare(make_app(), terminal_size=(110, 44), run_before=run_before)
+
+
+def test_trophies_tab_light(snap_compare, make_app):
+    async def run_before(pilot):
+        app = pilot.app
+        app.apply_theme("faultier-hell")
+        app.trophies.unlocked["gluecksstraehne"] = "2026-01-02T09:00:00"
+        app.trophies.filter = "all"
+        app.action_trophies()
+        await pilot.pause()
+    assert snap_compare(make_app(), terminal_size=(110, 44), run_before=run_before)

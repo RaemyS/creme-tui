@@ -315,6 +315,8 @@ MASCOT = Mascot(
         "success": ["Selbstverständlich gelungen.", "Wie von mir erwartet.", "Applaus ist erlaubt."],
         "error": ["Wer war das? Ich will Namen!", "Unerhört. Siehe Ausgabe.", "Das melde ich dem Hofstaat."],
         "sleep": ["Schönheitsschlaf. Nicht stören.", "zzz … auf Samt …"],
+        "achievement": ['„{title}“? Hm. Akzeptabel.', 'Eine Trophäe. Stell sie neben meine.',
+                        'Der Hof ist beeindruckt. Ich weniger.', 'Wir gewähren dir unsere Anerkennung.'],
     },
     frame_quips={"idle": {14: "Hm. Du darfst weitermachen."}},
     special=Special(LASER, quip="Rote Punkte werden hier nicht geduldet. PEW PEW!", interval=0.35, repeats=1),

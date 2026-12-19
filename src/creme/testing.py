@@ -34,6 +34,7 @@ from creme.runner import OutputLine, RunRecord, execute
 PARAM_KINDS = {"str", "int", "float", "bool", "choice", "multi"}
 SETTING_KINDS = {"str", "path", "int", "float", "bool", "list", "choice", "multi"}
 MASCOT_STATES = ("idle", "working", "success", "error", "sleep")
+MIN_ACHIEVEMENT_QUIPS = 3  # Pflicht: Sprüche des Maskottchens für ein neues Achievement
 MAX_MASCOT_WIDTH = 32
 MIN_CONTRAST = 4.5  # WCAG AA für normalen Text
 
@@ -225,6 +226,27 @@ def _check_theme(spec: Any) -> list[str]:
     for state, value in mascot.interval.items():
         if value < 0.05:
             problems.append(f"{where}: Intervall für {state!r} zu klein ({value}s)")
+    problems.extend(_check_achievement_quips(where, mascot.quips.get("achievement")))
+    return problems
+
+
+def _check_achievement_quips(where: str, quips: Any) -> list[str]:
+    """Jedes Maskottchen braucht eigene Sprüche für neu erreichte Achievements."""
+    from textual.content import Content
+
+    quips = [q for q in (quips or []) if isinstance(q, str) and q.strip()]
+    if len(quips) < MIN_ACHIEVEMENT_QUIPS:
+        return [f"{where}: Maskottchen braucht mindestens {MIN_ACHIEVEMENT_QUIPS} Sprüche für "
+                f"Achievements (quips[\"achievement\"], Platzhalter {{title}} erlaubt), hat {len(quips)}"]
+    problems = []
+    for q in quips:
+        rest = q.replace("{title}", "")
+        if "{" in rest or "}" in rest:
+            problems.append(f"{where}: Achievement-Spruch {q!r} – nur der Platzhalter {{title}} ist erlaubt")
+        try:
+            Content.from_markup(q.replace("{title}", "Titel"))
+        except Exception as exc:  # noqa: BLE001
+            problems.append(f"{where}: Achievement-Spruch {q!r} hat ungültiges Markup – {exc}")
     return problems
 
 

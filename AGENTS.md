@@ -29,13 +29,16 @@ src/creme/
   config.py       config.toml (App-Einstellungen: Theme, Animationen, deaktivierte Plugins, Hotkeys)
   app.py          Hauptanwendung (Layout, Ablauf: Erstkonfiguration → Parameter → Bestätigung → Lauf)
   app.tcss        Layout-CSS, ausschliesslich mit Theme-Variablen ($primary, $surface …)
-  ui/             Widgets, Dialoge, Command-Palette-Provider
+  ui/             Widgets, Dialoge, Command-Palette-Provider, Tab „Trophäen“ (trophies.py)
+  achievements/   Achievement-System: engine.py (Ereignisse, Regeln, Speicherung), icons.py
+                  (Pixelbilder), catalog.py (alle Achievements). Siehe Abschnitt 7a.
   plugins/        eingebaute Plugins (jedes Modul mit `plugin = Plugin(...)` wird geladen)
 tests/            pytest-Suite inkl. UI-Pilot-Tests und SVG-Snapshots
 ```
 
 Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
-`config.toml`, `settings.json`, `state.json`, `plugins\`, `logs\creme.log`, `logs\history.jsonl`.
+`config.toml`, `settings.json`, `state.json`, `achievements.json`, `plugins\`, `logs\creme.log`,
+`logs\history.jsonl`.
 
 ## 3. Rahmenbedingungen für Plugins (MUSS)
 
@@ -152,6 +155,12 @@ Themes sind Plugins. Vorlage: `plugins/faultier.py`.
     Zum Ansehen (und als Easter Egg): **5-mal schnell hintereinander aufs Maskottchen klicken**
     erzwingt den Auftritt, gleich lang wie beim Zufall (`creme.ui.clicks`). Reine Modifier-
     Tasten (z.B. Ctrl halten) melden Terminals nicht zuverlässig – dafür nicht verwenden.
+  - **Pflicht: Sprüche für Achievements** `quips={"achievement": [...]}` mit **mindestens 3**
+    Sprüchen, die zur Figur passen (Faultier: „Ich klatsche … gleich … gaaanz bald.“,
+    Palast-Katze: „Hm. Akzeptabel.“). Das Maskottchen jubelt damit, wenn ein Achievement
+    erreicht wird. Der Platzhalter `{title}` wird durch den Titel ersetzt
+    (`"„{title}“ – Ramen!"`), andere `{…}` sind nicht erlaubt. Gilt für **jedes** neue Theme;
+    `creme check` und der Vertragstest melden fehlende oder zu wenige Sprüche.
   - Weitere Vorlagen: `plugins/spaghetti.py` (prozedural, Kostüm-Frames), `plugins/teekanne.py`
     (Sterne, Einlagen), `plugins/einhorn.py` (Theme-Variablen in der Palette, z.B. `$panel`).
 - Beide Varianten (dunkel/hell) visuell prüfen, z.B. per Snapshot-Test.
@@ -196,6 +205,30 @@ Eine Änderung ist erst fertig, wenn **alles** davon erfüllt ist:
   - Dialoge, die auf eine Antwort warten (`push_screen_wait`), nur innerhalb von `@work`-Workern.
 - Windows ist die Hauptplattform: Pfade mit Backslash, `CREATE_NO_WINDOW` (macht `ctx.run`),
   Ausgaben als UTF-8 mit `errors="replace"`.
+
+## 7a. Achievements
+
+Ein bewusst unsinniges (und ab und zu ernstes) Abzeichen-System im Kern, kein Plugin.
+
+- **Reiner Zuschauer:** Die App meldet Ereignisse mit `self._ach("art", schlüssel=wert)`.
+  Das ist synchron, billig und wirft nie. Ausgewertet wird später (`call_later`), gespeichert
+  entprellt in `achievements.json`. Achievements dürfen den Ablauf **nie** beeinflussen: keine
+  Rückgabewerte nutzen, keine App-Objekte in Ereignisse legen (nur `str/int/float/bool/None`).
+  Werte, deren Berechnung scheitern könnte, als `lambda` übergeben (`count=lambda: len(...)`).
+  Getippte Zeichen werden nie gespeichert, nur Namen von Sondertasten.
+- **Neues Ereignis:** an der passenden Stelle in `app.py` `self._ach(...)` aufrufen; braucht es
+  Statistik, `track()` in `achievements/engine.py` ergänzen.
+- **Neues Achievement:** in `achievements/catalog.py` mit `ach(id, titel, spruch, tipp,
+  (form, rand, symbol), regel, on="ereignis")`. Spruch erscheint nach dem Erhalt, der **Tipp
+  bleibt vage**. Formen: `medal` = echter Erfolg (`kind="real"`), `tile` = Blödsinn,
+  `shield` = geheim. Ränder: `plain`, `fun`, `bronze`/`silver`/`gold` (Stufen), `secret`.
+- **Jedes Achievement hat ein quadratisches Pixelbild** (12×12 Pixel = Abzeichen + 8×8-Symbol
+  aus `icons.py`, nur Theme-Variablen). Noch nicht erhaltene zeigen ein gemeinsames Platzhalterbild.
+- **Keine Redundanz:** `check_catalog` (Test) meldet doppelte IDs, Titel, Sprüche, Tipps und
+  Bilder. Stufen für denselben Zähler höchstens drei (Bronze/Silber/Gold).
+- IDs sind stabil (hängen an `achievements.json`), nie umbenennen.
+- Sichtbarkeit: Ctrl+P → „Einstellungen: Darstellung“ → „Achievements anzeigen“. Ausgeschaltet
+  wird still weitergezählt.
 
 ## 8. Befehle
 

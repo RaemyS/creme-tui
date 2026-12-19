@@ -38,6 +38,7 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 | Ctrl+N | Neue Session: parallel weiterarbeiten, während ein Befehl läuft. Ab zwei Sessions erscheinen Tabs (Klick oder Ctrl+←/→ wechselt, × schliesst; ✔/✖ zeigt, was im Hintergrund fertig wurde) |
 | Esc | Laufenden Befehl abbrechen / Dialog schliessen |
 | F1 | Hilfe mit allen Befehlen |
+| F (im Tab „Trophäen“) | Filter: erhaltene → alle → noch offene |
 | F5 / F6 / F7 | Notes holen / hochladen / Status |
 | Ctrl+Q | Beenden |
 
@@ -60,6 +61,14 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 Jedes Maskottchen hat einen seltenen Spezialauftritt, der überraschen soll. Was genau passiert,
 wird hier nicht verraten.
 
+### Trophäen
+
+creme verteilt Achievements – meistens für Unsinn („Putzteufel“: eine leere Ausgabe leeren),
+ab und zu für echte Erfolge („Glückssträhne“: zehn Erfolge in Folge). Jedes hat ein kleines
+Pixelbild. Der Tab **Trophäen** zeigt die erhaltenen; mit **F** (oder Klick auf die Kopfzeile)
+erscheinen alle bzw. die noch offenen, mit einem vagen Tipp. Ausschalten lässt sich das unter
+Ctrl+P → „Einstellungen: Darstellung“; gezählt wird dann still weiter.
+
 ### Einstellungen & Erstkonfiguration
 
 Plugins deklarieren ihre Einstellungen selbst, z.B. den Repository-Pfad oder die Dateiliste für
@@ -79,6 +88,7 @@ Alles liegt unter `%APPDATA%\creme`. Mit der Umgebungsvariable `CREME_HOME` läs
 | `logs\creme.log` | App-Log inkl. **jeder Ausgabezeile** jedes Befehls (rotierend) |
 | `logs\history.jsonl` | Verlauf aller Aufrufe mit Parametern, Status, Dauer und Ausgabe |
 | `state.json` | zuletzt gewähltes Theme |
+| `achievements.json` | erreichte Achievements und die Zähler dafür |
 
 ## Weiterentwickeln (auch mit KI)
 
@@ -141,12 +151,15 @@ plugin.add_theme_family(
     light=Theme(name="nacht-hell", primary="#3B6E8F", accent="#A0721D", foreground="#1E222A",
                 background="#F2F4F8", surface="#E6EAF0", panel="#D8DEE9", dark=False),
     mascot=Mascot(frames={"idle": [pixel_art([".AA.", "AAAA"], {"A": "#88C0D0"})]},
+                  quips={"achievement": ["„{title}“ – sternklar!", "Ein Stern für dich.", "Funkel!"]},
                   special=Special([pixel_art([".YY.", "YYYY"], {"Y": "#EBCB8B"})], quip="Huch!")),
 )
 ```
 
 - Maskottchen-Zustände: `idle`, `working`, `success`, `error`, `sleep`. Für Pixel-Art gibt es `pixel_art(raster, palette)`.
 - Pflicht ist ein seltener Spezialauftritt: `Mascot(..., special=Special(frames, quip="…", chance=0.04))`.
+- Pflicht sind mindestens 3 Sprüche für erreichte Achievements: `quips={"achievement": [...]}`
+  (`{title}` wird durch den Titel ersetzt).
 - Der Kontrast Schrift/Hintergrund muss mindestens 4,5:1 betragen. `creme check` prüft das.
 - Mit `animations = false` in der config.toml bleibt die Oberfläche ruhig.
 - Beim Start erscheint ein animierter Startbildschirm (Startprotokoll mit allen Plugins, Logo,
