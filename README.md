@@ -45,6 +45,7 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 
 | Plugin | Befehle |
 |---|---|
+| λ **Coding** | Coding-Session starten (F8: Repo wählen, IDE + Agent öffnen), Agent im Repo öffnen, Letzte Session fortsetzen, IDE öffnen, Installierte Agents & IDEs, Repo-Übersicht, Worktree anlegen/entfernen, Repo klonen & starten. Erkennt Claude Code, Codex, OpenCode, Pi u.a. sowie WebStorm, Rider, PyCharm und VS Code; startet Agents in Windows Terminal, tmux oder einem Linux-Terminal |
 | ✎ **Obsidian Notes** | Notes holen (`ndown`), Notes hochladen (`nup`), Konflikte lösen (`nfix`), Status, In Obsidian öffnen |
 | ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen |
 | ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |

@@ -16,7 +16,7 @@ async def test_start_navigation_help(make_app):
     async with app.run_test(size=(110, 36)) as pilot:
         await pilot.pause()
         assert app.theme == "faultier"
-        assert app._selected_id() == "demo.double"  # erstes Plugin mit Befehlen, alphabetisch nach Name
+        assert app._selected_id() == "coding.session"  # erstes Plugin mit Befehlen, alphabetisch nach Name
         await pilot.press("f1"); await pilot.pause()
         assert isinstance(app.screen, HelpScreen)
         await pilot.press("escape"); await pilot.pause()

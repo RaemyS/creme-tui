@@ -228,7 +228,7 @@ async def test_app_without_update_shows_nothing(make_app, creme_repos, monkeypat
     async with app.run_test(size=(110, 40)) as pilot:
         await pilot.pause(1.0)
         assert app._update is None
-        assert app._selected_id() == "demo.double"  # erster Befehl, kein Update-Eintrag davor
+        assert app._selected_id() == "coding.session"  # erster Befehl, kein Update-Eintrag davor
 
 
 async def test_app_update_check_errors_are_contained(make_app, monkeypatch):
