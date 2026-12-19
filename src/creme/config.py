@@ -23,7 +23,7 @@ theme = "faultier"
 # Kleine Animationen (Maskottchen, Logo). false = ruhige Oberfläche.
 animations = true
 
-# Animierter Startbildschirm (ca. 4 s, jede Taste überspringt). Standard: wie "animations".
+# Animierter Startbildschirm (ca. 6 s, jede Taste überspringt). Standard: wie "animations".
 # splash = false
 
 # Beim Start im Hintergrund prüfen, ob origin/main neuer ist (nur bei Installation aus git).

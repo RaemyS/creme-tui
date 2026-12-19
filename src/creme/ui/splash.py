@@ -1,6 +1,6 @@
 """Startbildschirm: kurzer, animierter „Bootvorgang“ wie bei einem Betriebssystem.
 
-Ablauf (ca. 4 s, jede Taste oder ein Klick überspringt):
+Ablauf (ca. 6 s, jede Taste oder ein Klick überspringt):
 
 1. **POST**: Zeilen wie beim BIOS- bzw. systemd-Start, mit den echten Plugins (`[  OK  ]`,
    `[ AUS  ]`, `[FEHLER]`).
@@ -56,8 +56,8 @@ STAGES = [  # (ab Fortschritt, Meldung)
 ]
 
 # Schritte pro Phase (bei STEP = 0.04 s)
-REVEAL, LOAD, HOLD, FADE = 18, 32, 6, 8
-POST_WEIGHT = {"head": 3, "info": 3, "ok": 1, "off": 1, "fail": 2, "start": 6}
+REVEAL, LOAD, HOLD, FADE = 24, 44, 12, 10
+POST_WEIGHT = {"head": 4, "info": 4, "ok": 2, "off": 2, "fail": 3, "start": 8}
 
 
 @dataclass(frozen=True)
