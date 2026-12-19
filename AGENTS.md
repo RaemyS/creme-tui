@@ -71,7 +71,7 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
     Wirkung und Nebenwirkungen (mindestens ein Satz) und ggf. Aliase (frühere Shell-Namen).
     Aliase sind **nur Suchbegriffe**: Ctrl+P findet sie, angezeigt werden sie bloss in der F1-Hilfe.
     Die Befehlsliste zeigt Titel und F-Taste; der Titel muss also für sich allein verständlich sein.
-11. **Hotkeys sparsam** einsetzen, nur F-Tasten. Reserviert sind: `ctrl+p/e/t/l/q`, `f1`, `enter`,
+11. **Hotkeys sparsam** einsetzen, nur F-Tasten. Reserviert sind: `ctrl+p/e/t/l/n/q`, `f1`, `enter`,
     `escape`, `f5`–`f7` (Obsidian). Kollisionen meldet `creme check`.
 12. **Echte Nutzerdaten sind tabu**, beim Entwickeln wie in Tests. Repos, Dateien und Pfade immer
     temporär erzeugen.

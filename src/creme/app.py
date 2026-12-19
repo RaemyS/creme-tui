@@ -12,9 +12,8 @@ from textual import events, on, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.css.query import NoMatches
-from textual.containers import Horizontal, Vertical
 from textual.screen import Screen
-from textual.widgets import DataTable, Footer, Markdown, OptionList, Static, TabbedContent, TabPane
+from textual.widgets import ContentSwitcher, DataTable, Footer, Markdown, OptionList, Static, TabbedContent
 from textual.worker import Worker
 
 from creme import __version__, clipboard, paths, updater
@@ -27,6 +26,7 @@ from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, 
 from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, resolve_param_choices
 from creme.ui.splash import BootScreen
 from creme.ui.palette import CommandsProvider, SettingsProvider, ThemesProvider
+from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
 
 log = get_logger("app")
@@ -60,6 +60,7 @@ class CremeApp(App[int]):
         Binding("f1", "help", "Hilfe"),
         Binding("ctrl+e", "settings", "Einstellungen"),
         Binding("ctrl+t", "pick_theme", "Theme"),
+        Binding("ctrl+n", "new_session", "Neue Sitzung"),
         Binding("escape", "cancel_run", "Abbrechen"),
         Binding("ctrl+l", "clear_output", "Leeren"),
         Binding("ctrl+q", "quit", "Beenden", priority=True),
@@ -73,8 +74,7 @@ class CremeApp(App[int]):
         self.registry = registry or discover(self.config)
         self.state = _load_state()
         self.history: list[RunRecord] = []
-        self._worker: Worker | None = None
-        self._busy = False
+        self._session_counter = 1
         self._update: Command | None = None  # verfügbares Update (Hintergrund-Prüfung beim Start)
         for spec in self.registry.themes.values():
             self.register_theme(spec.theme)
@@ -88,7 +88,161 @@ class CremeApp(App[int]):
         if not stack:
             raise NoMatches(f"Kein Screen aktiv – {selector!r} nicht verfügbar")
         base = stack[0]
-        return base.query_one(selector, expect_type) if expect_type else base.query_one(selector)
+        session = self._active_session(base)
+        for root in ((session, base) if session is not None else (base,)):
+            try:
+                return root.query_one(selector, expect_type) if expect_type else root.query_one(selector)
+            except NoMatches:
+                if root is base:
+                    raise
+        raise NoMatches(selector)  # pragma: no cover – unerreichbar
+
+    # ------------------------------------------------------------------ Sitzungen
+
+    def _active_session(self, base=None) -> SessionView | None:
+        base = base or (self.screen_stack[0] if self.screen_stack else None)
+        if base is None:
+            return None
+        try:
+            switcher = base.query_one("#sessions", ContentSwitcher)
+            return switcher.query_one(f"#{switcher.current}", SessionView) if switcher.current else None
+        except NoMatches:
+            return None
+
+    @property
+    def session(self) -> SessionView:
+        """Die gerade sichtbare Sitzung."""
+        session = self._active_session()
+        if session is None:
+            raise NoMatches("Keine Sitzung aktiv")
+        return session
+
+    def sessions(self) -> list[SessionView]:
+        try:
+            return list(self.screen_stack[0].query_one("#sessions").query_children(SessionView))
+        except (NoMatches, IndexError):
+            return []
+
+    @property
+    def _busy(self) -> bool:
+        """Läuft in der sichtbaren Sitzung ein Befehl?"""
+        session = self._active_session()
+        return bool(session and session.busy)
+
+    @_busy.setter
+    def _busy(self, value: bool) -> None:
+        self.session.busy = value
+
+    @property
+    def _worker(self) -> Worker | None:
+        session = self._active_session()
+        return session.worker if session else None
+
+    def _init_session(self, session: SessionView) -> None:
+        commands = session.query_one(CommandMenu)
+        commands.populate(self.registry, self._update)
+        table = session.query_one("#history", DataTable)
+        table.add_columns("Zeit", "Befehl", "Status", "Dauer", "Meldung")
+        self._fill_history(table)
+        self._fill_plugins_info(session)
+        session.query_one(MascotView).display = self.size.height >= self.MASCOT_MIN_HEIGHT
+        out = session.query_one(OutputView)
+        if session.number == 1:
+            out.add_line(OutputLine("step", f"Willkommen bei creme {__version__}"))
+            out.add_line(OutputLine("info", "↑/↓ Befehl wählen · Enter ausführen · Ctrl+P suchen · F1 Hilfe"))
+        else:
+            out.add_line(OutputLine("step", "Neue Sitzung"))
+            out.add_line(OutputLine("info", "Läuft unabhängig von den anderen Sitzungen. Oben per Klick "
+                                            "wechseln, × schliesst."))
+        if not self.registry.commands:
+            out.add_line(OutputLine("warn", "Keine Befehle geladen – siehe Tab „Plugins“."))
+        self._update_detail(session)
+
+    async def action_new_session(self) -> None:
+        sessions = self.sessions()
+        if len(sessions) >= MAX_SESSIONS:
+            self.notify(f"Höchstens {MAX_SESSIONS} Sitzungen gleichzeitig.", severity="warning")
+            return
+        self._session_counter += 1
+        view = SessionView(self._session_counter, self._mascot(), animations=self.config.animations)
+        view.display = False
+        await self._q("#sessions", ContentSwitcher).mount(view)
+        self._init_session(view)
+        log.info("Neue Sitzung %d", view.number)
+        await self.switch_session(view.number)
+
+    async def switch_session(self, number: int) -> None:
+        switcher = self._q("#sessions", ContentSwitcher)
+        try:
+            view = switcher.query_one(f"#session-{number}", SessionView)
+        except NoMatches:
+            return
+        switcher.current = view.id
+        view.outcome = None
+        self._q(TopBar).set_status(view.status, busy=view.status_busy)
+        view.query_one(CommandMenu).focus()
+        self.refresh_bindings()
+        await self._sync_session_bar()
+
+    async def _sync_session_bar(self) -> None:
+        session = self._active_session()
+        await self._q(SessionBar).show_sessions(self.sessions(), session.number if session else 0)
+
+    def _session_position(self, session: SessionView) -> int:
+        return next((i for i, s in enumerate(self.sessions(), 1) if s is session), 0)
+
+    async def action_next_session(self) -> None:
+        sessions = self.sessions()
+        if len(sessions) > 1:
+            i = sessions.index(self.session)
+            await self.switch_session(sessions[(i + 1) % len(sessions)].number)
+
+    def action_close_session(self, number: int | None = None) -> None:
+        sessions = self.sessions()
+        if len(sessions) < 2:
+            self.notify("Die letzte Sitzung bleibt offen. Ctrl+Q beendet creme.", severity="warning")
+            return
+        target = next((s for s in sessions if s.number == (number or self.session.number)), None)
+        if target is not None:
+            self._close_flow(target)
+
+    @work(group="sessions", exit_on_error=False)
+    async def _close_flow(self, session: SessionView) -> None:
+        try:
+            if session.busy:
+                question = f"In dieser Sitzung läuft noch „{session.title}“. Abbrechen und Sitzung schliessen?"
+                if not await self.push_screen_wait(ConfirmDialog("Sitzung schliessen?", question)):
+                    return
+                if session.busy and session.worker is not None:
+                    session.worker.cancel()
+            sessions = self.sessions()
+            if session not in sessions or len(sessions) < 2:
+                return
+            was_active = session is self._active_session()
+            i = sessions.index(session)
+            session.closing = True
+            await session.remove()
+            log.info("Sitzung %d geschlossen", session.number)
+            rest = self.sessions()
+            if was_active:
+                await self.switch_session(rest[min(i, len(rest) - 1)].number)
+            else:
+                await self._sync_session_bar()
+        except Exception:  # noqa: BLE001
+            log.exception("Sitzung konnte nicht geschlossen werden")
+            self.notify("Interner Fehler – Details in creme.log", severity="error")
+
+    async def on_session_bar_selected(self, message: SessionBar.Selected) -> None:
+        await self.switch_session(message.number)
+
+    def on_session_bar_close_requested(self, message: SessionBar.CloseRequested) -> None:
+        self.action_close_session(message.number)
+
+    def _set_status(self, session: SessionView, text: str, busy: bool = False) -> None:
+        """Statuszeile einer Sitzung; sichtbar nur, wenn sie gerade aktiv ist."""
+        session.status, session.status_busy = text, busy
+        if session is self._active_session():
+            self._q(TopBar).set_status(text, busy=busy)
 
     @property
     def appearance(self):
@@ -118,33 +272,16 @@ class CremeApp(App[int]):
     def compose(self) -> ComposeResult:
         anim = self.config.animations
         yield TopBar(animations=anim)
-        with Horizontal(id="body"):
-            with Vertical(id="sidebar"):
-                yield Static("BEFEHLE", classes="section-title")
-                yield CommandMenu()
-                yield MascotView(self._mascot(), animations=anim)
-            with Vertical(id="main"):
-                yield Static(id="detail")
-                with TabbedContent(id="tabs"):
-                    with TabPane("Ausgabe", id="tab-output"):
-                        yield OutputView()
-                    with TabPane("Verlauf", id="tab-history"):
-                        yield DataTable(id="history", cursor_type="row", zebra_stripes=True)
-                    with TabPane("Plugins", id="tab-plugins"):
-                        yield Markdown(id="plugins-info")
+        yield SessionBar(animations=anim)
+        with ContentSwitcher(id="sessions", initial="session-1"):
+            yield SessionView(1, self._mascot(), animations=anim)
         yield Footer()
 
     def on_mount(self) -> None:
-        commands = self._q(CommandMenu)
-        commands.populate(self.registry)
-        commands.focus()
-        table = self._q("#history", DataTable)
-        table.add_columns("Zeit", "Befehl", "Status", "Dauer", "Meldung")
         self.history = [RunRecord.from_json(r) for r in load_history(200)]
-        self._refresh_history()
-        self._refresh_plugins_info()
+        self._init_session(self.session)
+        self._q(CommandMenu).focus()
         self.theme_changed_signal.subscribe(self, self._on_theme_changed)
-        self._show_welcome()
         if self.config.update_check:
             self._check_updates()
         log.info("creme %s gestartet (%d Plugins, %d Befehle)",
@@ -170,17 +307,11 @@ class CremeApp(App[int]):
     MASCOT_MIN_HEIGHT = 34  # darunter haben die Befehle Vorrang vor dem Maskottchen
 
     def on_resize(self, event: events.Resize) -> None:
-        try:
-            self._q(MascotView).display = event.size.height >= self.MASCOT_MIN_HEIGHT
-        except NoMatches:
-            pass
-
-    def _show_welcome(self) -> None:
-        out = self._q(OutputView)
-        out.add_line(OutputLine("step", f"Willkommen bei creme {__version__}"))
-        out.add_line(OutputLine("info", "↑/↓ Befehl wählen · Enter ausführen · Ctrl+P suchen · F1 Hilfe"))
-        if not self.registry.commands:
-            out.add_line(OutputLine("warn", "Keine Befehle geladen – siehe Tab „Plugins“."))
+        for session in self.sessions():
+            try:
+                session.query_one(MascotView).display = event.size.height >= self.MASCOT_MIN_HEIGHT
+            except NoMatches:
+                pass
 
     def _mascot(self):
         spec = self.registry.themes.get(self.theme)
@@ -204,12 +335,15 @@ class CremeApp(App[int]):
                 return
         except NoMatches:
             return
-        self._q(MascotView).set_mascot(self._mascot())
-        self._q(OutputView).rerender()
+        for session in self.sessions():
+            session.mascot = self._mascot()
+            session.query_one(MascotView).set_mascot(session.mascot)
+            session.query_one(OutputView).rerender()
+            if self._update is not None:  # Update-Eintrag ist in Theme-Farbe gefärbt
+                session.query_one(CommandMenu).populate(self.registry, self._update)
+            self._update_detail(session)
         self._q(TopBar).refresh_theme()
-        if self._update is not None:  # Update-Eintrag ist in Theme-Farbe gefärbt
-            self._q(CommandMenu).populate(self.registry, self._update)
-        self._update_detail()
+        self._q(SessionBar).relabel()
 
     def action_pick_theme(self) -> None:
         self.action_command_palette()
@@ -229,6 +363,14 @@ class CremeApp(App[int]):
     def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
         yield SystemCommand("Hilfe", "Alle Befehle, Tastenkürzel und Pfade anzeigen (F1)", self.action_help)
         yield SystemCommand("Ausgabe leeren", "Leert die Ausgabe-Ansicht (Ctrl+L)", self.action_clear_output)
+        yield SystemCommand("Neue Sitzung", "Weitere Sitzung öffnen, z.B. während ein langer Befehl läuft "
+                                            "(Ctrl+N)", self.action_new_session)
+        if len(self.sessions()) > 1:
+            yield SystemCommand("Nächste Sitzung", "Zur nächsten offenen Sitzung wechseln",
+                                self.action_next_session)
+            yield SystemCommand("Sitzung schliessen", "Schliesst die aktuelle Sitzung (bricht einen "
+                                                      "laufenden Befehl nach Rückfrage ab)",
+                                self.action_close_session)
         yield SystemCommand("Beenden", "creme beenden (Ctrl+Q)", self.action_quit)
 
     # ------------------------------------------------------------------ Update
@@ -243,8 +385,9 @@ class CremeApp(App[int]):
                 return
             self._update = cmd = updater.make_command(info)
             self.registry.commands[cmd.full_id] = cmd  # auch über Ctrl+P auffindbar
-            self._q(CommandMenu).populate(self.registry, cmd)
-            self._update_detail()
+            for session in self.sessions():
+                session.query_one(CommandMenu).populate(self.registry, cmd)
+                self._update_detail(session)
             n = len(info.commits)
             self.notify(f"{n} neue Änderung{'en' if n != 1 else ''} – oben in der Liste „{cmd.title}“.",
                         title="Update verfügbar", timeout=8)
@@ -256,7 +399,8 @@ class CremeApp(App[int]):
         if self._update is not None:
             self.registry.commands.pop(self._update.full_id, None)
             self._update = None
-            self._q(CommandMenu).populate(self.registry)
+            for session in self.sessions():
+                session.query_one(CommandMenu).populate(self.registry)
         if await self.push_screen_wait(ConfirmDialog(
                 "Neu starten?", "creme wurde aktualisiert. Die Änderungen wirken erst nach einem "
                                 "Neustart. Jetzt neu starten?")):
@@ -283,9 +427,10 @@ class CremeApp(App[int]):
     def _selected_id(self) -> str | None:
         return self._q(CommandMenu).selected_id
 
-    def _update_detail(self) -> None:
-        detail = self._q("#detail", Static)
-        sel = self._selected_id()
+    def _update_detail(self, session: SessionView | None = None) -> None:
+        session = session or self.session
+        detail = session.query_one("#detail", Static)
+        sel = session.query_one(CommandMenu).selected_id
         if not sel:
             detail.update("[$text-muted]Kein Befehl ausgewählt.[/]")
             return
@@ -337,16 +482,18 @@ class CremeApp(App[int]):
         if cmd is None:
             self.notify(f"Unbekannter Befehl: {full_id}", severity="error")
             return
-        if self._busy:
-            self.notify("Es läuft bereits ein Befehl. Esc bricht ihn ab.", severity="warning")
+        session = self.session
+        if session.busy:
+            self.notify("In dieser Sitzung läuft bereits ein Befehl. Esc bricht ihn ab, "
+                        "Ctrl+N öffnet eine neue Sitzung.", severity="warning")
             return
-        self._busy = True
-        self._worker = self._run_flow(cmd)
+        session.busy = True
+        session.worker = self._run_flow(cmd, session)
 
     @work(exclusive=False, group="command", exit_on_error=False)
-    async def _run_flow(self, cmd: Command) -> None:
-        mascot = self._q(MascotView)
-        topbar = self._q(TopBar)
+    async def _run_flow(self, cmd: Command, session: SessionView) -> None:
+        mascot = session.query_one(MascotView)
+        status = lambda text, busy=False: self._set_status(session, text, busy)  # noqa: E731
         try:
             assert cmd.plugin is not None
             if self.registry.needs_setup(cmd.plugin.id):
@@ -359,9 +506,9 @@ class CremeApp(App[int]):
                 choices, choice_errors = {}, {}
                 if any(p.kind in ("choice", "multi") for p in cmd.params):
                     # choices-Funktionen dürfen langsam sein (z.B. Programme fragen) → im Thread
-                    topbar.set_status(f"{cmd.title}: Auswahl wird geladen …", busy=True)
+                    status(f"{cmd.title}: Auswahl wird geladen …", busy=True)
                     choices, choice_errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
-                    topbar.set_status("")
+                    status("")
                 result = await self.push_screen_wait(ParamDialog(cmd, config, choices, choice_errors))
                 if result is None:
                     return
@@ -370,27 +517,35 @@ class CremeApp(App[int]):
                 return
 
             self.refresh_bindings()
-            out = self._q(OutputView)
-            self._q(TabbedContent).active = "tab-output"
+            out = session.query_one(OutputView)
+            session.query_one(TabbedContent).active = "tab-output"
             out.add_rule(cmd.title, datetime.now())
+            session.title = cmd.title
             mascot.set_state("working")
-            topbar.set_status(f"{cmd.title} läuft …  (Esc bricht ab)", busy=True)
+            status(f"{cmd.title} läuft …  (Esc bricht ab)", busy=True)
+            self._q(SessionBar).relabel()
 
             record = await execute(
                 cmd, params, config, lambda _r, line: out.add_line(line), self._copy_for_plugin
             )
-            self._finish(record)
+            self._finish(record, session)
             if record.command_id == updater.UPDATE_ID and record.status == "ok":
                 await self._after_update()
         except Exception:  # noqa: BLE001 – UI-Ablauf darf die App nie beenden
             log.exception("Fehler im Ausführungsablauf von %s", cmd.full_id)
             self.notify("Interner Fehler – Details in creme.log", severity="error")
-            mascot.set_state("error")
-            topbar.set_status("interner Fehler")
+            if not session.closing:
+                mascot.set_state("error")
+                status("interner Fehler")
         finally:
-            self._busy = False
-            self._worker = None
+            session.busy = False
+            session.worker = None
             self.refresh_bindings()
+            if not session.closing:
+                try:
+                    self._q(SessionBar).relabel()
+                except NoMatches:  # beim Beenden
+                    pass
 
     async def _copy_for_plugin(self, text: str) -> bool:
         """Zwischenablage für ``ctx.copy_to_clipboard``: Systemprogramm, sonst OSC 52."""
@@ -414,7 +569,8 @@ class CremeApp(App[int]):
             self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
             return False
         self.notify(f"Einstellungen für {loaded.plugin.name} gespeichert.", timeout=3)
-        self._update_detail()
+        for session in self.sessions():
+            self._update_detail(session)
         self._refresh_plugins_info()
         return True
 
@@ -466,24 +622,30 @@ class CremeApp(App[int]):
             log.exception("Fehler im Einstellungs-Dialog")
             self.notify("Interner Fehler – Details in creme.log", severity="error")
 
-    def _finish(self, record: RunRecord) -> None:
+    def _finish(self, record: RunRecord, session: SessionView | None = None) -> None:
+        session = session or self.session
         self.history.append(record)
         self._refresh_history()
+        if session.closing:  # Sitzung wurde geschlossen: nur noch im Verlauf festhalten
+            return
         dur = f"{record.duration:.1f}s"
-        mascot = self._q(MascotView)
-        topbar = self._q(TopBar)
+        mascot = session.query_one(MascotView)
+        background = session is not self._active_session()
+        if background:  # im Hintergrund fertig → Markierung im Tab, bis man hinschaut
+            session.outcome = record.status
+        where = f"Sitzung {self._session_position(session)}: " if background else ""
         if record.status == "ok":
             mascot.set_state("success")
-            topbar.set_status(f"✔ {record.title} · {dur}")
-            self.notify(f"{record.title} – erledigt ({dur})", severity="information", timeout=4)
+            self._set_status(session, f"✔ {record.title} · {dur}")
+            self.notify(f"{where}{record.title} – erledigt ({dur})", severity="information", timeout=4)
         elif record.status == "cancelled":
             mascot.set_state("idle")
-            topbar.set_status(f"■ {record.title} abgebrochen")
-            self.notify(f"{record.title} abgebrochen", severity="warning", timeout=4)
+            self._set_status(session, f"■ {record.title} abgebrochen")
+            self.notify(f"{where}{record.title} abgebrochen", severity="warning", timeout=4)
         else:
             mascot.set_state("error")
-            topbar.set_status(f"✖ {record.title}: {record.message}")
-            self.notify(record.message, title=record.title, severity="error", timeout=10)
+            self._set_status(session, f"✖ {record.title}: {record.message}")
+            self.notify(record.message, title=f"{where}{record.title}", severity="error", timeout=10)
 
     def action_cancel_run(self) -> None:
         if self._worker and self._busy:
@@ -528,7 +690,10 @@ class CremeApp(App[int]):
 
     def _refresh_history(self) -> None:
         self.history = self.history[-200:]
-        table = self._q("#history", DataTable)
+        for session in self.sessions():
+            self._fill_history(session.query_one("#history", DataTable))
+
+    def _fill_history(self, table: DataTable) -> None:
         table.clear()
         for rec in reversed(self.history):
             table.add_row(
@@ -553,6 +718,10 @@ class CremeApp(App[int]):
     # ------------------------------------------------------------------ Plugins & Hilfe
 
     def _refresh_plugins_info(self) -> None:
+        for session in self.sessions():
+            self._fill_plugins_info(session)
+
+    def _fill_plugins_info(self, session: SessionView) -> None:
         md = ["## Geladene Plugins", ""]
         for loaded in self.registry.plugins.values():
             p = loaded.plugin
@@ -579,7 +748,7 @@ class CremeApp(App[int]):
             f"- Eigene Plugins: `{paths.user_plugin_dir()}`",
             f"- Logs & Verlauf: `{paths.log_dir()}`",
         ]
-        self._q("#plugins-info", Markdown).update("\n".join(md))
+        session.query_one("#plugins-info", Markdown).update("\n".join(md))
 
     def action_help(self) -> None:
         md = [
@@ -593,6 +762,8 @@ class CremeApp(App[int]):
             "| Ctrl+T | Theme wechseln |",
             "| Esc | Laufenden Befehl abbrechen / Dialog schliessen |",
             "| Ctrl+L | Ausgabe leeren |",
+            "| Ctrl+N | Neue Sitzung (parallel arbeiten, während ein Befehl läuft) |",
+            "| Klick auf Tab / × | Sitzung wechseln / schliessen (Tabs ab zwei Sitzungen) |",
             "| Tab | Fokus wechseln (Baum → Tabs → Ausgabe) |",
             "| F1 | Diese Hilfe |",
             "| Ctrl+Q | Beenden |",

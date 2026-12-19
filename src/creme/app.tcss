@@ -17,7 +17,30 @@ Screen {
 #clock { width: auto; color: $text-muted; }
 
 /* ---------------------------------------------------------------- Seitenleiste */
-#body { height: 1fr; }
+#sessions { height: 1fr; }
+.session { height: 1fr; }
+
+/* ---------------------------------------------------------------- Sitzungs-Tabs (ab 2 Sitzungen) */
+#session-bar {
+    height: 1;
+    background: $panel;
+}
+.session-tab {
+    width: auto;
+    height: 1;
+    padding: 0 0 0 1;
+    margin-right: 1;
+    background: $surface;
+}
+.session-tab:hover { background: $boost; }
+.session-tab.-active {
+    background: $background;
+    border-left: outer $primary;
+    padding-left: 0;
+}
+.session-label { width: auto; padding-right: 1; }
+.session-close { width: 3; content-align: center middle; color: $text-muted; }
+.session-close:hover { color: $error; background: $error 20%; text-style: bold; }
 
 #sidebar {
     width: 36;

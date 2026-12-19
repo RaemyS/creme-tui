@@ -82,3 +82,15 @@ def test_splash(snap_compare, make_app, phase):
         await pilot.pause()
     from creme.ui import splash
     assert snap_compare(make_app(splash=True), terminal_size=SIZE, run_before=run_before)
+
+
+def test_two_sessions_with_tabs(snap_compare, make_app):
+    """Ab zwei Sitzungen erscheinen Tabs zwischen Titelleiste und Panels."""
+    async def run_before(pilot):
+        await pilot.press("ctrl+n")
+        await pilot.pause()
+        pilot.app.sessions()[0].title = "Notes holen"
+        pilot.app.sessions()[0].outcome = "ok"
+        pilot.app.query_one("#session-bar").relabel()
+        await pilot.pause()
+    assert snap_compare(make_app(), terminal_size=SIZE, run_before=run_before)

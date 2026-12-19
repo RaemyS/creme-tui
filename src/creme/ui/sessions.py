@@ -1,0 +1,152 @@
+"""Sitzungen: mehrere unabhängige Arbeitsbereiche, umschaltbar über Tabs.
+
+Jede Sitzung (``SessionView``) hat ihre eigene Befehlsliste, Ausgabe, Verlauf-Ansicht und ihr
+eigenes Maskottchen und kann einen eigenen Befehl ausführen. So läuft z.B. ein langer Befehl in
+Sitzung 1 weiter, während in Sitzung 2 etwas anderes erledigt wird.
+
+Die Tab-Leiste (``SessionBar``) erscheint erst ab zwei Sitzungen. Klick auf einen Tab wechselt,
+Klick auf ``×`` schliesst.
+"""
+
+from __future__ import annotations
+
+from rich.text import Text
+from textual import events
+from textual.app import ComposeResult
+from textual.containers import Horizontal, Vertical
+from textual.message import Message
+from textual.widgets import DataTable, Markdown, Static, TabbedContent, TabPane
+
+from creme.api import Mascot
+from creme.ui.widgets import CommandMenu, MascotView, OutputView, theme_style
+
+MAX_SESSIONS = 9
+TITLE_WIDTH = 20
+OUTCOME_MARK = {"ok": "✔", "error": "✖", "cancelled": "■"}
+SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+
+class SessionView(Horizontal):
+    """Ein Arbeitsbereich mit eigenem Zustand (läuft gerade ein Befehl? welcher?)."""
+
+    def __init__(self, number: int, mascot: Mascot | None, animations: bool = True) -> None:
+        super().__init__(id=f"session-{number}", classes="session")
+        self.number = number
+        self.mascot = mascot
+        self.animations = animations
+        self.busy = False
+        self.worker = None
+        self.closing = False
+        self.title = ""                  # zuletzt gestarteter Befehl
+        self.status = "bereit"           # Statuszeile, wenn diese Sitzung aktiv ist
+        self.status_busy = False
+        self.outcome: str | None = None  # Ergebnis, das im Hintergrund fertig wurde (noch ungesehen)
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="sidebar"):
+            yield Static("BEFEHLE", classes="section-title")
+            yield CommandMenu()
+            yield MascotView(self.mascot, animations=self.animations)
+        with Vertical(id="main"):
+            yield Static(id="detail")
+            with TabbedContent(id="tabs"):
+                with TabPane("Ausgabe", id="tab-output"):
+                    yield OutputView()
+                with TabPane("Verlauf", id="tab-history"):
+                    yield DataTable(id="history", cursor_type="row", zebra_stripes=True)
+                with TabPane("Plugins", id="tab-plugins"):
+                    yield Markdown(id="plugins-info")
+
+    def label(self, position: int, tick: int = 0) -> str:
+        """Tab-Beschriftung, z.B. ``2 ⠹ Notes holen`` oder ``1 ✔ Status``."""
+        title = self.title or "Neue Sitzung"
+        if len(title) > TITLE_WIDTH:
+            title = title[: TITLE_WIDTH - 1] + "…"
+        if self.busy:
+            mark = SPINNER[tick % len(SPINNER)] if self.animations else "…"
+        else:
+            mark = OUTCOME_MARK.get(self.outcome or "", "")
+        return f"{position} {mark} {title}" if mark else f"{position} {title}"
+
+
+class SessionClose(Static):
+    """Das ``×`` in einem Tab."""
+
+    def __init__(self, number: int) -> None:
+        super().__init__("×", classes="session-close")
+        self.number = number
+
+    def on_click(self, event: events.Click) -> None:
+        event.stop()
+        self.post_message(SessionBar.CloseRequested(self.number))
+
+
+class SessionTab(Horizontal):
+    def __init__(self, number: int) -> None:
+        super().__init__(classes="session-tab", id=f"session-tab-{number}")
+        self.number = number
+
+    def compose(self) -> ComposeResult:
+        yield Static(classes="session-label")
+        yield SessionClose(self.number)
+
+    def on_click(self, event: events.Click) -> None:
+        event.stop()
+        self.post_message(SessionBar.Selected(self.number))
+
+
+class SessionBar(Horizontal):
+    """Tab-Leiste der Sitzungen, nur sichtbar ab zwei Sitzungen."""
+
+    class Selected(Message):
+        def __init__(self, number: int) -> None:
+            super().__init__()
+            self.number = number
+
+    class CloseRequested(Message):
+        def __init__(self, number: int) -> None:
+            super().__init__()
+            self.number = number
+
+    def __init__(self, animations: bool = True) -> None:
+        super().__init__(id="session-bar")
+        self.animations = animations
+        self.tick = 0
+        self.sessions: list[SessionView] = []
+        self.active: int | None = None
+        self.display = False
+
+    def on_mount(self) -> None:
+        if self.animations:
+            self.set_interval(0.15, self._spin)
+
+    def _spin(self) -> None:
+        if any(s.busy for s in self.sessions):
+            self.tick += 1
+            self.relabel()
+
+    async def show_sessions(self, sessions: list[SessionView], active: int) -> None:
+        """Tabs an die offenen Sitzungen anpassen (hinzufügen, entfernen, beschriften)."""
+        self.sessions, self.active = sessions, active
+        wanted = [s.number for s in sessions]
+        for tab in list(self.query(SessionTab)):
+            if tab.number not in wanted:
+                await tab.remove()
+        have = {t.number for t in self.query(SessionTab)}
+        for number in wanted:
+            if number not in have:
+                await self.mount(SessionTab(number))
+        self.display = len(sessions) >= 2
+        self.relabel()
+
+    def relabel(self) -> None:
+        for pos, session in enumerate(self.sessions, 1):
+            try:
+                tab = self.query_one(f"#session-tab-{session.number}", SessionTab)
+            except Exception:  # noqa: BLE001 – Tab wird gerade aufgebaut
+                continue
+            active = session.number == self.active
+            tab.set_class(active, "-active")
+            style = theme_style(self, "error" if session.outcome == "error" else
+                                "foreground" if active else "text-muted", bold=active)
+            tab.query_one(".session-label", Static).update(Text(session.label(pos, self.tick), style))
