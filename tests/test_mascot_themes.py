@@ -11,7 +11,7 @@ from creme.config import Config
 from creme.testing import check_plugin
 
 THEMES = ["faultier", "spaghetti", "teekanne", "einhorn", "island", "australien", "neuseeland", "thisisfine",
-          "schottland", "lappland", "malediven", "norwegen"]
+          "schottland", "lappland", "malediven", "norwegen", "palast"]
 
 
 @pytest.mark.parametrize("module", THEMES)
@@ -43,7 +43,7 @@ def test_all_four_families_registered():
     ("faultier", "Mojito"), ("spaghetti", "Arrr!"), ("teekanne", "HTTP 418"), ("einhorn", "Regenbogen"),
     ("island", "Strokkur"), ("australien", "Nazis"), ("neuseeland", "Frucht"),
     ("thisisfine", "okay"), ("schottland", "Sonnenbrand"), ("lappland", "kalt"),
-    ("malediven", "ausgespuckt"), ("norwegen", "Knochen"),
+    ("malediven", "ausgespuckt"), ("norwegen", "Knochen"), ("palast", "PEW PEW"),
 ])
 def test_every_mascot_has_a_rare_special(module, quip):
     mascot = importlib.import_module(f"creme.plugins.{module}").MASCOT
@@ -249,3 +249,23 @@ def test_flies_buzz_around_the_stockfish():
     idle = norwegen.MASCOT.frames["idle"]
     assert len(set(idle)) > 8                                   # Fliegen bewegen sich
     assert all(norwegen.PALETTE["f"] in f for f in idle)
+
+
+def test_countess_zaps_the_red_dot_with_laser_eyes():
+    from creme.plugins import palast
+    frames = palast.MASCOT.special.frames
+    dot, beam, crown, ruby = (palast.PALETTE[k] for k in "dLYR")
+    assert dot in frames[0] and beam not in frames[0]           # der freche Punkt taucht auf
+    zapped = [i for i, f in enumerate(frames) if beam in f]
+    assert zapped                                               # Laser aus den Augen …
+    assert all(dot not in f for f in frames[max(zapped) + 1:])  # … danach ist der Punkt weg
+    assert all(crown in f and ruby in f for f in frames)        # Diadem sitzt immer
+    normal = [f for fs in palast.MASCOT.frames.values() for f in fs]
+    assert not any(beam in f or dot in f for f in normal)
+
+
+def test_laser_line_reaches_its_target():
+    from creme.plugins import palast
+    pts = palast.line(5, 10, 12, 20)
+    assert pts[0] == (5, 10) and pts[-1] == (12, 20)
+    assert all(abs(a[0] - b[0]) <= 1 and abs(a[1] - b[1]) <= 1 for a, b in zip(pts, pts[1:]))

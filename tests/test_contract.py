@@ -22,7 +22,7 @@ def _registry(tmp_path_factory=None):
     return REGISTRY
 
 
-BUILTIN = ["australien", "einhorn", "faultier", "island", "lappland", "malediven", "neuseeland", "norwegen", "obsidian", "schottland",
+BUILTIN = ["australien", "einhorn", "faultier", "island", "lappland", "malediven", "neuseeland", "norwegen", "obsidian", "palast", "schottland",
            "spaghetti", "system", "teekanne", "thisisfine"]
 
 
