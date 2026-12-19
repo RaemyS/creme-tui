@@ -1,6 +1,9 @@
 """Selbst-Update über git: prüft im Hintergrund, ob origin/main neuer ist, und holt die Änderungen.
 
 Funktioniert nur, wenn creme aus einem git-Klon läuft (``uv tool install --editable``).
+Zusätzlich werden die Git-Repos im Benutzer-Plugin-Ordner geprüft (Sammlungen wie ``common``,
+siehe :func:`creme.paths.plugin_collections`): Hat ihr Upstream-Branch neue Commits, holt
+derselbe Update-Befehl sie mit ``git pull --ff-only``.
 Die Prüfung wirft nie: Ohne Netz, ohne git oder auf einem anderen Branch gibt es einfach
 kein Update-Angebot. Das Update selbst ist ein normaler :class:`Command` und läuft deshalb
 über den Runner (Ausgabe, Log, Verlauf, Abbruch mit Esc).
@@ -17,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import creme
+from creme import paths
 from creme.api import Command, CommandContext, CommandError, Plugin, UpdateStatus
 from creme.logs import get_logger
 
@@ -37,6 +41,17 @@ class UpdateInfo:
     repo: Path
     branch: str
     commits: list[str] = field(default_factory=list)  # Betreffzeilen, neueste zuerst
+
+
+@dataclass
+class PluginRepoUpdate:
+    """Neue Commits im Upstream eines Plugin-Repos (eine Sammlung oder der Plugin-Ordner selbst)."""
+    name: str
+    repo: Path
+    commits: list[str] = field(default_factory=list)  # Betreffzeilen, neueste zuerst
+
+
+MAIN_FOLDER = "Plugin-Ordner"  # Name, wenn der Hauptordner selbst ein Git-Repo ist
 
 
 def find_repo() -> Path | None:
@@ -108,20 +123,109 @@ async def check_status(repo: Path | None, branch: str = BRANCH,
     return UpdateInfo(repo, branch, commits), UpdateStatus(commits=commits)
 
 
-def make_command(info: UpdateInfo) -> Command:
-    """Befehl „creme aktualisieren“ für ein gefundenes Update (wird nur dann angezeigt)."""
-    n = len(info.commits)
-    plugin = Plugin(id="creme", name="Update verfügbar", description="Neue creme-Version im git-Repo.",
-                    icon="⬆", version=creme.__version__)
-    preview = "; ".join(info.commits[:3]) + (" …" if n > 3 else "")
-    description = (f"Holt {n} neue Änderung{'en' if n != 1 else ''} von origin/{info.branch} "
-                   f"(git pull --ff-only) und bietet danach einen Neustart an. Neu: {preview}")
+def plugin_repos(folder: Path | None = None) -> list[tuple[str, Path]]:
+    """Git-Repos unter den eigenen Plugins als (Name, Ordner): der Hauptordner, falls er selbst eins
+    ist, und jede Sammlung mit ``.git``."""
+    folder = folder or paths.user_plugin_dir()
+    found = [(MAIN_FOLDER, folder)] if (folder / ".git").exists() else []
+    found += [(c.name, c) for c in paths.plugin_collections(folder) if (c / ".git").exists()]
+    return found
 
-    @plugin.command("update", "creme aktualisieren", description, aliases=["update", "pull"])
+
+async def check_plugin_repo(name: str, repo: Path,
+                            timeout: float = FETCH_TIMEOUT) -> tuple[PluginRepoUpdate | None, str | None]:
+    """Fetch vom Upstream des aktuellen Branchs. Liefert (Update oder None, Problem oder None). Wirft nie."""
+    code, upstream = await _git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if code or "/" not in upstream:
+        return None, f"{name}: kein Upstream-Branch (in {repo} „git branch -u origin/main“ ausführen)"
+    remote = upstream.split("/", 1)[0]
+    code, _ = await _git(repo, "fetch", "--quiet", remote, timeout=timeout)
+    if code:
+        return None, f"{name}: {remote} nicht erreichbar (Netzwerk/VPN prüfen, Details in creme.log)"
+    code, out = await _git(repo, "log", "--format=%s", "HEAD..@{u}")
+    commits = [line for line in out.splitlines() if line.strip()] if not code else []
+    if not commits:
+        log.info("Plugins %s sind aktuell (%s)", name, upstream)
+        return None, None
+    log.info("Plugin-Update %s: %d neue Commits auf %s", name, len(commits), upstream)
+    return PluginRepoUpdate(name, repo, commits), None
+
+
+async def check_plugins(folder: Path | None = None,
+                        timeout: float = FETCH_TIMEOUT) -> tuple[list[PluginRepoUpdate], list[str]]:
+    """Alle Plugin-Repos parallel prüfen: (gefundene Updates, Probleme). Wirft nie."""
+    try:
+        repos = plugin_repos(folder)
+        results = await asyncio.gather(*(check_plugin_repo(n, r, timeout) for n, r in repos))
+    except Exception as exc:  # noqa: BLE001 – Update-Prüfung ist nie ein Grund für Fehler
+        log.exception("Prüfung der Plugin-Repos fehlgeschlagen")
+        return [], [f"Plugin-Repos nicht prüfbar: {exc}"]
+    return [u for u, _ in results if u], [p for _, p in results if p]
+
+
+def plugin_status(status: UpdateStatus, updates: list[PluginRepoUpdate], problems: list[str]) -> UpdateStatus:
+    """Ergänzt das Ergebnis der creme-Prüfung um die Plugin-Repos."""
+    status.plugins = {u.name: list(u.commits) for u in updates}
+    status.plugin_problems = list(problems)
+    return status
+
+
+def update_title(info: UpdateInfo | None, plugins: list[PluginRepoUpdate]) -> str:
+    if info is not None and plugins:
+        return "creme und Plugins aktualisieren"
+    return "creme aktualisieren" if info is not None else "Plugins aktualisieren"
+
+
+def make_command(info: UpdateInfo | None, plugins: list[PluginRepoUpdate] | None = None) -> Command:
+    """Update-Befehl für gefundene Updates von creme und/oder Plugin-Repos (wird nur dann angezeigt)."""
+    plugins = list(plugins or [])
+    parts = []
+    if info is not None:
+        n = len(info.commits)
+        preview = "; ".join(info.commits[:3]) + (" …" if n > 3 else "")
+        parts.append(f"Holt {n} neue Änderung{'en' if n != 1 else ''} von origin/{info.branch} "
+                     f"(git pull --ff-only). Neu: {preview}.")
+    if plugins:
+        listing = ", ".join(f"{u.name} ({len(u.commits)})" for u in plugins)
+        parts.append(f"Aktualisiert die Plugin-Repos {listing} mit git pull --ff-only.")
+    parts.append("Bietet danach einen Neustart an.")
+    plugin = Plugin(id="creme", name="Update verfügbar", description="Neue Version von creme oder Plugins.",
+                    icon="⬆", version=creme.__version__)
+
+    @plugin.command("update", update_title(info, plugins), " ".join(parts), aliases=["update", "pull"])
     async def update(ctx: CommandContext) -> None:
-        await pull(ctx, info.repo, info.branch)
+        done = 0
+        for upd in plugins:
+            done += await pull_plugins(ctx, upd)
+        if plugins and not done and info is None:
+            raise CommandError("Kein Plugin-Repo aktualisiert – nichts geändert.",
+                               hint="Meldungen oben beachten (lokale Änderungen oder abweichender Stand).")
+        if info is not None:
+            await pull(ctx, info.repo, info.branch)
 
     return plugin.commands[0]
+
+
+async def pull_plugins(ctx: CommandContext, upd: PluginRepoUpdate) -> bool:
+    """git pull --ff-only in einem Plugin-Repo. Fehler werden gemeldet, brechen aber nicht ab."""
+    repo = upd.repo
+    ctx.step(f"Plugins „{upd.name}“ aktualisieren …")
+    head = await ctx.run(["git", "rev-parse", "HEAD"], cwd=repo, quiet=True, timeout=30, check=False, env=GIT_ENV)
+    result = await ctx.run(["git", "pull", "--ff-only"], cwd=repo, timeout=PULL_TIMEOUT, env=GIT_ENV,
+                           check=False, quiet=True)
+    if not result.ok:
+        reason = (result.stderr.strip().splitlines() or ["unbekannter Fehler"])[-1]
+        ctx.warn(f"{upd.name}: git pull fehlgeschlagen – nichts geändert ({reason}).")
+        ctx.info(f"Tipp: In {repo} lokale Änderungen committen oder verwerfen bzw. den Stand bereinigen.")
+        return False
+    new = await ctx.run(["git", "rev-parse", "HEAD"], cwd=repo, quiet=True, timeout=30, check=False, env=GIT_ENV)
+    if head.ok and new.ok and head.stdout.strip() != new.stdout.strip():
+        news = await ctx.run(["git", "log", "--format=%h %s", f"{head.stdout.strip()}..{new.stdout.strip()}"],
+                             cwd=repo, quiet=True, timeout=30, check=False, env=GIT_ENV)
+        for line in news.stdout.splitlines():
+            ctx.out(f"  {line}")
+    ctx.success(f"Plugins „{upd.name}“ sind aktualisiert.")
+    return True
 
 
 async def pull(ctx: CommandContext, repo: Path, branch: str = BRANCH) -> None:
@@ -129,7 +233,7 @@ async def pull(ctx: CommandContext, repo: Path, branch: str = BRANCH) -> None:
     dirty = await ctx.run(["git", "status", "--porcelain", "--untracked-files=no"],
                           cwd=repo, quiet=True, timeout=30, env=GIT_ENV)
     if dirty.stdout.strip():
-        raise CommandError("Lokale Änderungen im creme-Repo – Update abgebrochen.",
+        raise CommandError("Lokale Änderungen im creme-Repo – creme-Update abgebrochen.",
                            hint=f"In {repo} committen oder stashen, dann erneut versuchen.")
     old = (await ctx.run(["git", "rev-parse", "HEAD"], cwd=repo, quiet=True, timeout=30)).stdout.strip()
     ctx.step(f"Hole Änderungen von origin/{branch} …")

@@ -9,6 +9,8 @@ eigenes Git-Repo (z.B. `common\` für alle Geräte, `personal-desktop\` nur für
 Plugins werden genauso geladen, zusammen ergeben sie die eigenen Plugins. Ordner wie `tests`
 oder `__pycache__` sind nie Sammlungen. Ein neues Plugin gehört in genau eine Sammlung; Tests
 liegen in deren `tests\`. Plugin-IDs müssen über alle Sammlungen hinweg eindeutig sein.
+Ein neues Repo als Sammlung klonen: Ctrl+P → „Plugin-Repo hinzufügen“. Sammlungen mit Git-Repo
+prüft und aktualisiert die Update-Suche von creme mit (`git pull --ff-only`).
 
 ## Rahmenbedingungen
 

@@ -55,6 +55,11 @@ def _save_state(state: dict[str, Any]) -> None:
         log.exception("Zustand konnte nicht gespeichert werden")
 
 
+
+async def _none() -> None:
+    """Platzhalter für asyncio.gather, wenn creme nicht aus einem git-Klon läuft."""
+    return None
+
 class CremeApp(App[int]):
     CSS_PATH = "app.tcss"
     TITLE = "creme"
@@ -444,25 +449,30 @@ class CremeApp(App[int]):
 
     @work(exclusive=True, group="update", exit_on_error=False)
     async def _check_updates(self) -> None:
-        """Hintergrund-Prüfung: Ist origin/main neuer, erscheint „creme aktualisieren“ zuoberst."""
+        """Hintergrund-Prüfung von creme (origin/main) und den Git-Repos im Plugin-Ordner.
+
+        Gibt es Neues, erscheint „creme aktualisieren“ bzw. „Plugins aktualisieren“ zuoberst.
+        """
         try:
             repo = updater.find_repo()
-            info = await updater.check(repo) if repo else None
-            if info is None:
+            info, (plugins, _problems) = await asyncio.gather(
+                updater.check(repo) if repo else _none(), updater.check_plugins())
+            if info is None and not plugins:
                 return
-            cmd = self._offer_update(info)
-            self._ach("update.offered", commits=len(info.commits))
-            n = len(info.commits)
+            cmd = self._offer_update(info, plugins)
+            n = len(info.commits if info else []) + sum(len(u.commits) for u in plugins)
+            self._ach("update.offered", commits=n)
             self.notify(f"{n} neue Änderung{'en' if n != 1 else ''} – oben in der Liste „{cmd.title}“.",
                         title="Update verfügbar", timeout=8)
         except Exception:  # noqa: BLE001 – Update-Prüfung ist nie ein Grund für Fehler
             log.exception("Update-Prüfung fehlgeschlagen")
 
-    def _offer_update(self, info: updater.UpdateInfo) -> Command:
-        """„creme aktualisieren“ zuoberst in allen Befehlslisten und in Ctrl+P anbieten."""
+    def _offer_update(self, info: updater.UpdateInfo | None,
+                      plugins: list[updater.PluginRepoUpdate] | None = None) -> Command:
+        """Update-Eintrag zuoberst in allen Befehlslisten und in Ctrl+P anbieten."""
         if self._update is not None:
             self.registry.commands.pop(self._update.full_id, None)
-        self._update = cmd = updater.make_command(info)
+        self._update = cmd = updater.make_command(info, plugins)
         self.registry.commands[cmd.full_id] = cmd
         for session in self.sessions():
             session.query_one(CommandMenu).populate(self.registry, cmd)
@@ -471,10 +481,11 @@ class CremeApp(App[int]):
 
     async def _updates_for_plugin(self) -> UpdateStatus:
         """``ctx.check_for_updates()``: manuelle Prüfung, z.B. über „Nach Updates prüfen“."""
-        info, status = await updater.check_status(updater.find_repo())
-        if info is not None:
-            self._offer_update(info)
-        return status
+        (info, status), (plugins, problems) = await asyncio.gather(
+            updater.check_status(updater.find_repo()), updater.check_plugins())
+        if info is not None or plugins:
+            self._offer_update(info, plugins)
+        return updater.plugin_status(status, plugins, problems)
 
     async def _after_update(self) -> None:
         """Nach erfolgreichem Update: Eintrag entfernen und Neustart anbieten (im Worker)."""
@@ -484,7 +495,7 @@ class CremeApp(App[int]):
             for session in self.sessions():
                 session.query_one(CommandMenu).populate(self.registry)
         if await self.push_screen_wait(ConfirmDialog(
-                "Neu starten?", "creme wurde aktualisiert. Die Änderungen wirken erst nach einem "
+                "Neu starten?", "Das Update ist da. Die Änderungen wirken erst nach einem "
                                 "Neustart. Jetzt neu starten?")):
             log.info("Neustart nach Update")
             self.exit(return_code=updater.RESTART_CODE)

@@ -23,6 +23,12 @@ Läuft creme aus dem git-Klon (wie oben), prüft es beim Start im Hintergrund, o
 neuer ist. Dann steht **„creme aktualisieren“** hervorgehoben zuoberst in der Befehlsliste. Der Befehl
 führt `git pull --ff-only` aus (bei lokalen Änderungen bricht er ab) und bietet danach einen Neustart an.
 Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.toml` mit `[update] check = false`.
+
+Ebenso geprüft werden die **Git-Repos im Plugin-Ordner** (jede Sammlung mit `.git`, gegen ihren
+Upstream-Branch). Haben sie neue Commits, heisst der Eintrag „Plugins aktualisieren“ bzw.
+„creme und Plugins aktualisieren“. Ein Plugin-Repo mit lokalen Änderungen oder abweichendem Stand
+wird übersprungen und gemeldet, die übrigen werden trotzdem aktualisiert. „Nach Updates prüfen“
+(System) listet alles einzeln auf, auch Repos ohne Upstream oder ohne Verbindung.
 Ändern sich die Abhängigkeiten (`pyproject.toml`, `uv.lock`), weist creme darauf hin, dass
 `uv tool install --editable . --force` nötig ist.
 
@@ -47,7 +53,7 @@ Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.t
 | Plugin | Befehle |
 |---|---|
 | ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im creme-Repo oder in einer Sammlung dieses Clients. Ist die Sammlung ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
-| ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen |
+| ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen, Nach Updates prüfen (creme und Plugin-Repos), Plugin-Repo hinzufügen (klont ein Git-Repo als neue Sammlung) |
 | ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
 
 **Coding** (Repo wählen, IDE und Coding-Agent starten, Worktrees, F8), **Obsidian Notes**

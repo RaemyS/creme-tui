@@ -313,3 +313,117 @@ async def test_manual_check_in_app_offers_update_entry(make_app, creme_repos, mo
         assert [o.id for o in app._q(CommandMenu)._options].count(updater.UPDATE_ID) == 1
         assert "Neue Funktion" in "\n".join(str(p) for _k, p in app._q(OutputView)._entries)
         assert app.history[-1].status == "ok"
+
+
+# --------------------------------------------------------------------------- Plugin-Repos
+
+
+@pytest.fixture
+def plugin_repos(tmp_path, creme_home):
+    """Sammlung „common“ als Klon eines Remotes (plus 'dev'-Klon), dazu „lokal“ ohne Upstream."""
+    remote = tmp_path / "common.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    folder = creme_home / "plugins"
+    common, dev = folder / "common", tmp_path / "common-dev"
+    git(tmp_path, "clone", "-q", str(remote), str(common))
+    _identity(common)
+    git(common, "checkout", "-q", "-b", "main")
+    commit(common, "theme.py", "x = 1\n", "init")
+    git(common, "push", "-q", "-u", "origin", "main")
+    git(tmp_path, "clone", "-q", str(remote), str(dev))
+    _identity(dev)
+    lokal = folder / "lokal"
+    lokal.mkdir()
+    git(lokal, "init", "-q", "-b", "main")
+    (folder / "ohne-git").mkdir()
+    return folder, common, dev
+
+
+def test_plugin_repos_lists_git_collections_and_main_folder(plugin_repos):
+    folder, common, _ = plugin_repos
+    assert updater.plugin_repos(folder) == [("common", common), ("lokal", folder / "lokal")]
+    git(folder, "init", "-q")
+    assert updater.plugin_repos(folder)[0] == (updater.MAIN_FOLDER, folder)
+
+
+async def test_check_plugins_reports_new_commits_and_problems(plugin_repos, tmp_path):
+    folder, common, dev = plugin_repos
+    assert await updater.check_plugins(folder) == ([], ["lokal: kein Upstream-Branch (in "
+                                                        f"{folder / 'lokal'} „git branch -u origin/main“ ausführen)"])
+    publish(dev, ("neu.py", "y = 2\n", "Neues Theme"))
+    updates, problems = await updater.check_plugins(folder)
+    assert [(u.name, u.commits) for u in updates] == [("common", ["Neues Theme"])] and len(problems) == 1
+    git(common, "remote", "set-url", "origin", str(tmp_path / "weg.git"))
+    updates, problems = await updater.check_plugins(folder)
+    assert updates == [] and any("common: origin nicht erreichbar" in p for p in problems)
+
+
+async def test_check_plugins_never_raises(monkeypatch):
+    def boom(_folder=None):
+        raise RuntimeError("kaputt")
+    monkeypatch.setattr(updater, "plugin_repos", boom)
+    assert await updater.check_plugins() == ([], ["Plugin-Repos nicht prüfbar: kaputt"])
+
+
+def test_plugin_command_titles_and_status(tmp_path):
+    upd = updater.PluginRepoUpdate("common", tmp_path, ["a", "b"])
+    assert updater.make_command(None, [upd]).title == "Plugins aktualisieren"
+    both = updater.make_command(updater.UpdateInfo(tmp_path, "main", ["c"]), [upd])
+    assert both.title == "creme und Plugins aktualisieren" and "common (2)" in both.description
+    assert updater.make_command(updater.UpdateInfo(tmp_path, "main", ["c"])).title == "creme aktualisieren"
+    status = updater.plugin_status(updater.UpdateStatus(), [upd], ["x"])
+    assert status.plugins == {"common": ["a", "b"]} and status.plugin_problems == ["x"] and status.available
+
+
+async def test_plugin_update_pulls_and_reports(plugin_repos):
+    folder, common, dev = plugin_repos
+    publish(dev, ("neu.py", "y = 2\n", "Neues Theme"))
+    updates, _ = await updater.check_plugins(folder)
+    res = await run_command(updater.make_command(None, updates).plugin, "update")
+    assert res.ok and (common / "neu.py").exists()
+    assert res.has("out", "Neues Theme") and res.has("success", "„common“ sind aktualisiert")
+
+
+async def test_plugin_update_failure_is_reported(plugin_repos):
+    folder, common, dev = plugin_repos
+    publish(dev, ("theme.py", "x = 2\n", "remote"))
+    updates, _ = await updater.check_plugins(folder)
+    commit(common, "theme.py", "x = 3\n", "lokal")  # abweichender Stand: kein Fast-Forward
+    res = await run_command(updater.make_command(None, updates).plugin, "update")
+    assert res.status == "error" and "Kein Plugin-Repo aktualisiert" in res.message
+    assert res.has("warn", "common: git pull fehlgeschlagen")
+
+
+async def test_plugin_failure_does_not_block_creme_update(plugin_repos, creme_repos):
+    folder, common, dev = plugin_repos
+    installed, creme_dev = creme_repos
+    publish(dev, ("theme.py", "x = 2\n", "remote"))
+    publish(creme_dev, ("a.txt", "a", "creme neu"))
+    updates, _ = await updater.check_plugins(folder)
+    commit(common, "theme.py", "x = 3\n", "lokal")
+    cmd = updater.make_command(updater.UpdateInfo(installed, "main", ["creme neu"]), updates)
+    res = await run_command(cmd.plugin, "update")
+    assert res.ok and (installed / "a.txt").exists() and res.has("warn", "common: git pull fehlgeschlagen")
+
+
+async def test_app_offers_plugin_update(make_app, plugin_repos, monkeypatch):
+    _folder, common, dev = plugin_repos
+    publish(dev, ("neu.py", "y = 2\n", "Neues Theme"))
+    monkeypatch.setattr(updater, "find_repo", lambda: None)
+    app = make_app(update={"check": True})
+    async with app.run_test(size=(110, 40)) as pilot:
+        for _ in range(200):
+            await pilot.pause(0.05)
+            if app._update is not None:
+                break
+        assert app._update is not None and app._update.title == "Plugins aktualisieren"
+        status = await app._updates_for_plugin()
+        assert status.plugins == {"common": ["Neues Theme"]} and not status.checked
+        app.request_run(updater.UPDATE_ID)
+        for _ in range(200):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, ConfirmDialog):
+                break
+        assert isinstance(app.screen, ConfirmDialog) and (common / "neu.py").exists()
+        await pilot.press("n")
+        await wait_idle(app, pilot)

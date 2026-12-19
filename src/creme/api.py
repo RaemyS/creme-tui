@@ -499,7 +499,7 @@ Clipboard = Callable[[str], Awaitable[bool]]
 
 @dataclass
 class UpdateStatus:
-    """Ergebnis von ``ctx.check_for_updates()`` (additiv ergänzt).
+    """Ergebnis von ``ctx.check_for_updates()`` (additiv ergänzt, ``plugins`` später ebenfalls).
 
     ``reason`` ist gesetzt, wenn gar nicht geprüft werden konnte (z.B. kein git-Klon, anderer
     Branch, kein Netz), ``hint`` sagt dann, was zu tun ist. Sonst enthält ``commits`` die neuen
@@ -509,14 +509,20 @@ class UpdateStatus:
     commits: list[str] = field(default_factory=list)
     reason: str = ""
     hint: str = ""
+    # additiv ergänzt: Git-Repos im eigenen Plugin-Ordner (Sammlungen). Name → neue Commits
+    # (nur Repos mit Neuerungen) und Meldungen zu Repos, die nicht geprüft werden konnten.
+    plugins: dict[str, list[str]] = field(default_factory=dict)
+    plugin_problems: list[str] = field(default_factory=list)
 
     @property
     def checked(self) -> bool:
+        """creme selbst konnte geprüft werden (Plugin-Repos: siehe ``plugin_problems``)."""
         return not self.reason
 
     @property
     def available(self) -> bool:
-        return bool(self.commits)
+        """Ein Update ist da – für creme oder mindestens ein Plugin-Repo."""
+        return bool(self.commits) or bool(self.plugins)
 
 
 UpdateChecker = Callable[[], Awaitable[UpdateStatus]]

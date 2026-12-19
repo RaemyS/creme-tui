@@ -1,3 +1,5 @@
+import pytest
+
 from creme import paths
 from creme.plugins.system import plugin
 from creme.testing import run_command
@@ -38,9 +40,21 @@ async def test_check_updates_lists_new_commits():
     res = await run_command(plugin, "updates", updates=UpdateStatus(commits=commits))
     assert res.ok and res.has("info", "12 neue Änderungen")
     assert res.has("out", "Änderung 0") and res.has("out", "Änderung 9") and not res.has("out", "Änderung 10")
-    assert res.has("out", "2 weitere") and res.has("success", "creme aktualisieren")
+    assert res.has("out", "2 weitere") and res.has("success", "Update verfügbar")
     one = await run_command(plugin, "updates", updates=UpdateStatus(commits=["Fix"]))
-    assert one.has("info", "1 neue Änderung:")
+    assert one.has("info", "creme: 1 neue Änderung")
+
+
+async def test_check_updates_lists_plugin_repos_and_problems():
+    from creme.api import UpdateStatus
+    status = UpdateStatus(plugins={"common": ["Neues Theme"]}, plugin_problems=["personal: kein Upstream"])
+    assert status.available
+    res = await run_command(plugin, "updates", updates=status)
+    assert res.ok and res.has("out", "creme ist aktuell") and res.has("info", "Plugins „common“: 1 neue")
+    assert res.has("out", "Neues Theme") and res.has("warn", "kein Upstream") and res.has("success", "Update")
+    only_problem = UpdateStatus(reason="kein git-Klon.", plugin_problems=["common: nicht erreichbar"])
+    res = await run_command(plugin, "updates", updates=only_problem)
+    assert res.ok and res.has("warn", "creme: nicht geprüft") and res.has("success", "siehe Hinweise")
 
 
 async def test_check_updates_not_possible():
@@ -62,3 +76,62 @@ async def test_check_for_updates_never_raises():
     ctx = CommandContext(plugin.commands[0], {}, {}, lambda *_a: None, None, broken)
     status = await ctx.check_for_updates()
     assert not status.checked and "kaputt" in status.reason
+
+
+# ---- Plugin-Repo hinzufügen
+
+from conftest import git  # noqa: E402
+
+from creme import paths  # noqa: E402
+from creme.plugins.system import check_folder_name, repo_folder_name  # noqa: E402
+
+
+def test_repo_folder_name():
+    assert repo_folder_name("https://x.visualstudio.com/p/_git/creme-tui-plugins-common") == "common"
+    assert repo_folder_name("git@github.com:me/themes.git") == "themes"
+    assert repo_folder_name("C:\\repos\\Meine Plugins\\") == "Meine-Plugins"
+    assert check_folder_name("common") is None
+    assert "reserviert" in check_folder_name("tests")
+    assert "kein gültiger" in check_folder_name("..") and "kein gültiger" in check_folder_name("")
+
+
+@pytest.fixture
+def plugin_remote(tmp_path):
+    remote = tmp_path / "creme-tui-plugins-extra.git"
+    work = tmp_path / "work"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    git(tmp_path, "clone", "-q", str(remote), str(work))
+    for key, value in (("user.name", "t"), ("user.email", "t@example.invalid")):
+        git(work, "config", key, value)
+    git(work, "checkout", "-q", "-b", "main")
+    (work / "hallo.py").write_text("x = 1\n")
+    git(work, "add", "hallo.py")
+    git(work, "commit", "-qm", "init")
+    git(work, "push", "-q", "-u", "origin", "main")
+    return remote
+
+
+async def test_plugin_repo_add_clones_into_collection(plugin_remote):
+    res = await run_command(plugin, "plugin-repo-add", params={"url": str(plugin_remote), "folder": ""})
+    target = paths.user_plugin_dir() / "extra"
+    assert res.ok and (target / "hallo.py").is_file() and (target / ".git").exists()
+    assert res.has("info", "hallo") and res.has("success", "„extra“ hinzugefügt")
+    again = await run_command(plugin, "plugin-repo-add", params={"url": str(plugin_remote)})
+    assert again.status == "error" and "gibt es schon" in again.message
+
+
+async def test_plugin_repo_add_warns_about_empty_repo(tmp_path):
+    empty = tmp_path / "leer.git"
+    git(tmp_path, "init", "-q", "--bare", str(empty))
+    res = await run_command(plugin, "plugin-repo-add", params={"url": str(empty), "folder": "leer"})
+    assert res.ok and res.has("warn", "keine Plugins")
+
+
+async def test_plugin_repo_add_errors(tmp_path):
+    res = await run_command(plugin, "plugin-repo-add", params={"url": "  "})
+    assert res.status == "error" and "Keine Repo-URL" in res.message
+    res = await run_command(plugin, "plugin-repo-add", params={"url": str(tmp_path / "x"), "folder": "tests"})
+    assert res.status == "error" and "reserviert" in res.message
+    res = await run_command(plugin, "plugin-repo-add", params={"url": str(tmp_path / "gibts-nicht.git")})
+    assert res.status == "error" and "Klonen fehlgeschlagen" in res.message
+    assert not (paths.user_plugin_dir() / "gibts-nicht").exists()
