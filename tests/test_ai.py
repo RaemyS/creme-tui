@@ -65,7 +65,7 @@ def test_ai_defaults_are_off_and_local_first():
     values = ai.ai_values(None)
     assert values["enabled"] is False
     assert values["order"] == ["strata", "lmstudio"]
-    assert values["local_only"] == ["history"]
+    assert values["local_only"] == ["history", "mascot"]  # Verlauf und Sprüche nie in die Cloud
     assert ai.ai_values({"enabled": True, "unbekannt": 1}) == {**values, "enabled": True}
 
 
@@ -221,8 +221,10 @@ async def test_local_backends_get_room_for_reasoning():
     c, *_ = client({"order": ["strata"], "anthropic_key": "k"}, routes)
     await c.ask("hi", action="mascot")
     c._values()["order"] = ["anthropic"]
-    await c.ask("hi", action="mascot")
-    assert seen == [ai.LOCAL_MIN_TOKENS, ai.action_by_id("mascot").max_tokens]
+    await c.ask("hi", action="command")  # entfernt: Limit der Aktion, kein Zuschlag
+    assert seen == [ai.LOCAL_MIN_TOKENS, ai.action_by_id("command").max_tokens]
+    with pytest.raises(CommandError, match="Kein KI-Backend"):
+        await c.ask("hi", action="mascot")  # Sprüche standardmässig nur lokal
 
 
 async def test_broken_anthropic_answer():

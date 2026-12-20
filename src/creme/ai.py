@@ -90,7 +90,7 @@ ACTIONS: tuple[Action, ...] = (
            local_only=True),
     Action("mascot", "Maskottchen-Sprüche",
            "Spruch nach einem Lauf passend zur Situation. Nur bei Themes mit Persona (Mascot.persona).",
-           max_tokens=60),
+           local_only=True, max_tokens=60),
     Action("plugins", "Anfragen von Plugins",
            "Plugins dürfen die KI lesend fragen (ctx.ask_ai). Ohne Häkchen lehnt creme das ab."),
 )

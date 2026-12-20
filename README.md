@@ -108,7 +108,7 @@ weiterhin über einen Coding-Agent.
 | Fehler erklären | Ctrl+P → „✦ KI Letzten Fehler erklären“ (Hinweis erscheint nach einem Fehler) |
 | Befehle in Alltagssprache | Wunsch in Ctrl+P tippen → zuoberst „✦ KI „…“ als Befehl verstehen“ → Vorschlag im normalen Dialog bestätigen. Ist der Wunsch mehrdeutig, erscheint zuerst eine Auswahl mehrerer Befehle (wählen oder alle verwerfen) |
 | Verlauf auswerten | Ctrl+P → „✦ KI Verlauf auswerten“ (standardmässig nur lokal) |
-| Maskottchen-Sprüche | nach einem Lauf, nur bei Themes mit `Mascot.persona` (z.B. Faultier) |
+| Maskottchen-Sprüche | nach einem Lauf, nur bei Themes mit `Mascot.persona` (z.B. Faultier); standardmässig nur lokal |
 | Anfragen von Plugins | Plugins dürfen per `ctx.ask_ai()` lesend fragen (standardmässig aus) |
 
 Oben rechts zeigt `✦ Backend · Modell (lokal/remote)`, welches Backend erreichbar ist bzw. zuletzt
