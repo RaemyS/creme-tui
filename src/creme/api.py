@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AgentInfo",
+    "AiAnswer",
     "AgentLaunch",
     "Command",
     "CommandContext",
@@ -167,6 +168,9 @@ class Setting:
     # nur 'choice' (genau ein Wert) und 'multi' (Liste von Werten): erlaubte Werte als
     # (Wert, Anzeigetext). Darf eine Funktion sein, wenn die Auswahl erst zur Laufzeit feststeht.
     choices: Choices | Callable[[], Choices] | None = field(default=None, compare=False)
+    # additiv ergänzt: Tab im Einstellungs-Dialog. Hat mindestens eine Einstellung eines Plugins
+    # eine Gruppe, zeigt der Dialog Tabs (Reihenfolge wie das erste Auftreten). Ohne Gruppe: „Allgemein“.
+    group: str = ""
 
     def resolve_choices(self) -> list[tuple[str, str]]:
         raw = self.choices() if callable(self.choices) else (self.choices or ())
@@ -292,6 +296,10 @@ class Mascot:
     frame_quips: dict[str, dict[int, str]] = field(default_factory=dict)
     # Pflicht für eingebaute Maskottchen (creme check meldet das Fehlen): seltener Spezialauftritt
     special: Special | None = None
+    # additiv ergänzt, optional: System-Prompt für Charakter und Ton der Figur. Nur damit (und mit
+    # eingeschalteten KI-Funktionen) erzeugt creme nach einem Lauf passende Sprüche per KI; die
+    # festen ``quips`` bleiben immer der Fallback.
+    persona: str | None = None
 
     def quip_for(self, state: str, frame: int) -> str | None:
         if state == "special":
@@ -528,6 +536,30 @@ class UpdateStatus:
 UpdateChecker = Callable[[], Awaitable[UpdateStatus]]
 
 
+# --------------------------------------------------------------------------- KI (nur lesend)
+
+
+@dataclass(frozen=True)
+class AiAnswer:
+    """Antwort von ``ctx.ask_ai()`` (additiv ergänzt): reiner Text plus Herkunft.
+
+    ``text`` ist ein Vorschlag eines Sprachmodells. Ihn nie als Befehl, Pfad, Code oder
+    Programmargument verwenden, nur anzeigen (oder vom Nutzer bestätigen lassen).
+    """
+
+    text: str
+    backend: str  # Anzeigename, z.B. „strata“
+    model: str
+    local: bool  # True = Daten haben den Rechner nicht verlassen
+
+
+class AiAccess(Protocol):
+    def available(self) -> bool: ...
+
+    async def ask(self, prompt: str, *, system: str = "", max_tokens: int | None = None,
+                  local_only: bool = False) -> AiAnswer: ...
+
+
 # --------------------------------------------------------------------------- Coding-Agents
 
 
@@ -617,6 +649,7 @@ class CommandContext:
         clipboard: Clipboard | None = None,
         updates: UpdateChecker | None = None,
         agents: AgentLauncher | None = None,
+        ai: AiAccess | None = None,
     ) -> None:
         self.command = command
         self.params = params
@@ -625,6 +658,40 @@ class CommandContext:
         self._clipboard = clipboard
         self._updates = updates
         self._agents = agents
+        self._ai = ai
+
+    # ---- KI (nur lesend)
+    def ai_available(self) -> bool:
+        """Darf dieses Plugin die KI fragen? (additiv ergänzt, optional, prüft keine Erreichbarkeit)
+
+        True, wenn der Nutzer die KI-Funktionen und „Anfragen von Plugins“ eingeschaltet hat.
+        Plugins sollten ohne KI genauso funktionieren und sie nur als Zusatz anbieten.
+        """
+        try:
+            return self._ai is not None and bool(self._ai.available())
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def ask_ai(self, prompt: str, *, system: str = "", max_tokens: int | None = None,
+                     local_only: bool = False) -> AiAnswer:
+        """Fragt das eingestellte Sprachmodell, **nur lesend** (additiv ergänzt, optional).
+
+        Liefert eine :class:`AiAnswer` mit reinem Text. creme führt nie etwas aus, was das Modell
+        antwortet, und das Plugin darf es auch nicht: Antwort anzeigen oder vom Nutzer bestätigen
+        lassen, nie als Befehl, Pfad oder Argument verwenden. Für Arbeit, die Dateien ändert, einen
+        Coding-Agent öffnen (``launch_agent``). ``local_only=True`` nutzt nur Backends auf diesem
+        Rechner (z.B. für Inhalte, die ihn nicht verlassen sollen). Backend, Modell und Fallback
+        stellt der Nutzer ein (Ctrl+P → „Einstellungen: KI-Funktionen“).
+
+        Wirft ``CommandError`` mit Hinweis, wenn die KI aus ist, Plugins sie nicht nutzen dürfen
+        oder kein Backend antwortet. Unter ``creme.testing.run_command(..., ai=...)`` antwortet
+        eine Attrappe, die Anfragen stehen in ``CommandResult.ai_prompts``.
+        """
+        if self._ai is None:
+            raise CommandError("KI ist hier nicht verfügbar.", hint="Nur in der laufenden creme-App möglich.")
+        self.step("KI fragen …")
+        answer = await self._ai.ask(str(prompt), system=system, max_tokens=max_tokens, local_only=local_only)
+        return answer
 
     # ---- Coding-Agents
     def _launcher(self) -> AgentLauncher:

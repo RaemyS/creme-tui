@@ -85,6 +85,30 @@ Was für alle Plugins gilt, die einen Coding-Agent starten (Werkstatt, Coding �
 Ctrl+P → „Einstellungen: Coding-Agents“: Standard-Agent, Terminal, „Shell offen lassen“ und
 Zusatzargumente je Agent. Frühere Werte aus dem Coding-Plugin werden beim ersten Start übernommen.
 
+### KI-Funktionen (optional, nur lesend)
+
+Standardmässig aus. Ctrl+P → „Einstellungen: KI-Funktionen“ (Tabs: Allgemein und je ein Tab pro
+Backend) schaltet sie ein. Angebunden sind reine Text-Schnittstellen: **strata**, **LM Studio**,
+**Ollama**, ein **eigener OpenAI-kompatibler Server** und die **Anthropic-API** (eigener API-Key).
+Die Reihenfolge ist die Fallback-Kette: Das erste erreichbare Backend antwortet, gewechselt wird
+nur bei technischen Fehlern. Funktionen unter „Nur lokale Backends“ fallen nie auf die Cloud zurück.
+Das Modell lässt sich pro Backend und pro Funktion festlegen.
+
+Die KI **berät nur**: Antworten werden angezeigt, nie ausgeführt. Was Dateien ändern soll, läuft
+weiterhin über einen Coding-Agent.
+
+| Funktion | Wo |
+|---|---|
+| Fehler erklären | Ctrl+P → „KI: Letzten Fehler erklären“ (Hinweis erscheint nach einem Fehler) |
+| Befehle in Alltagssprache | Wunsch in Ctrl+P tippen → „✦ KI: … als Befehl verstehen“ → Vorschlag im normalen Dialog bestätigen |
+| Verlauf auswerten | Ctrl+P → „KI: Verlauf auswerten“ (standardmässig nur lokal) |
+| Maskottchen-Sprüche | nach einem Lauf, nur bei Themes mit `Mascot.persona` (z.B. Faultier) |
+| Anfragen von Plugins | Plugins dürfen per `ctx.ask_ai()` lesend fragen (standardmässig aus) |
+
+Oben rechts zeigt `✦ Backend · Modell (lokal/remote)`, welches Backend erreichbar ist bzw. zuletzt
+geantwortet hat (`✦ KI offline`, wenn keins). Ein Klick darauf öffnet die Einstellungen.
+Ctrl+P → „KI: Backends prüfen“ listet alle Backends samt gemeldeten Modellen.
+
 ## Dateien
 
 Alles liegt unter `%APPDATA%\creme`. Mit der Umgebungsvariable `CREME_HOME` lässt sich der Ort ändern.

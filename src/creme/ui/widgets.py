@@ -39,7 +39,10 @@ def theme_style(widget, var: str, *, bold: bool = False, dim: bool = False, ital
 
 
 class TopBar(Horizontal):
-    """Logo (mit gelegentlichem Schimmer), Statuszeile, Uhr."""
+    """Logo (mit gelegentlichem Schimmer), Statuszeile, KI-Anzeige (nur wenn KI an), Uhr."""
+
+    class AiClicked(Message):
+        """Klick auf die KI-Anzeige – die App öffnet die KI-Einstellungen."""
 
     SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
     LOGO = "creme"
@@ -51,11 +54,41 @@ class TopBar(Horizontal):
         self._busy = False
         self._tick = 0
         self._shimmer = -1
+        self._ai: tuple[str, str] | None = None  # (Text, Theme-Variable); None = ausgeblendet
 
     def compose(self):
         yield Static(id="logo")
         yield Static(id="status")
+        ai = Static(id="ai-status")
+        ai.display = False
+        ai.tooltip = "KI-Backend · Klick: Einstellungen"
+        yield ai
         yield Static(id="clock")
+
+    def set_ai(self, status) -> None:
+        """KI-Anzeige: ``None`` bzw. ausgeschaltet = unsichtbar, sonst Backend · Modell oder offline."""
+        if status is None or not status.enabled:
+            self._ai = None
+        elif status.online:
+            where = "lokal" if status.local else "remote"
+            self._ai = (f"✦ {status.backend} · {status.model} ({where})", "success")
+        else:
+            self._ai = ("✦ KI offline", "warning")
+        self._render_ai()
+
+    @property
+    def ai_text(self) -> str:
+        return self._ai[0] if self._ai else ""
+
+    def _render_ai(self) -> None:
+        widget = self.query_one("#ai-status", Static)
+        widget.display = self._ai is not None
+        if self._ai:
+            widget.update(Text(self._ai[0] + "  ", theme_style(self, self._ai[1])))
+
+    def on_click(self, event: events.Click) -> None:
+        if event.widget is not None and event.widget.id == "ai-status":
+            self.post_message(self.AiClicked())
 
     def on_mount(self) -> None:
         self._render_logo()
@@ -111,6 +144,7 @@ class TopBar(Horizontal):
     def refresh_theme(self) -> None:
         self._render_logo()
         self._render_status()
+        self._render_ai()
         self._render_clock()
 
 
@@ -203,6 +237,18 @@ class MascotView(Static):
         self.set_state("success")
         self._quip = quip
         self._draw()
+
+    def say(self, quip: str, state: str) -> bool:
+        """Spruch nachreichen (z.B. von der KI), aber nur, wenn der Zustand noch ``state`` ist.
+
+        Kam die Antwort zu spät (Maskottchen schon wieder in Ruhe oder bei der Arbeit), bleibt
+        alles, wie es ist. True, wenn der Spruch erscheint.
+        """
+        if self.state != state or not quip:
+            return False
+        self._quip = quip
+        self._draw()
+        return True
 
     def special_duration(self) -> float:
         """So lange dauert ein Spezialauftritt (Frames × Wiederholungen × Intervall)."""

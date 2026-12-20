@@ -7,6 +7,7 @@ Verbindlich sind die Regeln in `/AGENTS.md` (Repo-Root), Abschnitte 3–6. Kurzf
 - [ ] Handler `async def x(ctx)`: nicht blockierend, Ausgaben nur via `ctx.*`, Fehler als `CommandError(msg, hint=)`.
 - [ ] Prozesse via `await ctx.run([...], timeout=…)`, nie `shell=True`, nie interaktiv.
 - [ ] Nutzerwerte als `Setting` (Pflicht → `required=True` ⇒ Erstkonfiguration; mit `validate=`).
+- [ ] KI nur lesend über `ctx.ask_ai` (Antwort nur anzeigen/bestätigen, nie ausführen); Änderungen per KI nur via `ctx.launch_agent`.
 - [ ] Destruktiv ⇒ `confirm="…"`. Titel kurz, Beschreibung mit Nebenwirkungen, alte Shell-Namen als `aliases`.
 - [ ] IDs, Setting-Schlüssel und Aliase nie umbenennen.
 - [ ] Themes: nur Theme-Farben; Maskottchen ≤ 32 Zellen breit, gleiche Höhe pro Zustand, nur schmale Zeichen.

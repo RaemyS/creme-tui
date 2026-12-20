@@ -9,7 +9,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (Button, Checkbox, Input, Label, Markdown, RadioButton, RadioSet,
-                             SelectionList, Static, TextArea)
+                             SelectionList, Static, TabbedContent, TabPane, TextArea)
 
 from creme.api import Command, Param, Plugin, Setting
 
@@ -49,10 +49,14 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         config: dict[str, Any],
         choices: dict[str, list[tuple[str, str]]] | None = None,
         choice_errors: dict[str, str] | None = None,
+        prefill: dict[str, Any] | None = None,
+        note: str | None = None,
     ) -> None:
         super().__init__(classes="dialog-screen")
         self.command = command
         self.config = config
+        self.prefill = prefill or {}  # vorgeschlagene Werte (z.B. von der KI), sichtbar und änderbar
+        self.note = note
         if choices is None:
             choices, choice_errors = resolve_param_choices(command, config)
         self.choices = choices
@@ -62,8 +66,10 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         with Vertical(classes="dialog"):
             yield Label(self.command.title, classes="dialog-title")
             yield Static(self.command.description, classes="dialog-text")
+            if self.note:
+                yield Static(self.note, classes="dialog-note")
             for p in self.command.params:
-                yield from self._field(p, p.default_value(self.config))
+                yield from self._field(p, self.prefill.get(p.name, p.default_value(self.config)))
             with Horizontal(classes="dialog-buttons"):
                 yield Button("Ausführen ⏎", variant="primary", id="ok")
                 yield Button("Abbrechen", id="cancel")
@@ -93,7 +99,7 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
             hint = p.placeholder or (f"Standard: {default}" if default not in (None, "") else "")
             yield Label(p.label + (" *" if p.required else ""), classes="field-label")
             yield Input(
-                "",
+                self._prefill_text(p.name),
                 placeholder=hint,
                 id=f"p-{p.name}",
                 type={"int": "integer", "float": "number"}.get(p.kind, "text"),
@@ -101,6 +107,12 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         if p.description:
             yield Static(p.description, classes="field-hint")
         yield Static("", id=f"e-{p.name}", classes="field-error")
+
+    def _prefill_text(self, name: str) -> str:
+        value = self.prefill.get(name)
+        if value is None:
+            return ""
+        return f"{value:g}" if isinstance(value, float) else str(value)
 
     def on_mount(self) -> None:
         fields = [w for w in self.query("Input, Checkbox, RadioSet, SelectionList") if not w.disabled]
@@ -224,13 +236,31 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
                              "Du kannst sie später jederzeit mit [b]Ctrl+E[/] ändern.", classes="dialog-text")
             else:
                 yield Label(f"{self.plugin.icon} {self.plugin.name} – Einstellungen", classes="dialog-title")
-            with VerticalScroll(classes="settings-fields"):
-                for st in self.plugin.settings:
-                    yield from self._field(st, self.values.get(st.key, st.default))
+            groups = self.groups()
+            if len(groups) > 1:
+                with TabbedContent(id="settings-tabs"):
+                    for index, (name, items) in enumerate(groups):
+                        with TabPane(name, id=f"sg-{index}"):
+                            with VerticalScroll(classes="settings-fields"):
+                                for st in items:
+                                    yield from self._field(st, self.values.get(st.key, st.default))
+            else:
+                with VerticalScroll(classes="settings-fields"):
+                    for st in self.plugin.settings:
+                        yield from self._field(st, self.values.get(st.key, st.default))
             with Horizontal(classes="dialog-buttons"):
                 yield Button("Standardwerte", id="defaults")
                 yield Button("Speichern (Ctrl+S)", variant="primary", id="save")
                 yield Button("Abbrechen", id="cancel")
+
+    GENERAL = "Allgemein"
+
+    def groups(self) -> list[tuple[str, list[Setting]]]:
+        """Einstellungen je Tab (``Setting.group``), in der Reihenfolge des ersten Auftretens."""
+        result: dict[str, list[Setting]] = {}
+        for st in self.plugin.settings:
+            result.setdefault(st.group or self.GENERAL, []).append(st)
+        return list(result.items())
 
     def _field(self, st: Setting, value: Any) -> ComposeResult:
         label = st.label + (" *" if st.required else "")
@@ -291,7 +321,7 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
 
     def collect(self) -> dict[str, Any] | None:
         result: dict[str, Any] = {}
-        ok = True
+        first_bad: Setting | None = None
         for st in self.plugin.settings:
             error = self.query_one(f"#se-{st.key}", Static)
             try:
@@ -299,8 +329,28 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
                 error.update("")
             except ValueError as exc:
                 error.update(str(exc))
-                ok = False
-        return result if ok else None
+                first_bad = first_bad or st
+        if first_bad is not None:
+            self._show_tab_of(first_bad)
+            return None
+        return result
+
+    def _show_tab_of(self, st: Setting) -> None:
+        """Fehler in einem verdeckten Tab: dorthin wechseln und das Feld fokussieren.
+
+        Der Fokus muss mit: Textual zeigt sonst wieder den Tab des fokussierten Felds an.
+        """
+        for index, (_name, items) in enumerate(self.groups()):
+            if st in items:
+                try:
+                    self.query_one("#settings-tabs", TabbedContent).active = f"sg-{index}"
+                except Exception:  # noqa: BLE001 – ohne Tabs: nur fokussieren
+                    pass
+                break
+        try:
+            self.query_one(f"#s-{st.key}").focus()
+        except Exception:  # noqa: BLE001
+            pass
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         self.focus_next()

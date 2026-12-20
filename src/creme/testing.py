@@ -25,12 +25,12 @@ from __future__ import annotations
 
 import inspect
 import keyword
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from creme.api import ID_RE, AgentLaunch, CommandError, Plugin, UpdateStatus
+from creme.api import ID_RE, AgentLaunch, AiAnswer, CommandError, Plugin, UpdateStatus
 from creme.runner import OutputLine, RunRecord, execute
 
 PARAM_KINDS = {"str", "int", "float", "bool", "choice", "multi"}
@@ -39,6 +39,7 @@ MASCOT_STATES = ("idle", "working", "success", "error", "sleep")
 MIN_ACHIEVEMENT_QUIPS = 3  # Pflicht: Sprüche des Maskottchens für ein neues Achievement
 MAX_MASCOT_WIDTH = 32
 MIN_CONTRAST = 4.5  # WCAG AA für normalen Text
+MAX_PERSONA = 2000  # Zeichen: System-Prompt des Maskottchens kurz halten
 
 
 def theme_contrast(theme: Any) -> float | None:
@@ -102,6 +103,8 @@ def check_plugin(plugin: Plugin) -> list[str]:
                 bad(f"{where}: Standardwert ungültig – {exc}")
         if st.validate is not None and not callable(st.validate):
             bad(f"{where}: validate ist nicht aufrufbar")
+        if not isinstance(st.group, str):
+            bad(f"{where}: group muss ein Text sein (Name des Tabs)")
 
     # ---- Befehle
     seen_aliases: set[str] = set()
@@ -229,6 +232,13 @@ def _check_theme(spec: Any) -> list[str]:
         if value < 0.05:
             problems.append(f"{where}: Intervall für {state!r} zu klein ({value}s)")
     problems.extend(_check_achievement_quips(where, mascot.quips.get("achievement")))
+    persona = getattr(mascot, "persona", None)
+    if persona is not None:
+        if not isinstance(persona, str) or not persona.strip():
+            problems.append(f"{where}: Persona des Maskottchens ist leer (weglassen oder beschreiben)")
+        elif len(persona) > MAX_PERSONA:
+            problems.append(f"{where}: Persona des Maskottchens ist zu lang ({len(persona)} Zeichen, "
+                            f"max {MAX_PERSONA})")
     return problems
 
 
@@ -271,6 +281,7 @@ class CommandResult:
     record: RunRecord
     clipboard: list[str] = field(default_factory=list)  # Texte aus ctx.copy_to_clipboard
     launches: list[AgentLaunch] = field(default_factory=list)  # Aufrufe von ctx.launch_agent
+    ai_prompts: list[str] = field(default_factory=list)  # Anfragen über ctx.ask_ai
 
     @property
     def ok(self) -> bool:
@@ -303,6 +314,7 @@ async def run_command(
     agents: Sequence[str] | None = None,
     agent_settings: dict[str, Any] | None = None,
     terminal: str | None = "fake-terminal",
+    ai: str | Callable[[str], str] | None = None,
 ) -> CommandResult:
     """Führt einen Befehl ohne UI aus. ``settings`` überschreibt die Plugin-Defaults.
 
@@ -313,6 +325,9 @@ async def run_command(
     IDs der „installierten“ Agents (ohne Angabe: alle bekannten, ``[]`` = keiner),
     ``agent_settings`` die gemeinsamen Agent-Einstellungen (z.B. ``{"default_agent": "codex"}``),
     ``terminal`` der Name des „gefundenen“ Terminals (``None`` = keins, Start schlägt fehl).
+    ``ai`` simuliert ``ctx.ask_ai``: ein fester Antworttext oder eine Funktion ``prompt → text``
+    (darf ``CommandError`` werfen, z.B. „kein Backend erreichbar“). Ohne Angabe ist die KI aus.
+    Die Prompts landen in ``result.ai_prompts``; es geht nie eine Anfrage nach draussen.
     """
     cmd = next((c for c in plugin.commands if c.id == command_id), None)
     if cmd is None:
@@ -348,6 +363,21 @@ async def run_command(
     launcher = RecordingLauncher(values=lambda: agent_values(agent_settings),
                                  which=lambda exe: f"/fake/bin/{exe}" if exe in present else None,
                                  build=fake_build, start=lambda _cmd, _opts: None)
+    prompts: list[str] = []
+
+    class FakeAi:
+        def available(self) -> bool:
+            return ai is not None
+
+        async def ask(self, prompt: str, *, system: str = "", max_tokens: int | None = None,
+                      local_only: bool = False) -> AiAnswer:
+            if ai is None:
+                raise CommandError("KI-Funktionen sind ausgeschaltet.",
+                                   hint="Ctrl+P → „Einstellungen: KI-Funktionen“ → aktivieren.")
+            prompts.append(prompt)
+            text = ai(prompt) if callable(ai) else str(ai)
+            return AiAnswer(text, "Test-KI", "fake", True)
+
     record = await execute(cmd, dict(params or {}), config, lambda _r, _l: None, fake_clipboard,
-                           fake_updates if updates is not None else None, launcher)
-    return CommandResult(record, copied, launches)
+                           fake_updates if updates is not None else None, launcher, FakeAi())
+    return CommandResult(record, copied, launches, prompts)

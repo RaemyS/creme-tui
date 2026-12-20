@@ -16,10 +16,10 @@ from textual.screen import Screen
 from textual.widgets import ContentSwitcher, DataTable, Footer, Markdown, OptionList, Static, TabbedContent
 from textual.worker import Worker
 
-from creme import __version__, agents, clipboard, paths, updater
+from creme import __version__, agents, ai, clipboard, paths, updater
 from creme.achievements import Achievement, AchievementBus, AchievementEngine
 from creme.achievements import default_catalog
-from creme.api import Command, UpdateStatus
+from creme.api import AiAnswer, Command, CommandError, UpdateStatus
 from creme.config import Config, load_config
 from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
@@ -27,7 +27,7 @@ from creme.runner import OutputLine, RunRecord, execute
 from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, pick_random
 from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, resolve_param_choices
 from creme.ui.splash import BootScreen
-from creme.ui.palette import CommandsProvider, SettingsProvider, ThemesProvider
+from creme.ui.palette import AiProvider, CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
 from creme.ui.trophies import TrophyCase
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
@@ -63,7 +63,7 @@ async def _none() -> None:
 class CremeApp(App[int]):
     CSS_PATH = "app.tcss"
     TITLE = "creme"
-    COMMANDS = App.COMMANDS | {CommandsProvider, SettingsProvider, ThemesProvider}
+    COMMANDS = App.COMMANDS | {CommandsProvider, SettingsProvider, ThemesProvider, AiProvider}
     COMMAND_PALETTE_BINDING = "ctrl+p"
     BINDINGS = [
         Binding("ctrl+p", "command_palette", "Befehle", show=False, priority=True),
@@ -91,6 +91,9 @@ class CremeApp(App[int]):
         except OSError:
             log.exception("Agent-Einstellungen nicht übernommen")
         self.agent_launcher = agents.AgentLauncher(self.agent_values)
+        # KI: nur lesend/beratend, standardmässig aus (Ctrl+P → „Einstellungen: KI-Funktionen“)
+        self.ai = ai.AiClient(self.ai_values)
+        self.ai_access = ai.PluginAiAccess(self.ai)
         self.state = _load_state()
         self.history: list[RunRecord] = []
         self._session_counter = 1
@@ -302,6 +305,10 @@ class CremeApp(App[int]):
         """Gemeinsame Agent-Einstellungen (Ctrl+P → „Einstellungen: Coding-Agents“)."""
         return agents.agent_values(self.registry.store.get(agents.AGENTS_ID))
 
+    def ai_values(self) -> dict[str, Any]:
+        """KI-Einstellungen (Ctrl+P → „Einstellungen: KI-Funktionen“)."""
+        return ai.ai_values(self.registry.store.get(ai.AI_ID))
+
     def _initial_theme(self) -> str:
         self._theme_note: tuple[str, str] | None = None
         values = self.appearance_values()
@@ -342,6 +349,8 @@ class CremeApp(App[int]):
                   plugin_errors=len(self.registry.errors), version=__version__)
         if self.config.update_check:
             self._check_updates()
+        self._tick_ai_status()
+        self.set_interval(ai.AiClient.PROBE_TTL, self._tick_ai_status)
         log.info("creme %s gestartet (%d Plugins, %d Befehle)",
                  __version__, len(self.registry.plugins), len(self.registry.commands))
         if self.config.splash:
@@ -431,6 +440,16 @@ class CremeApp(App[int]):
         yield SystemCommand("Achievements zurücksetzen", "Löscht alle erhaltenen Achievements und ihre "
                                                        "Zähler (mit Sicherheitsabfrage)",
                             self.action_reset_achievements)
+        if self.ai.feature_on("explain"):
+            yield SystemCommand("KI: Letzten Fehler erklären", "Die KI erklärt den letzten fehlgeschlagenen Lauf "
+                                "anhand von Ausgabe und Log. Nur ein Vorschlag, nichts wird ausgeführt.",
+                                self.action_ai_explain)
+        if self.ai.feature_on("history"):
+            yield SystemCommand("KI: Verlauf auswerten", "Die KI sucht Muster in den letzten Läufen "
+                                "(Fehler, Dauer, Häufigkeit). Ändert nichts.", self.action_ai_history)
+        if self.ai.enabled:
+            yield SystemCommand("KI: Backends prüfen", "Zeigt, welche KI-Backends erreichbar sind und welche "
+                                "Modelle sie melden. Ändert nichts.", self.action_ai_check)
         if self._achievements_on:
             yield SystemCommand("Achievements anzeigen", "Erreichte Achievements und Tipps für die übrigen "
                                                          "(Tab „Achievements“, F wechselt den Filter)",
@@ -570,7 +589,8 @@ class CremeApp(App[int]):
         if sel and not sel.startswith("plugin:"):
             self.request_run(sel)
 
-    def request_run(self, full_id: str) -> None:
+    def request_run(self, full_id: str, prefill: dict[str, Any] | None = None, note: str | None = None) -> None:
+        """Befehl starten. ``prefill``/``note``: Vorschlag (z.B. der KI), der im Dialog bestätigt wird."""
         cmd = self.registry.commands.get(full_id)
         if cmd is None:
             self.notify(f"Unbekannter Befehl: {full_id}", severity="error")
@@ -583,10 +603,11 @@ class CremeApp(App[int]):
             return
         self._ach("run.request", command=full_id)
         session.busy = True
-        session.worker = self._run_flow(cmd, session)
+        session.worker = self._run_flow(cmd, session, prefill, note)
 
     @work(exclusive=False, group="command", exit_on_error=False)
-    async def _run_flow(self, cmd: Command, session: SessionView) -> None:
+    async def _run_flow(self, cmd: Command, session: SessionView, prefill: dict[str, Any] | None = None,
+                        note: str | None = None) -> None:
         mascot = session.query_one(MascotView)
         status = lambda text, busy=False: self._set_status(session, text, busy)  # noqa: E731
         try:
@@ -605,11 +626,16 @@ class CremeApp(App[int]):
                     status(f"{cmd.title}: Auswahl wird geladen …", busy=True)
                     choices, choice_errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
                     status("")
-                result = await self.push_screen_wait(ParamDialog(cmd, config, choices, choice_errors))
+                result = await self.push_screen_wait(ParamDialog(cmd, config, choices, choice_errors,
+                                                                 prefill=prefill, note=note))
                 if result is None:
                     self._ach("dialog.cancel", what="param", command=cmd.full_id)
                     return
                 params = result
+            elif note and not await self.push_screen_wait(ConfirmDialog(cmd.title, f"{note}\n\nJetzt ausführen?")):
+                # Vorschlag ohne Parameter: nie ungefragt starten
+                self._ach("dialog.cancel", what="suggestion", command=cmd.full_id)
+                return
             if cmd.confirm and not await self.push_screen_wait(ConfirmDialog(cmd.title, cmd.confirm)):
                 self._ach("dialog.cancel", what="confirm", command=cmd.full_id)
                 return
@@ -629,7 +655,7 @@ class CremeApp(App[int]):
 
             record = await execute(
                 cmd, params, config, lambda _r, line: out.add_line(line), self._copy_for_plugin,
-                self._updates_for_plugin, self.agent_launcher,
+                self._updates_for_plugin, self.agent_launcher, self.ai_access,
             )
             self._finish(record, session)
             if record.command_id == updater.UPDATE_ID and record.status == "ok":
@@ -712,6 +738,31 @@ class CremeApp(App[int]):
         self._ach("settings.save", plugin=agents.AGENTS_ID, first_run=False)
         return True
 
+    async def _edit_ai(self) -> bool:
+        values = await self.push_screen_wait(SettingsDialog(ai.ai_settings(), self.ai_values()))
+        if values is None:
+            return False
+        try:
+            self.registry.store.set(ai.AI_ID, ai.ai_values(values))
+        except OSError as exc:
+            log.exception("KI-Einstellungen nicht gespeichert")
+            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            return False
+        self.notify("Einstellungen für KI-Funktionen gespeichert.", timeout=3)
+        self._ach("settings.save", plugin=ai.AI_ID, first_run=False)
+        self.ai.forget()
+        self._tick_ai_status()
+        return True
+
+    def action_ai_settings(self) -> None:
+        if self._busy:
+            self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
+            return
+        self._settings_flow(ai.AI_ID)
+
+    def on_top_bar_ai_clicked(self, _message: TopBar.AiClicked) -> None:
+        self.action_ai_settings()
+
     def action_appearance(self) -> None:
         if self._busy:
             self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
@@ -748,6 +799,8 @@ class CremeApp(App[int]):
                 await self._edit_appearance()
             elif plugin_id == agents.AGENTS_ID:
                 await self._edit_agents()
+            elif plugin_id == ai.AI_ID:
+                await self._edit_ai()
             else:
                 await self._edit_settings(plugin_id)
         except Exception:  # noqa: BLE001
@@ -786,6 +839,11 @@ class CremeApp(App[int]):
             mascot.set_state("error")
             self._set_status(session, f"✖ {record.title}: {record.message}")
             self.notify(record.message, title=f"{where}{record.title}", severity="error", timeout=10)
+            if self.ai.feature_on("explain"):
+                session.query_one(OutputView).add_line(
+                    OutputLine("info", "Tipp: Ctrl+P → „KI: Letzten Fehler erklären“"))
+        if record.status in ("ok", "error"):
+            self._maybe_ai_quip(record, session)
 
     def action_cancel_run(self) -> None:
         if self._worker and self._busy:
@@ -912,6 +970,7 @@ class CremeApp(App[int]):
             "| Ctrl+E | Einstellungen des gewählten Plugins |",
             "| Ctrl+P → „Darstellung“ | Zufalls-Theme beim Start, Varianten, Ausschlüsse |",
             "| Ctrl+P → „Coding-Agents“ | Standard-Agent, Terminal, Zusatzargumente (für alle Plugins) |",
+            "| Ctrl+P → „KI-Funktionen“ | Optionale KI (nur lesend): Backends, Modelle, Fallback |",
             "| Ctrl+T | Theme wechseln |",
             "| Esc | Laufenden Befehl abbrechen / Dialog schliessen |",
             "| Ctrl+L | Ausgabe leeren |",
@@ -940,6 +999,217 @@ class CremeApp(App[int]):
                "(`creme.log` und `history.jsonl`). Im Tab **Verlauf** kannst du frühere Läufe erneut ansehen."]
         self.push_screen(HelpScreen("\n".join(md)))
         self._ach("help.open")
+
+    # ------------------------------------------------------------------ KI (nur lesend)
+
+    def _tick_ai_status(self) -> None:
+        """KI-Anzeige oben rechts aktualisieren. Ausgeschaltet: unsichtbar, ohne Netzwerk."""
+        try:
+            if not self.ai.enabled:
+                self._q(TopBar).set_ai(None)
+                return
+        except Exception:  # noqa: BLE001 – Anzeige ist Nebensache
+            return
+        self._refresh_ai_status()
+
+    @work(exclusive=True, group="ai-status", exit_on_error=False)
+    async def _refresh_ai_status(self) -> None:
+        try:
+            status = await self.ai.status()
+            self._q(TopBar).set_ai(status)
+        except Exception:  # noqa: BLE001
+            log.exception("KI-Status nicht ermittelt")
+
+    def _note_ai(self, answer: AiAnswer) -> None:
+        """Nach einer Antwort zeigt die Anzeige, wer tatsächlich geantwortet hat."""
+        try:
+            self._q(TopBar).set_ai(ai.AiStatus(True, answer.backend, answer.model, answer.local))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _ai_session(self) -> SessionView | None:
+        session = self.session
+        if session.busy:
+            self.notify("In dieser Session läuft bereits etwas. Ctrl+N öffnet eine neue Session.",
+                        severity="warning")
+            return None
+        return session
+
+    def action_ai_explain(self) -> None:
+        rec = next((r for r in reversed(self.history) if r.status == "error"), None)
+        if rec is None:
+            self.notify("Kein fehlgeschlagener Lauf im Verlauf.", severity="information")
+            return
+        if (session := self._ai_session()) is not None:
+            session.busy = True
+            session.worker = self._ai_explain(rec, session)
+
+    @work(exclusive=False, group="ai", exit_on_error=False)
+    async def _ai_explain(self, rec: RunRecord, session: SessionView) -> None:
+        cmd = self.registry.commands.get(rec.command_id)
+
+        def read_log() -> list[str]:
+            try:
+                text = (paths.log_dir() / "creme.log").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return []
+            return ai.log_tail(text[-400_000:], rec.id)
+
+        lines = [f"[{l.level}] {l.text}" for l in rec.lines]
+        try:
+            tail = await asyncio.to_thread(read_log)
+        except BaseException:  # auch Abbruch (Esc): Session nie belegt zurücklassen
+            self._release(session)
+            raise
+        prompt = ai.explain_prompt(rec.title, rec.command_id, cmd.description if cmd else "", rec.message,
+                                   lines, tail)
+        await self._ai_answer(session, f"KI · Fehler erklären: {rec.title}", prompt, "explain")
+
+    def _release(self, session: SessionView) -> None:
+        session.busy = False
+        session.worker = None
+        self.refresh_bindings()
+
+    def action_ai_history(self) -> None:
+        if not self.history:
+            self.notify("Der Verlauf ist noch leer.", severity="information")
+            return
+        if (session := self._ai_session()) is not None:
+            session.busy = True
+            session.worker = self._ai_history(session)
+
+    @work(exclusive=False, group="ai", exit_on_error=False)
+    async def _ai_history(self, session: SessionView) -> None:
+        rows = [f"{r.started:%a %d.%m. %H:%M} | {r.title} ({r.command_id}) | {r.status} | {r.duration:.1f}s | "
+                f"{r.message[:100]}" for r in self.history[-80:]]
+        await self._ai_answer(session, "KI · Verlauf auswerten", ai.history_prompt(rows), "history")
+
+    async def _ai_answer(self, session: SessionView, title: str, prompt: str, action: str) -> None:
+        """Frage stellen, Antwort als reinen Text in die Ausgabe schreiben. Läuft im Worker."""
+        out = session.query_one(OutputView)
+        try:
+            session.query_one(TabbedContent).active = "tab-output"
+            out.add_rule(title, datetime.now())
+            self._set_status(session, "KI denkt nach …  (Esc bricht ab)", busy=True)
+            self.refresh_bindings()
+            try:
+                answer = await self.ai.ask(prompt, system=ai.ADVISORY, action=action)
+            except CommandError as exc:
+                out.add_line(OutputLine("error", str(exc)))
+                if exc.hint:
+                    out.add_line(OutputLine("info", f"Tipp: {exc.hint}"))
+                self._set_status(session, f"✖ KI: {exc}")
+                return
+            for line in answer.text.splitlines():
+                out.add_line(OutputLine("out", line))
+            where = "lokal" if answer.local else "remote"
+            out.add_line(OutputLine("info", f"KI-Antwort von {answer.backend} · {answer.model} ({where}). "
+                                            "Nur ein Vorschlag, nichts wurde ausgeführt."))
+            self._note_ai(answer)
+            self._set_status(session, f"✦ {title.removeprefix('KI · ')}")
+        except asyncio.CancelledError:
+            out.add_line(OutputLine("warn", "Abgebrochen."))
+            self._set_status(session, "■ KI-Anfrage abgebrochen")
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("KI-Anfrage fehlgeschlagen")
+            self.notify("Interner Fehler – Details in creme.log", severity="error")
+        finally:
+            self._release(session)
+
+    def action_ai_check(self) -> None:
+        if (session := self._ai_session()) is not None:
+            self._ai_check(session)
+
+    @work(exclusive=True, group="ai-check", exit_on_error=False)
+    async def _ai_check(self, session: SessionView) -> None:
+        try:
+            out = session.query_one(OutputView)
+            session.query_one(TabbedContent).active = "tab-output"
+            out.add_rule("KI · Backends prüfen", datetime.now())
+            results = await self.ai.describe()
+            if not results:
+                out.add_line(OutputLine("warn", "Kein Backend eingetragen (Einstellungen: KI-Funktionen)."))
+            for backend, probe in results:
+                where = "lokal" if self.ai.is_local(backend) else "remote"
+                if probe.ok:
+                    models = ", ".join(probe.models[:8]) or "keine gemeldet"
+                    model = self.ai.configured_model(backend) or (probe.models[0] if probe.models else "?")
+                    out.add_line(OutputLine("success", f"{backend.name} ({where}): erreichbar · Modell {model}"))
+                    out.add_line(OutputLine("out", f"Gemeldete Modelle: {models}"))
+                else:
+                    out.add_line(OutputLine("warn", f"{backend.name} ({where}): {probe.error}"))
+            self._q(TopBar).set_ai(await self.ai.status())
+        except Exception:  # noqa: BLE001
+            log.exception("KI-Backends nicht geprüft")
+            self.notify("Interner Fehler – Details in creme.log", severity="error")
+
+    def action_ai_command(self, wish: str) -> None:
+        """Wunsch in Alltagssprache → Befehl samt Parametern vorschlagen (Bestätigung im Dialog)."""
+        if (session := self._ai_session()) is not None:
+            self._ai_command_flow(wish, session)
+
+    def _command_catalog(self) -> tuple[str, dict[str, dict[str, list[tuple[str, str]]]]]:
+        """Katalog aller Befehle für die KI (blockiert: choices-Funktionen → im Thread aufrufen)."""
+        entries, choices = [], {}
+        for cmd in self.registry.commands.values():
+            try:
+                resolved, _errors = resolve_param_choices(cmd, self.registry.config_for(cmd))
+            except Exception:  # noqa: BLE001 – ein kaputtes Plugin verhindert den Katalog nie
+                resolved = {}
+            choices[cmd.full_id] = resolved
+            entries.append(ai.catalog_entry(cmd, resolved))
+        return "\n".join(entries), choices
+
+    @work(exclusive=True, group="ai-command", exit_on_error=False)
+    async def _ai_command_flow(self, wish: str, session: SessionView) -> None:
+        try:
+            self._set_status(session, "KI sucht den passenden Befehl …", busy=True)
+            try:
+                catalog, choices = await asyncio.to_thread(self._command_catalog)
+                answer = await self.ai.ask(ai.command_prompt(wish, catalog), system=ai.ADVISORY, action="command")
+            except CommandError as exc:
+                self.notify(f"{exc}" + (f"\n{exc.hint}" if exc.hint else ""), title="KI", severity="error",
+                            timeout=8)
+                self._set_status(session, f"✖ KI: {exc}")
+                return
+            self._note_ai(answer)
+            suggestion = ai.validate_suggestion(answer.text, self.registry.commands, choices)
+            self._set_status(session, "bereit")
+            if suggestion.command is None:
+                self.notify(f"Kein passender Befehl gefunden ({suggestion.reason}).", title="KI",
+                            severity="warning", timeout=6)
+                return
+            note = (f"✦ Vorschlag der KI ({answer.backend} · {answer.model})"
+                    + (f": {suggestion.reason}" if suggestion.reason else "") + ". Bitte prüfen.")
+            self.request_run(suggestion.command, prefill=suggestion.params, note=note)
+        except Exception:  # noqa: BLE001
+            log.exception("KI-Befehlsvorschlag fehlgeschlagen")
+            self.notify("Interner Fehler – Details in creme.log", severity="error")
+
+    def _maybe_ai_quip(self, record: RunRecord, session: SessionView) -> None:
+        """Nach einem Lauf: Spruch per KI, nur mit Persona im Theme. Feste Sprüche bleiben Fallback."""
+        mascot = session.mascot
+        if mascot is None or not getattr(mascot, "persona", None) or not self.ai.feature_on("mascot"):
+            return
+        self._ai_quip(record, session, "success" if record.status == "ok" else "error")
+
+    @work(exclusive=False, group="ai-mascot", exit_on_error=False)
+    async def _ai_quip(self, record: RunRecord, session: SessionView, state: str) -> None:
+        mascot = session.mascot
+        try:
+            system = (f"{mascot.persona}\n\nDu bist das Maskottchen in creme, einem Terminal-UI. Antworte mit "
+                      "genau einem kurzen Satz in deiner Rolle, ohne Markdown.")
+            answer = await self.ai.ask(ai.mascot_prompt(state, record.title, record.message), system=system,
+                                       action="mascot", timeout=15)
+        except CommandError as exc:
+            log.info("KI-Spruch nicht erhalten: %s", exc)
+            return
+        except Exception:  # noqa: BLE001
+            log.exception("KI-Spruch fehlgeschlagen")
+            return
+        if not session.closing:
+            session.query_one(MascotView).say(ai.one_line(answer.text, 60), state)
 
     # ------------------------------------------------------------------ Achievements
 

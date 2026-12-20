@@ -15,6 +15,8 @@ Screen {
 #logo { width: auto; padding-right: 2; }
 #status { width: 1fr; content-align: center middle; text-overflow: ellipsis; }
 #clock { width: auto; color: $text-muted; }
+#ai-status { width: auto; }
+#ai-status:hover { background: $boost; }
 
 /* ---------------------------------------------------------------- Seitenleiste */
 #sessions { height: 1fr; }
@@ -148,6 +150,9 @@ Footer { background: $panel; }
 .dialog-buttons Button { margin-left: 1; }
 .dialog.settings { width: 90; height: 92%; }
 .settings-fields { height: 1fr; }
+#settings-tabs { height: 1fr; }
+#settings-tabs TabPane { padding: 0; height: 1fr; }
+.dialog-note { color: $warning; margin-bottom: 1; }
 .list-field { height: 7; }
 .multi-field { height: auto; max-height: 10; }
 .settings RadioSet, .choice-field { width: 100%; }

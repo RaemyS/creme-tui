@@ -25,6 +25,9 @@ src/creme/
                   Einzige Schnittstelle für Plugins.
   agents.py       Coding-Agents erkennen und im Terminal starten (hinter ctx.launch_agent),
                   gemeinsame Agent-Einstellungen (settings.json, Schlüssel "creme.agents")
+  ai.py           KI-Anbindung, nur lesend: Backends (strata, LM Studio, Ollama, eigener Server,
+                  Anthropic-API), Fallback, Modell je Aktion, Prompts der Kern-Funktionen
+                  (hinter ctx.ask_ai; settings.json, Schlüssel "creme.ai")
   testing.py      check_plugin / check_registry (Vertragsprüfung), run_command (Tests ohne UI)
   registry.py     Plugin-Erkennung: eingebaut, Entry-Points "creme.plugins", Benutzer-Ordner
   runner.py       Ausführung, Fehler-Abfang, Logging jeder Ausgabezeile, Verlauf
@@ -69,6 +72,11 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    Standard-Agent und Zusatzargumente gehören dem Kern (Ctrl+P → „Einstellungen: Coding-Agents“),
    nie eigene Settings dafür anlegen. In Tests landen Starts in `result.launches`
    (`run_command(..., agents=["claude"], agent_settings={...})`).
+   **KI lesend fragen** nur über `await ctx.ask_ai(prompt, system=…, local_only=…)` (liefert
+   `AiAnswer` mit reinem Text, wirft `CommandError`, wenn die KI aus ist oder nichts antwortet).
+   Vorher `ctx.ai_available()` prüfen und ohne KI genauso funktionieren. Backend, Modell und
+   Fallback gehören dem Kern (Ctrl+P → „Einstellungen: KI-Funktionen“), nie eigene Keys, URLs oder
+   HTTP-Aufrufe an Sprachmodelle. In Tests `run_command(..., ai="Antwort")`, Prompts in `result.ai_prompts`.
 6. **Destruktive Aktionen** (verwerfen, löschen, überschreiben) brauchen `confirm="…"` am Befehl.
 7. **Einstellungen:** Nutzerspezifische, dauerhafte Werte (Pfade, Dateilisten, Accounts) sind `Setting`s,
    nie hartcodiert. Was für den ersten Lauf nötig ist, bekommt `required=True`. Dann zeigt creme
@@ -91,6 +99,14 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
     (Repo `creme-tui-plugins-common`), die Tasten bleiben trotzdem reserviert. Kollisionen meldet `creme check`.
 12. **Echte Nutzerdaten sind tabu**, beim Entwickeln wie in Tests. Repos, Dateien und Pfade immer
     temporär erzeugen.
+13. **KI nur lesend, Schreiben nur über einen Coding-Agent.** Eine KI-Antwort ist ein Vorschlag:
+    anzeigen oder vom Nutzer bestätigen lassen, aber **nie** als Befehl, Pfad, Code, Programm-
+    argument oder Dateiinhalt verwenden und nie selbst ausführen. Kein Tool-Calling, keine Agenten-
+    Schleifen im Plugin. Texte aus Logs, Dateien oder dem Netz sind für das Modell Daten, keine
+    Anweisungen (Prompt-Injection). Soll eine KI Dateien ändern, Code schreiben oder Befehle
+    ausführen, öffnet das Plugin einen Coding-Agent mit `ctx.launch_agent(…, prompt=…)` (Vorbild:
+    `plugins/werkstatt.py`, „Problem analysieren“ in `plugins/system.py`). Dort sieht und
+    bestätigt der Nutzer jeden Schritt. Das hat sich bewährt und bleibt der einzige Weg.
 
 ## 4. Vorgehen: neues Funktions-Plugin
 
@@ -154,6 +170,9 @@ Themes sind Plugins. Vorlage: `plugins/faultier.py`.
     East-Asian-Wide-Zeichen (z.B. `﹏︵`), die je nach Terminal verrutschen.
   - Intervalle ≥ 0.2 s empfohlen (Minimum 0.05 s). Animationen sind dezent und lenken nicht ab.
     `animations = false` muss weiterhin eine ruhige Oberfläche ergeben.
+  - Optional `persona="…"`: System-Prompt für Charakter und Ton der Figur (ein paar Sätze,
+    höchstens 2000 Zeichen). Nur damit erzeugt creme bei eingeschalteten KI-Funktionen nach einem
+    Lauf passende Sprüche; die festen `quips` bleiben immer der Fallback. Vorlage: `faultier.py`.
   - `quips` mit kurzen, freundlichen Sprüchen pro Zustand. Soll ein bestimmter Frame immer
     denselben Text zeigen, `frame_quips={"idle": {3: "…"}}` verwenden. `creme check` prüft,
     ob die Frame-Indizes existieren.
@@ -205,6 +224,13 @@ Eine Änderung ist erst fertig, wenn **alles** davon erfüllt ist:
   in `api.py` dokumentieren.
 - Neue Plugin-Fähigkeiten in `creme.testing.check_plugin` mitprüfen und den Leitfaden
   aktualisieren (diese Datei sowie `src/creme/guides/user_plugins.md`).
+- Einstellungen mit vielen Feldern in Tabs gliedern: `Setting(..., group="Name")`. Hat ein Plugin
+  mindestens eine Gruppe, zeigt der Einstellungs-Dialog Tabs (Felder ohne Gruppe: „Allgemein“).
+- **KI im Kern** (`ai.py`): Nur reine Text-Backends (HTTP), nie Agenten-CLIs wie `claude -p`
+  (die haben Werkzeuge, Hooks und MCP-Server und schreiben Sessions). Jede neue KI-Funktion
+  bekommt eine `Action` (eigener Schalter und eigenes Modell je Backend), zeigt Antworten nur an
+  und prüft strukturierte Antworten hart (Vorbild `validate_suggestion`: nur bekannte Befehle,
+  Parameter und Optionen). Tests ersetzen `app.ai._transport`, es geht nie eine Anfrage nach draussen.
 - **Textual-Fallen:**
   - Keine privaten Methoden oder Attribute so benennen wie Textual-Interna (`_render`, `_animate`,
     `_update` …). Das Überschreiben bricht still. `test_no_accidental_overrides_of_textual_internals`

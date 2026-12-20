@@ -74,6 +74,9 @@ class SettingsProvider(Provider):
         yield ("Einstellungen: λ Coding-Agents",
                "Standard-Agent, Terminal, Shell offen lassen, Zusatzargumente (gilt für alle Plugins)",
                "creme.agents")
+        yield ("Einstellungen: ✦ KI-Funktionen",
+               "Optionale KI, nur lesend: Backends (strata, LM Studio, …), Fallback, Modell je Funktion",
+               "creme.ai")
         for loaded in app.registry.plugins.values():
             p = loaded.plugin
             if p.settings:
@@ -100,5 +103,26 @@ class SettingsProvider(Provider):
             app.action_appearance()
         elif plugin_id == "creme.agents":
             app.action_agent_settings()
+        elif plugin_id == "creme.ai":
+            app.action_ai_settings()
         else:
             app.action_settings(plugin_id)
+
+
+class AiProvider(Provider):
+    """Wunsch in Alltagssprache → die KI schlägt einen Befehl vor (nur wenn eingeschaltet).
+
+    Erscheint erst ab zwei Wörtern, ganz unten in der Liste. Ausgeführt wird nichts ohne Dialog.
+    """
+
+    MIN_WORDS = 2
+
+    async def search(self, query: str) -> Hits:
+        app: CremeApp = self.app  # type: ignore[assignment]
+        wish = " ".join(query.split())
+        if len(wish.split()) < self.MIN_WORDS or not app.ai.feature_on("command"):
+            return
+        text = f"✦ KI: „{wish}“ als Befehl verstehen"
+        yield Hit(0.01, text, lambda w=wish: app.action_ai_command(w), text=text,
+                  help="Die KI schlägt einen passenden Befehl samt Parametern vor. Du prüfst und bestätigst "
+                       "im normalen Dialog.")

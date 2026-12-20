@@ -31,6 +31,15 @@ prüft und aktualisiert die Update-Suche von creme mit (`git pull --ff-only`).
   Terminal; nimmt er keinen Prompt an, landet dieser in der Zwischenablage. Terminal und
   Standard-Agent stellt der Nutzer unter „Einstellungen: Coding-Agents“ ein. In Tests mit
   `run_command(..., agents=["claude"])` wird nichts gestartet, die Aufrufe stehen in `result.launches`.
+- KI lesend fragen (optional): `if ctx.ai_available(): answer = await ctx.ask_ai("…", system="…")`
+  liefert `answer.text` (plus `backend`, `model`, `local`). `local_only=True` nutzt nur Backends auf
+  diesem Rechner. Backend, Modell und Fallback stellt der Nutzer unter „Einstellungen:
+  KI-Funktionen“ ein (Plugins brauchen dort „Anfragen von Plugins“). In Tests
+  `run_command(..., ai="Antwort")`, die Prompts stehen in `result.ai_prompts`.
+- **KI nur lesend:** Eine Antwort nur anzeigen oder bestätigen lassen, nie als Befehl, Pfad, Code
+  oder Argument verwenden. Keine eigenen API-Keys oder HTTP-Aufrufe an Sprachmodelle. Soll eine
+  KI etwas ändern (Dateien, Code, Befehle), öffnet das Plugin einen Coding-Agent mit
+  `ctx.launch_agent(…, prompt=…)`, dort bestätigt der Nutzer jeden Schritt.
 - Erwartete Fehler mit `raise CommandError("…", hint="…")`.
 - Nutzerspezifische Werte als `Setting` deklarieren (`required=True`, wenn sie für den ersten Lauf
   nötig sind). Dann erscheint automatisch die Erstkonfiguration, später sind sie über Ctrl+E änderbar.
@@ -44,6 +53,9 @@ prüft und aktualisiert die Update-Suche von creme mit (`git pull --ff-only`).
   Unvollständige Themes werden nicht geladen. Der Kontrast Schrift/Hintergrund muss ≥ 4,5:1 sein.
 - Ein Maskottchen braucht einen seltenen Spezialauftritt:
   `Mascot(..., special=Special(frames, quip="…", chance=0.04))` (Import aus `creme.api`).
+- Optional `Mascot(..., persona="…")`: Charakter der Figur als System-Prompt. Damit erzeugt die KI
+  (falls eingeschaltet) nach einem Lauf passende Sprüche; die `quips` bleiben Fallback.
+- Viele Einstellungen in Tabs gliedern: `Setting(..., group="Tabname")`.
 - Ein Maskottchen braucht mindestens 3 passende Sprüche für erreichte Achievements:
   `quips={"achievement": ["„{title}“ – juhu!", "…", "…"]}` (`{title}` = Titel des Achievements).
 - Plugin-ID, Befehls-IDs, Setting-Schlüssel und Aliase nicht umbenennen.

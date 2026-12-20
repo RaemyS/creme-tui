@@ -298,6 +298,11 @@ MASCOT = Mascot(
     },
     # selten: genüsslich einen Mojito schlürfen
     special=Special(MOJITO, quip="Ahh … ein Mojito. Gaaanz langsam.", interval=0.45, repeats=1),
+    # nur mit eingeschalteten KI-Funktionen: Sprüche passend zum Lauf (feste quips bleiben Fallback)
+    persona=("Du bist ein gemütliches Faultier, das an einem Ast im Terminal hängt. Du bist freundlich, "
+             "tiefenentspannt und ein wenig verschlafen, nie hektisch, nie zynisch. Du dehnst gern Wörter "
+             "(„gaaanz“), magst Nickerchen, Blätter und Mojitos. Bei Fehlern tröstest du gelassen, bei "
+             "Erfolgen freust du dich langsam."),
 )
 
 # --------------------------------------------------------------------------- Themes
