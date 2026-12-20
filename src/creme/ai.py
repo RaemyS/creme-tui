@@ -279,7 +279,9 @@ class AiClient:
     """Fragt die eingestellten Backends der Reihe nach. Alles Äussere ist austauschbar (Tests)."""
 
     PROBE_TTL = 30.0
-    UPGRADE_INTERVAL = 10.0  # so oft prüft die App, ob ein höher eingestuftes Backend erreichbar wurde
+    # So oft prüft die App von oben in der Reihenfolge, welches Backend erreichbar ist: erkennt einen
+    # Wechsel in beide Richtungen (z.B. strata gestartet). Bewusst selten, nie während Anfragen.
+    CHECK_INTERVAL = 60.0
 
     def __init__(self, values: Callable[[], dict[str, Any]], transport: Transport = http_json,
                  clock: Callable[[], float] = time.monotonic,
@@ -386,27 +388,6 @@ class AiClient:
             errors.append(f"{backend.name}: {probe.error}")
         self.active = None
         return AiStatus(True, error="; ".join(errors) or "kein Backend eingetragen")
-
-    async def check_upgrade(self) -> Backend | None:
-        """Ist ein höher eingestuftes Backend erreichbar geworden (z.B. strata gestartet)?
-
-        Prüft frisch nur die Backends *über* dem aktiven (billig: Modellliste, keine Tokens).
-        Läuft eine Anfrage oder beginnt eine während der Prüfung, wird nicht gewechselt. Liefert
-        das neue aktive Backend oder None. Folgende Anfragen beginnen dann automatisch dort.
-        """
-        if not self.enabled or self.busy:
-            return None
-        order = self.order()
-        ids = [b.id for b in order]
-        limit = ids.index(self.active) if self.active in ids else len(order)
-        for backend in order[:limit]:
-            probe = await self.probe(backend, fresh=True)
-            if self.busy:
-                return None
-            if probe.ok:
-                self.active = backend.id
-                return backend
-        return None
 
     # ---- Anfragen
     async def ask(self, prompt: str, *, system: str = "", action: str = "plugins",

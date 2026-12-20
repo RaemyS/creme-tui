@@ -92,8 +92,8 @@ Backend) schaltet sie ein. Angebunden sind reine Text-Schnittstellen: **strata**
 **Ollama**, ein **eigener OpenAI-kompatibler Server** und die **Anthropic-API** (eigener API-Key).
 Die Reihenfolge ist die Fallback-Kette: Das erste erreichbare Backend antwortet, gewechselt wird
 nur bei technischen Fehlern. Funktionen unter „Nur lokale Backends“ fallen nie auf die Cloud zurück.
-Alle 10 s prüft creme, ob ein höher eingestuftes Backend erreichbar geworden ist (z.B. strata
-gestartet), und wechselt dann automatisch darauf, aber nie während einer laufenden Anfrage.
+Einmal pro Minute prüft creme von oben, welches Backend erreichbar ist. Wird ein höher eingestuftes
+erreichbar (z.B. strata gestartet), wechselt creme automatisch darauf, aber nie während einer Anfrage.
 Wechsel in beide Richtungen werden kurz gemeldet.
 Das Modell lässt sich pro Backend und pro Funktion festlegen.
 

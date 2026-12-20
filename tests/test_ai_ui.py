@@ -390,7 +390,8 @@ async def test_switches_to_strata_once_it_is_started(make_app, configure):
         bar = app.query_one(TopBar)
         await wait_until(pilot, lambda: bar.ai_text.startswith("✦ LM Studio"), what="LM Studio aktiv")
         fake.on[":8080"] = True  # strata gestartet
-        app._tick_ai_upgrade()
+        app.ai.forget_probes()  # eine Minute später
+        app._tick_ai_status()
         await wait_until(pilot, lambda: bar.ai_text == "✦ strata · strata (lokal)", what="Wechsel")
         assert any("KI wechselt auf strata (statt LM Studio)" in m for m in notices(app))
         fake.on[":8080"] = False  # strata wieder weg
@@ -404,7 +405,8 @@ async def test_switches_to_strata_once_it_is_started(make_app, configure):
         await wait_until(pilot, lambda: bar.ai_text == "✦ KI offline", what="offline")
         assert any("LM Studio nicht erreichbar – KI offline" in m for m in notices(app))
         fake.on[":1234"] = True
-        app._tick_ai_upgrade()
+        app.ai.forget_probes()
+        app._tick_ai_status()
         await wait_until(pilot, lambda: bar.ai_text.startswith("✦ LM Studio"), what="wieder da")
         assert any(m == "KI wieder erreichbar: LM Studio." for m in notices(app))
 
@@ -416,20 +418,20 @@ async def test_no_switch_or_refresh_during_request(make_app, configure):
         bar = app.query_one(TopBar)
         await wait_until(pilot, lambda: bar.ai_text.startswith("✦ LM Studio"), what="LM Studio aktiv")
         fake.on[":8080"] = True
+        app.ai.forget_probes()
         app.ai.busy = 1
-        app._tick_ai_upgrade()
         app._tick_ai_status()
         await pilot.pause(0.3)
         assert bar.ai_text.startswith("✦ LM Studio") and app.ai.active == "lmstudio"
         app.ai.busy = 0
-        app._tick_ai_upgrade()
+        app._tick_ai_status()
         await wait_until(pilot, lambda: bar.ai_text.startswith("✦ strata"), what="Wechsel danach")
 
 
-async def test_upgrade_tick_does_nothing_when_ai_off(make_app):
+async def test_status_tick_does_nothing_when_ai_off(make_app):
     app = make_app()
     async with app.run_test() as pilot:
-        app._tick_ai_upgrade()
+        app._tick_ai_status()
         await pilot.pause(0.2)
         assert app.query_one(TopBar).ai_text == ""
 
@@ -442,7 +444,8 @@ async def test_announces_backend_that_appears_after_offline_start(make_app, conf
         await wait_until(pilot, lambda: bar.ai_text == "✦ KI offline", what="offline beim Start")
         assert not any(n for n in notices(app) if "KI" in n)
         fake.on[":8080"] = True
-        app._tick_ai_upgrade()
+        app.ai.forget_probes()
+        app._tick_ai_status()
         await wait_until(pilot, lambda: bar.ai_text.startswith("✦ strata"), what="strata da")
         assert "KI wieder erreichbar: strata." in notices(app)
 

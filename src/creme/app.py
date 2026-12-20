@@ -351,8 +351,7 @@ class CremeApp(App[int]):
         if self.config.update_check:
             self._check_updates()
         self._tick_ai_status()
-        self.set_interval(ai.AiClient.PROBE_TTL, self._tick_ai_status)
-        self.set_interval(ai.AiClient.UPGRADE_INTERVAL, self._tick_ai_upgrade)
+        self.set_interval(ai.AiClient.CHECK_INTERVAL, self._tick_ai_status)
         log.info("creme %s gestartet (%d Plugins, %d Befehle)",
                  __version__, len(self.registry.plugins), len(self.registry.commands))
         if self.config.splash:
@@ -1000,9 +999,10 @@ class CremeApp(App[int]):
     # ------------------------------------------------------------------ KI (nur lesend)
 
     def _tick_ai_status(self) -> None:
-        """KI-Anzeige oben rechts aktualisieren. Ausgeschaltet: unsichtbar, ohne Netzwerk.
+        """Einmal pro Minute: Welches Backend ist erreichbar? (von oben, Wechsel werden gemeldet)
 
-        Während einer KI-Anfrage bleibt die Anzeige beim Backend, das gerade arbeitet.
+        Ausgeschaltet: unsichtbar, ohne Netzwerk. Während einer KI-Anfrage wird nicht geprüft, die
+        Anzeige bleibt beim Backend, das gerade arbeitet.
         """
         try:
             if not self.ai.enabled:
@@ -1023,23 +1023,6 @@ class CremeApp(App[int]):
             self._ai_known = True
         except Exception:  # noqa: BLE001
             log.exception("KI-Status nicht ermittelt")
-
-    def _tick_ai_upgrade(self) -> None:
-        """Alle paar Sekunden: Ist ein höher eingestuftes Backend erreichbar geworden? (nie während Anfragen)"""
-        if self.ai.enabled and not self.ai.busy:
-            self._ai_upgrade()
-
-    @work(exclusive=True, group="ai-upgrade", exit_on_error=False)
-    async def _ai_upgrade(self) -> None:
-        try:
-            before = self.ai.active
-            backend = await self.ai.check_upgrade()
-            if backend is None:
-                return
-            self._q(TopBar).set_ai(await self.ai.status())
-            self._announce_ai_change(before, self.ai.active)
-        except Exception:  # noqa: BLE001
-            log.exception("KI-Wechselprüfung fehlgeschlagen")
 
     def _announce_ai_change(self, before: str | None, after: str | None) -> None:
         """Wechsel des aktiven Backends melden (nicht beim ersten Ermitteln nach Start/Speichern)."""

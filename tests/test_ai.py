@@ -502,50 +502,22 @@ async def test_strata_key_from_field_environment_or_default():
 # --------------------------------------------------------------------------- Wechsel auf ein höheres Backend
 
 
-async def test_upgrade_check_switches_to_higher_backend_when_it_comes_up():
+async def test_status_switches_to_higher_backend_when_it_comes_up():
     routes = {("GET", ":1234/v1/models"): {"data": [{"id": "m"}]}}
-    c, transport, *_ = client(routes=routes)
+    c, transport, _, now = client(routes=routes)
     assert (await c.status()).backend == "LM Studio" and c.active == "lmstudio"
-    assert await c.check_upgrade() is None  # strata noch aus
     transport.routes[("GET", ":8080/v1/models")] = {"data": [{"id": "strata"}]}
-    assert (await c.check_upgrade()).id == "strata" and c.active == "strata"
-    n = len(transport.calls)
-    assert await c.check_upgrade() is None  # oberstes Backend aktiv: nichts zu prüfen
-    assert len(transport.calls) == n
+    assert (await c.status()).backend == "LM Studio"  # Ergebnis noch zwischengespeichert
+    now[0] = ai.AiClient.CHECK_INTERVAL  # nächste Prüfung (eine Minute später)
+    assert (await c.status()).backend == "strata" and c.active == "strata"
+    assert ai.AiClient.CHECK_INTERVAL >= ai.AiClient.PROBE_TTL  # jede Prüfung fragt frisch
 
 
-async def test_upgrade_check_only_probes_higher_backends():
-    c, transport, vals, _ = client({"order": ["strata", "lmstudio", "ollama"]},
-                                   {("GET", ":1234/v1/models"): {"data": [{"id": "m"}]}})
+async def test_status_stops_at_first_reachable_backend():
+    c, transport, *_ = client({"order": ["strata", "lmstudio", "ollama"]},
+                              {("GET", ":8080/v1/models"): {"data": [{"id": "strata"}]}})
     await c.status()
-    transport.calls.clear()
-    await c.check_upgrade()
     assert [url for _, url, *_ in transport.calls] == ["http://127.0.0.1:8080/v1/models"]
-
-
-async def test_upgrade_check_when_everything_was_offline():
-    c, transport, *_ = client()
-    assert not (await c.status()).online and c.active is None
-    transport.routes[("GET", ":1234/v1/models")] = {"data": [{"id": "m"}]}
-    assert (await c.check_upgrade()).id == "lmstudio"
-
-
-async def test_no_switch_while_a_request_runs():
-    c, transport, *_ = client(routes={("GET", ":1234/v1/models"): {"data": [{"id": "m"}]}})
-    await c.status()
-    transport.routes[("GET", ":8080/v1/models")] = {"data": [{"id": "strata"}]}
-    c.busy = 1
-    assert await c.check_upgrade() is None and c.active == "lmstudio"
-    assert transport.calls[-1][1].endswith(":1234/v1/models")  # strata gar nicht erst geprüft
-    c.busy = 0
-
-    # Anfrage beginnt, während geprüft wird → Ergebnis verwerfen
-    def starts_request(body):
-        c.busy = 1
-        return {"data": [{"id": "strata"}]}
-
-    transport.routes[("GET", ":8080/v1/models")] = starts_request
-    assert await c.check_upgrade() is None and c.active == "lmstudio"
 
 
 async def test_requests_track_busy_and_active_backend():
