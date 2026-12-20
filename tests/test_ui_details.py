@@ -126,10 +126,10 @@ async def test_command_list_groups_without_aliases(make_app):
         for _ in range(len(ids) + 2):
             seen.add(app._selected_id())
             await pilot.press("down")
-        assert seen == set(app.registry.commands)
+        assert seen == set(app.registry.commands) | {"ai:enable"}  # plus „KI aktivieren …“
         # keine Aliase in der Liste
         rendered = " ".join(str(lst.get_option_at_index(i).prompt.columns[0]._cells[0])
-                            for i, x in enumerate(ids) if x and not x.startswith("plugin:"))
+                            for i, x in enumerate(ids) if x and not x.startswith(("plugin:", "ai:")))
         assert "ndown" not in rendered and "double-it" not in rendered
 
 
@@ -232,7 +232,8 @@ async def test_command_menu_sorts_plugins_by_name(make_app, creme_home):
         await pilot.pause()
         menu = app.query_one("#commands")
         ids = [menu.get_option_at_index(i).id for i in range(menu.option_count)]
-        headers = [i.removeprefix("plugin:") for i in ids if i and i.startswith("plugin:")]
+        # KI-Abschnitt steht bewusst zuoberst und ist kein Plugin
+        headers = [i.removeprefix("plugin:") for i in ids if i and i.startswith("plugin:") and i != "plugin:creme.ai"]
         names = [app.registry.plugins[h].plugin.name.casefold() for h in headers]
         assert names == sorted(names) and headers[0] == "zzz" and headers[-1] == "aaa"
         assert ids.index("aaa.zwei") < ids.index("aaa.eins")

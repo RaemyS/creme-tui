@@ -509,7 +509,7 @@ async def test_command_list_shows_ai_section_only_when_enabled(make_app, configu
     app = make_app()
     async with app.run_test() as pilot:
         await pilot.pause(0.2)
-        assert not any(i and (i.startswith("ai:") or i == "plugin:creme.ai") for i in menu_ids(app))
+        assert menu_ids(app)[:3] == ["plugin:creme.ai", "ai:enable", None]  # KI aus: nur „Aktivieren …“
     app = ai_app(make_app, configure, features=["explain"])
     async with app.run_test() as pilot:
         await pilot.pause(0.2)
@@ -548,7 +548,43 @@ async def test_ai_entries_run_and_ctrl_e_opens_ai_settings(make_app, configure):
         app.screen.query_one("#s-enabled").value = False
         await pilot.press("ctrl+s")
         await wait_until(pilot, lambda: "ai:check" not in menu_ids(app), what="ausgeblendet")
+        assert "ai:enable" in menu_ids(app)
         app.request_run("ai:unbekannt")  # verschwundene Funktion: nichts passiert
+
+
+async def test_enable_entry_opens_settings_with_switch_on(make_app, creme_home):
+    from creme.ui.widgets import CommandMenu
+
+    app = make_app()
+    async with app.run_test(size=(110, 46)) as pilot:
+        await pilot.pause(0.2)
+        menu = app.query_one(CommandMenu)
+        menu.focus()
+        menu.select_command("ai:enable")
+        await pilot.pause(0.1)
+        assert "Enter ⏎ Einstellungen öffnen" in str(app.query_one("#detail").render())
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: isinstance(app.screen, SettingsDialog), what="Einstellungen")
+        assert app.screen.query_one("#s-enabled").value is True  # vorbelegt …
+        await pilot.press("escape")
+        await wait_until(pilot, lambda: not isinstance(app.screen, SettingsDialog), what="abgebrochen")
+        assert app.ai.enabled is False  # … aber erst gespeichert, wenn du willst
+        app.request_run("ai:enable")
+        await wait_until(pilot, lambda: isinstance(app.screen, SettingsDialog), what="Einstellungen")
+        await pilot.press("ctrl+s")
+        await wait_until(pilot, lambda: "ai:explain" in menu_ids(app), what="eingeschaltet")
+        assert app.ai.enabled is True and "ai:enable" not in menu_ids(app)
+
+
+async def test_enable_entry_waits_while_busy(make_app):
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.pause(0.2)
+        app.session.busy = True
+        app.action_ai_enable()
+        await pilot.pause(0.2)
+        assert not isinstance(app.screen, SettingsDialog)
+        app.session.busy = False
 
 
 async def test_ai_section_survives_theme_change(make_app, configure):

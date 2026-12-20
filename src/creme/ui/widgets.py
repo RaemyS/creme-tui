@@ -366,7 +366,9 @@ class CommandMenu(OptionList):
                 options.append(Option(row, id=cmd.full_id))
         self.set_options(options)
         if not self.select_command(keep or ""):
-            first = next((i for i, o in enumerate(options) if not o.disabled), None)
+            # Start auf dem ersten Plugin-Befehl, nicht auf dem KI-Abschnitt (der steht nur zuoberst)
+            first = next((i for i, o in enumerate(options) if not o.disabled and not (o.id or "").startswith("ai:")),
+                         next((i for i, o in enumerate(options) if not o.disabled), None))
             if first is not None:
                 self.highlighted = first
 

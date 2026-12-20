@@ -98,7 +98,9 @@ Wechsel in beide Richtungen werden kurz gemeldet.
 Das Modell lässt sich pro Backend und pro Funktion festlegen.
 
 Die eingeschalteten KI-Funktionen stehen zuoberst in der Befehlsliste (Abschnitt **✦ KI**, Enter
-führt aus, Ctrl+E öffnet die KI-Einstellungen) und in Ctrl+P. Beide Male tragen sie das farbige
+führt aus, Ctrl+E öffnet die KI-Einstellungen) und in Ctrl+P. Ist die KI aus, steht dort nur
+„Aktivieren …“: öffnet die KI-Einstellungen mit eingeschaltetem Hauptschalter, aktiv wird erst nach
+dem Speichern. Beide Male tragen sie das farbige
 Abzeichen **✦ KI**, damit sie sich von Plugin-Befehlen (z.B. „KI-Apps“) abheben.
 
 Die KI **berät nur**: Antworten werden angezeigt, nie ausgeführt. Was Dateien ändern soll, läuft

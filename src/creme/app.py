@@ -536,7 +536,12 @@ class CremeApp(App[int]):
 
     def ai_functions(self) -> list[tuple[str, str, str, Any]]:
         """Eingeschaltete KI-Funktionen als (Schlüssel, Titel, Beschreibung, Aktion) – für die
-        Befehlsliste links und Ctrl+P. „Als Befehl verstehen“ gibt es nur in Ctrl+P."""
+        Befehlsliste links und Ctrl+P. „Als Befehl verstehen“ gibt es nur in Ctrl+P.
+        Ist die KI aus, bleibt nur „Aktivieren …“: auffindbar, aber unaufdringlich."""
+        if not self.ai.enabled:
+            return [("enable", "Aktivieren …", "Optionale KI, nur lesend und beratend (z.B. Fehler erklären, "
+                     "Befehle in Alltagssprache). Öffnet die KI-Einstellungen mit eingeschaltetem Hauptschalter; "
+                     "aktiv wird erst, was du speicherst.", self.action_ai_enable)]
         items = []
         if self.ai.feature_on("explain"):
             items.append(("explain", "Letzten Fehler erklären", "Die KI erklärt den letzten fehlgeschlagenen "
@@ -563,8 +568,13 @@ class CremeApp(App[int]):
             head = (f"[b $accent]✦ KI · {esc(item[1])}[/]\n{esc(item[2])}" if item else
                     "[b $accent]✦ KI-Funktionen[/]\nOptionale KI, nur lesend und beratend: Antworten werden "
                     "angezeigt, nie ausgeführt.")
-            detail.update(head + "\n[$text-muted]Enter ⏎ ausführen  ·  Ctrl+E Einstellungen (Backends, Modelle)[/]"
-                          if item else head + "\n[$text-muted]Ctrl+E Einstellungen (Backends, Modelle)[/]")
+            if item and item[0] == "enable":
+                hint = "Enter ⏎ Einstellungen öffnen"
+            elif item:
+                hint = "Enter ⏎ ausführen  ·  Ctrl+E Einstellungen (Backends, Modelle)"
+            else:
+                hint = "Ctrl+E Einstellungen (Backends, Modelle)"
+            detail.update(f"{head}\n[$text-muted]{hint}[/]")
             return
         if sel.startswith("plugin:"):
             loaded = self.registry.plugins.get(sel.removeprefix("plugin:"))
@@ -766,8 +776,11 @@ class CremeApp(App[int]):
         self._ach("settings.save", plugin=agents.AGENTS_ID, first_run=False)
         return True
 
-    async def _edit_ai(self) -> bool:
-        values = await self.push_screen_wait(SettingsDialog(ai.ai_settings(), self.ai_values()))
+    async def _edit_ai(self, enable: bool = False) -> bool:
+        current = self.ai_values()
+        if enable:  # „Aktivieren …“: Hauptschalter vorbelegt, gespeichert wird erst mit Ctrl+S
+            current["enabled"] = True
+        values = await self.push_screen_wait(SettingsDialog(ai.ai_settings(), current))
         if values is None:
             return False
         try:
@@ -785,6 +798,20 @@ class CremeApp(App[int]):
             self._populate(session)
             self._update_detail(session)
         return True
+
+    def action_ai_enable(self) -> None:
+        if self._busy:
+            self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
+            return
+        self._ai_enable_flow()
+
+    @work(exclusive=True, group="settings", exit_on_error=False)
+    async def _ai_enable_flow(self) -> None:
+        try:
+            await self._edit_ai(enable=True)
+        except Exception:  # noqa: BLE001
+            log.exception("Fehler im Einstellungs-Dialog")
+            self.notify("Interner Fehler – Details in creme.log", severity="error")
 
     def action_ai_settings(self) -> None:
         if self._busy:
