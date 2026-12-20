@@ -223,3 +223,29 @@ def test_theme_prompt_points_to_examples_in_collection(client, tmp_path):
     (client / "common" / "spaghetti.py").write_text(THEME_SRC)
     text = build_prompt("theme", "x", scope="client", folder=client / "common", repo=tmp_path)
     assert f"Weitere Beispiele in {client / 'common'}: spaghetti.py" in text
+
+
+def test_is_theme_needs_a_real_call_not_just_the_word(tmp_path):
+    """Bug: werkstatt.py nennt add_theme_family( nur in Texten und galt deshalb als Theme."""
+    from pathlib import Path
+
+    import creme.plugins.faultier as faultier
+    import creme.plugins.werkstatt as werkstatt
+
+    assert werkstatt.is_theme(Path(werkstatt.__file__)) is False
+    assert werkstatt.is_theme(Path(faultier.__file__)) is True
+    only_text = tmp_path / "doku.py"
+    only_text.write_text('HILFE = "Themes mit plugin.add_theme_family(...) anlegen"\n', encoding="utf-8")
+    assert werkstatt.is_theme(only_text) is False
+    single = tmp_path / "einzeln.py"
+    single.write_text("from creme.api import Plugin\nplugin = Plugin('x', 'X')\nplugin.add_theme(spec)\n",
+                      encoding="utf-8")
+    assert werkstatt.is_theme(single) is True
+    broken = tmp_path / "kaputt.py"
+    broken.write_text("plugin.add_theme_family(\n", encoding="utf-8")  # Syntaxfehler → Textsuche
+    assert werkstatt.is_theme(broken) is True
+    package = tmp_path / "paket"
+    package.mkdir()
+    (package / "__init__.py").write_text("from .themes import *\n", encoding="utf-8")
+    (package / "themes.py").write_text("plugin.add_theme_family('p', 'P', dark=d, light=l)\n", encoding="utf-8")
+    assert werkstatt.is_theme(package) is True

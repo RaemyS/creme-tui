@@ -450,6 +450,13 @@ async def test_announces_backend_that_appears_after_offline_start(make_app, conf
         assert "KI wieder erreichbar: strata." in notices(app)
 
 
+def suggestions_ready(app):
+    """Auswahl offen *und* aufgebaut (Knöpfe da) – sonst greift der Test unter Last zu früh zu."""
+    from creme.ui.dialogs import SuggestionDialog
+
+    return isinstance(app.screen, SuggestionDialog) and bool(app.screen.query("#discard"))
+
+
 async def test_ambiguous_wish_offers_a_choice(make_app, configure):
     from creme.ui.dialogs import SuggestionDialog
 
@@ -460,7 +467,7 @@ async def test_ambiguous_wish_offers_a_choice(make_app, configure):
     async with app.run_test(size=(110, 40)) as pilot:
         await pilot.pause(0.2)
         app.action_ai_command("mach was mit vier")
-        await wait_until(pilot, lambda: isinstance(app.screen, SuggestionDialog), what="Auswahl")
+        await wait_until(pilot, lambda: suggestions_ready(app), what="Auswahl")
         assert app.screen.options == [("⚙ System · Log-Ordner öffnen", "Logs ansehen"),
                                       ("◇ Demo · Zahl verdoppeln", "Rechnen · Zahl: 4")]
         await pilot.press("down", "enter")
@@ -470,19 +477,19 @@ async def test_ambiguous_wish_offers_a_choice(make_app, configure):
         await wait_until(pilot, lambda: not app.session.busy, what="abgebrochen")
 
         app.action_ai_command("mach was mit vier")
-        await wait_until(pilot, lambda: isinstance(app.screen, SuggestionDialog), what="Auswahl")
+        await wait_until(pilot, lambda: suggestions_ready(app), what="Auswahl")
         await pilot.press("escape")  # alle verwerfen
         await pilot.pause(0.3)
         assert not isinstance(app.screen, (SuggestionDialog, ParamDialog, ConfirmDialog))
 
         app.action_ai_command("mach was mit vier")
-        await wait_until(pilot, lambda: isinstance(app.screen, SuggestionDialog), what="Auswahl")
+        await wait_until(pilot, lambda: suggestions_ready(app), what="Auswahl")
         app.screen.query_one("#discard").press()
         await pilot.pause(0.3)
         assert not isinstance(app.screen, SuggestionDialog)
 
         app.action_ai_command("mach was mit vier")
-        await wait_until(pilot, lambda: isinstance(app.screen, SuggestionDialog), what="Auswahl")
+        await wait_until(pilot, lambda: suggestions_ready(app), what="Auswahl")
         app.screen.query_one("#pick").press()  # erster Kandidat: ohne Parameter → Rückfrage
         await wait_until(pilot, lambda: isinstance(app.screen, ConfirmDialog), what="Rückfrage")
         await pilot.press("n")

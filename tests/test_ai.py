@@ -192,16 +192,37 @@ async def test_anthropic_without_key_is_skipped():
     assert (await c.probe(ai.backend_by_id("anthropic"))).error == "kein API-Key"
 
 
-@pytest.mark.parametrize("reply, problem", [
-    ({"choices": []}, "unerwartete Antwort"),
-    (chat("   "), "leere Antwort"),
-    (chat("<think>nur Gedanken</think>"), "leere Antwort"),
-])
-async def test_broken_openai_answers_are_technical_errors(reply, problem):
-    c, *_ = client({"order": ["strata"]}, {("POST", "/chat/completions"): reply})
+async def test_broken_openai_answer_is_a_technical_error():
+    c, *_ = client({"order": ["strata"]}, {("POST", "/chat/completions"): {"choices": []}})
     with pytest.raises(CommandError) as exc:
         await c.ask("hi")
-    assert problem in exc.value.hint
+    assert "unerwartete Antwort" in exc.value.hint
+
+
+@pytest.mark.parametrize("reply", [chat("   "), chat("<think>nur Gedanken, abgeschnitten")])
+async def test_empty_answer_does_not_fall_back(reply):
+    """Bug: Reasoning-Modell denkt alle Tokens auf → „leer“ galt als technischer Fehler, creme fiel
+    auf die Cloud zurück und meldete danach ständig „KI wechselt auf strata“."""
+    routes = {("POST", ":8080/v1/chat/completions"): reply,
+              ("POST", "/v1/messages"): {"content": [{"type": "text", "text": "Cloud"}]}}
+    c, transport, *_ = client({"order": ["strata", "anthropic"], "anthropic_key": "k"}, routes)
+    with pytest.raises(CommandError, match="strata hat keine verwertbare Antwort geliefert") as exc:
+        await c.ask("hi", action="mascot")
+    assert "Maskottchen-Sprüche" in exc.value.hint
+    assert not any("anthropic" in call[1] for call in transport.calls)  # nie in die Cloud
+    assert c._probes.get("strata") is None or c._probes["strata"].ok  # strata gilt als erreichbar
+
+
+async def test_local_backends_get_room_for_reasoning():
+    seen = []
+    routes = {("POST", ":8080/v1/chat/completions"): lambda body: (seen.append(body["max_tokens"]), chat("ok"))[1],
+              ("POST", "/v1/messages"): lambda body: (seen.append(body["max_tokens"]),
+                                                      {"content": [{"type": "text", "text": "ok"}]})[1]}
+    c, *_ = client({"order": ["strata"], "anthropic_key": "k"}, routes)
+    await c.ask("hi", action="mascot")
+    c._values()["order"] = ["anthropic"]
+    await c.ask("hi", action="mascot")
+    assert seen == [ai.LOCAL_MIN_TOKENS, ai.action_by_id("mascot").max_tokens]
 
 
 async def test_broken_anthropic_answer():
@@ -529,7 +550,8 @@ async def test_requests_track_busy_and_active_backend():
 
     c, transport, vals, _ = client({"lmstudio_model": "m"}, {("POST", ":1234/v1/chat/completions"): answer})
     await c.ask("hi")
-    assert seen == [1] and c.busy == 0 and c.active == "lmstudio"  # strata fiel aus
+    # strata fiel aus, LM Studio sprang ein: Das aktive Backend bestimmt nur die Statusprüfung
+    assert seen == [1] and c.busy == 0 and c.active is None
 
 
 async def test_local_only_request_does_not_change_active_backend():
@@ -539,7 +561,7 @@ async def test_local_only_request_does_not_change_active_backend():
     c, *_ = client({"order": ["anthropic", "lmstudio"], "anthropic_key": "k", "lmstudio_model": "m"}, routes)
     assert (await c.status()).backend == "Anthropic-API"
     assert (await c.ask("geheim", local_only=True)).backend == "LM Studio"
-    assert c.active == "anthropic"  # Cloud ist weiter erreichbar, nur bewusst übersprungen
+    assert c.active == "anthropic"  # Anfragen ändern das aktive Backend nie
     c.forget()
     assert c.active is None
 

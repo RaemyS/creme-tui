@@ -6,6 +6,7 @@ im richtigen Ordner und mit dem Wunsch samt Hinweis auf die Leitfäden als erste
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 from typing import Any, Literal
 
@@ -75,9 +76,27 @@ def _source(path: Path) -> str:
     return "\n".join(text)
 
 
+THEME_CALLS = {"add_theme_family", "add_theme"}
+
+
 def is_theme(path: Path) -> bool:
-    source = _source(path)
-    return any(marker in source for marker in THEME_MARKERS)
+    """Registriert das Plugin ein Theme? Zählt nur ein echter Aufruf (``plugin.add_theme_family(…)``),
+    nicht das Wort in Texten oder Kommentaren (sonst galt z.B. die Werkstatt selbst als Theme).
+    Ist eine Datei syntaktisch kaputt, entscheidet die einfache Textsuche."""
+    files = sorted(path.rglob("*.py")) if path.is_dir() else [path]
+    for file in files:
+        source = _source(file)
+        try:
+            tree = ast.parse(source)
+        except (SyntaxError, ValueError):
+            if any(marker in source for marker in THEME_MARKERS):
+                return True
+            continue
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in THEME_CALLS):
+                return True
+    return False
 
 
 def existing(kind: Kind, repo: Path | None = None) -> list[tuple[str, Path]]:

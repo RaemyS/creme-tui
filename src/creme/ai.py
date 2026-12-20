@@ -209,6 +209,16 @@ class BackendError(Exception):
     """Technischer Fehler eines Backends (nicht erreichbar, Timeout, HTTP-Fehler, kaputte Antwort)."""
 
 
+class AnswerError(Exception):
+    """Backend erreichbar, aber die Antwort taugt nichts (z.B. leer). Kein Grund für einen Rückfall:
+    Ein anderes Backend wäre bloss ein Ersatz für ein schwaches Modell (und evtl. in der Cloud)."""
+
+
+# Lokale Backends: mindestens so viele Tokens. Reasoning-Modelle (z.B. Qwen) denken zuerst in
+# <think>…</think>; bei knappem Limit bleibt sonst keine Antwort übrig. Lokal kostet das nichts.
+LOCAL_MIN_TOKENS = 1024
+
+
 Transport = Callable[[str, str, dict[str, str], dict[str, Any] | None, float], Any]
 
 
@@ -418,12 +428,13 @@ class AiClient:
 
     async def _ask(self, candidates: list[Backend], prompt: str, system: str, action: str, tokens: int,
                    local_only: bool, timeout: float | None) -> AiAnswer:
+        # Anfragen ändern das aktive Backend nie: Ein einzelner Rückfall (z.B. Timeout) ist kein Wechsel.
+        # Welches Backend aktiv ist, bestimmt nur die Statusprüfung (status()).
         errors: list[str] = []
-        skipped = False  # ein höheres Backend wurde bewusst übersprungen (nur lokal) → active bleibt
+        act = action_by_id(action)
         for backend in candidates:
             if local_only and not self.is_local(backend):
                 errors.append(f"{backend.name}: übersprungen (nur lokal)")
-                skipped = True
                 continue
             cached = self._probes.get(backend.id)
             if cached and not cached.ok and self._clock() - cached.at < self.PROBE_TTL:
@@ -438,18 +449,23 @@ class AiClient:
                     if not probe.models:
                         raise BackendError("meldet kein Modell – Modell in den Einstellungen eintragen")
                     model = probe.models[0]
-                text = await self._complete(backend, model, system, prompt, tokens, self._timeout(timeout))
+                limit = max(tokens, LOCAL_MIN_TOKENS) if self.is_local(backend) else tokens
+                text = await self._complete(backend, model, system, prompt, limit, self._timeout(timeout))
             except BackendError as exc:
                 log.info("KI-Backend %s: %s", backend.id, exc)
                 self._probes[backend.id] = Probe(False, error=str(exc), at=self._clock())
                 errors.append(f"{backend.name}: {exc}")
                 continue
+            except AnswerError as exc:
+                log.info("KI-Backend %s: keine verwertbare Antwort (%s)", backend.id, exc)
+                label = act.label if act else action
+                raise CommandError(f"{backend.name} hat keine verwertbare Antwort geliefert.",
+                                   hint=f"{exc}. Für „{label}“ ein anderes Modell wählen (Einstellungen: "
+                                        f"KI-Funktionen → {backend.name}).") from None
             self._probes[backend.id] = Probe(True, (self._probes.get(backend.id) or Probe(True)).models,
                                              at=self._clock())
             answer = AiAnswer(text, backend.name, model, self.is_local(backend))
             self.last = answer
-            if not skipped:
-                self.active = backend.id
             log.info("KI-Antwort von %s (%s), Aktion %s, %d Zeichen", backend.id, model, action, len(text))
             return answer
         raise CommandError("Kein KI-Backend hat geantwortet.", hint="; ".join(errors))
@@ -485,7 +501,8 @@ class AiClient:
                 raise BackendError("unerwartete Antwort") from None
         text = clean_answer(text)
         if not text:
-            raise BackendError("leere Antwort")
+            raise AnswerError("Antwort ist leer (Reasoning-Modelle brauchen evtl. mehr Platz oder ein "
+                              "Modell ohne Denkphase)")
         return text
 
     async def describe(self) -> list[tuple[Backend, Probe]]:
