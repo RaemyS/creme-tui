@@ -157,7 +157,6 @@ async def test_explain_last_error(make_app, configure):
         await pilot.pause(0.2)
         app.action_ai_explain()  # leerer Verlauf
         app.history.append(failed())
-        assert "KI: Letzten Fehler erklären" in [c.title for c in app.get_system_commands(app.screen)]
         app.action_ai_explain()
         await wait_until(pilot, lambda: "Nur ein Vorschlag" in output_text(app), what="Antwort")
         text = output_text(app)
@@ -241,17 +240,45 @@ async def test_cancel_ai_request(make_app, configure):
 # --------------------------------------------------------------------------- Befehle in Alltagssprache
 
 
-async def test_palette_offers_ai_for_wishes(make_app, configure):
+async def test_palette_offers_ai_for_wishes_on_top(make_app, configure):
+    from textual.command import CommandList
+
+    from creme.ui.palette import AiProvider
+
+    app = ai_app(make_app, configure)
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.press("ctrl+p"); await pilot.pause(0.2)
+        provider = AiProvider(app.screen)
+        hits = [h async for h in provider.search("verdopple bitte 21")]
+        assert hits[0].score > 1 and hits[0].text == "KI: „verdopple bitte 21“ als Befehl verstehen"
+        assert hits[0].match_display.plain.startswith(" ✦ KI  „verdopple")  # Abzeichen davor
+        assert not any("als Befehl" in (h.text or "") for h in [h async for h in provider.search("verdopple")])
+        # in der echten Liste zuoberst, vor dem passenden Plugin-Befehl
+        await pilot.press(*"zahl verdoppeln"); await pilot.pause(0.8)
+        first = app.screen.query_one(CommandList).get_option_at_index(0)
+        assert "als Befehl verstehen" in str(first.prompt)
+        await pilot.press("escape")
+
+
+async def test_palette_lists_ai_functions_with_badge(make_app, configure):
     from creme.ui.palette import AiProvider
 
     app = ai_app(make_app, configure)
     async with app.run_test() as pilot:
         await pilot.press("ctrl+p"); await pilot.pause(0.2)
         provider = AiProvider(app.screen)
-        hits = [h async for h in provider.search("verdopple bitte 21")]
-        assert len(hits) == 1 and "„verdopple bitte 21“" in hits[0].text
-        assert [h async for h in provider.search("verdopple")] == []
+        found = [h async for h in provider.discover()]
+        assert [h.text for h in found] == ["KI: Letzten Fehler erklären", "KI: Verlauf auswerten",
+                                          "KI: Backends prüfen"]
+        assert all(h.display.plain.startswith(" ✦ KI ") for h in found)
+        hits = [h async for h in provider.search("fehler erkl")]
+        assert hits[0].text.endswith("als Befehl verstehen")  # Wunsch zuoberst, Funktionen danach
+        explain = next(h for h in hits if h.text == "KI: Letzten Fehler erklären")
+        assert explain.match_display.plain == " ✦ KI  Letzten Fehler erklären"
+        explain.command()
         await pilot.press("escape")
+        # nicht mehr doppelt als System-Befehl
+        assert not any(c.title.startswith("KI:") for c in app.get_system_commands(app.screen))
 
 
 async def test_palette_hides_ai_when_feature_off(make_app, configure):
@@ -274,7 +301,8 @@ async def test_ai_suggestion_prefills_dialog_and_never_runs_alone(make_app, conf
         await wait_until(pilot, lambda: isinstance(app.screen, ParamDialog), what="Dialog")
         dlg = app.screen
         assert dlg.query_one("#p-zahl", Input).value == "21"
-        assert "Vorschlag der KI (strata · strata): Rechnen" in str(dlg.query_one(".dialog-note").render())
+        assert str(dlg.query_one(".dialog-note").render()) == "✦ Vorschlag der KI: Rechnen. Bitte prüfen."
+        assert str(dlg.query_one(".dialog-title").render()) == "◇ Demo · Zahl verdoppeln"
         assert "demo.double: Zahl verdoppeln." in fake.prompts[-1][1]
         await pilot.press("ctrl+s")
         await wait_until(pilot, lambda: "21 × 2 = 42" in output_text(app), what="Ergebnis")
@@ -289,6 +317,7 @@ async def test_ai_suggestion_without_params_asks_first(make_app, configure, monk
         await pilot.pause(0.2)
         app.action_ai_command("zeig mir die logs")
         await wait_until(pilot, lambda: isinstance(app.screen, ConfirmDialog), what="Rückfrage")
+        assert app.screen.title_text.endswith("System · Log-Ordner öffnen")
         await pilot.press("n")
         await wait_until(pilot, lambda: not app.session.busy, what="abgebrochen")
         assert opened == []
@@ -329,3 +358,128 @@ async def test_cancel_while_reading_log_frees_session(make_app, configure, monke
         app.action_cancel_run()
         await wait_until(pilot, lambda: not app.session.busy, what="Session frei")
         assert app.session.worker is None
+
+
+# --------------------------------------------------------------------------- Wechsel zwischen Backends
+
+
+class TwoBackends(Fake):
+    """strata und LM Studio, einzeln ein-/ausschaltbar."""
+
+    def __init__(self, strata=False, lmstudio=True):
+        super().__init__("ok")
+        self.on = {":8080": strata, ":1234": lmstudio}
+
+    def __call__(self, method, url, headers, body, timeout):
+        port = next((p for p in self.on if p in url), None)
+        if port is None or not self.on[port]:
+            raise ai.BackendError("nicht erreichbar (refused)")
+        if method == "GET":
+            return {"data": [{"id": "strata" if port == ":8080" else "qwen"}]}
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+
+def notices(app):
+    return [n.message for n in app._notifications]
+
+
+async def test_switches_to_strata_once_it_is_started(make_app, configure):
+    fake = TwoBackends()
+    app = ai_app(make_app, configure, fake, order=["strata", "lmstudio"])
+    async with app.run_test() as pilot:
+        bar = app.query_one(TopBar)
+        await wait_until(pilot, lambda: bar.ai_text.startswith("✦ LM Studio"), what="LM Studio aktiv")
+        fake.on[":8080"] = True  # strata gestartet
+        app._tick_ai_upgrade()
+        await wait_until(pilot, lambda: bar.ai_text == "✦ strata · strata (lokal)", what="Wechsel")
+        assert any("KI wechselt auf strata (statt LM Studio)" in m for m in notices(app))
+        fake.on[":8080"] = False  # strata wieder weg
+        app.ai.forget_probes()
+        app._tick_ai_status()
+        await wait_until(pilot, lambda: bar.ai_text.startswith("✦ LM Studio"), what="zurück")
+        assert any("strata nicht erreichbar – LM Studio übernimmt" in m for m in notices(app))
+        fake.on[":1234"] = False
+        app.ai.forget_probes()
+        app._tick_ai_status()
+        await wait_until(pilot, lambda: bar.ai_text == "✦ KI offline", what="offline")
+        assert any("LM Studio nicht erreichbar – KI offline" in m for m in notices(app))
+        fake.on[":1234"] = True
+        app._tick_ai_upgrade()
+        await wait_until(pilot, lambda: bar.ai_text.startswith("✦ LM Studio"), what="wieder da")
+        assert any(m == "KI wieder erreichbar: LM Studio." for m in notices(app))
+
+
+async def test_no_switch_or_refresh_during_request(make_app, configure):
+    fake = TwoBackends()
+    app = ai_app(make_app, configure, fake, order=["strata", "lmstudio"])
+    async with app.run_test() as pilot:
+        bar = app.query_one(TopBar)
+        await wait_until(pilot, lambda: bar.ai_text.startswith("✦ LM Studio"), what="LM Studio aktiv")
+        fake.on[":8080"] = True
+        app.ai.busy = 1
+        app._tick_ai_upgrade()
+        app._tick_ai_status()
+        await pilot.pause(0.3)
+        assert bar.ai_text.startswith("✦ LM Studio") and app.ai.active == "lmstudio"
+        app.ai.busy = 0
+        app._tick_ai_upgrade()
+        await wait_until(pilot, lambda: bar.ai_text.startswith("✦ strata"), what="Wechsel danach")
+
+
+async def test_upgrade_tick_does_nothing_when_ai_off(make_app):
+    app = make_app()
+    async with app.run_test() as pilot:
+        app._tick_ai_upgrade()
+        await pilot.pause(0.2)
+        assert app.query_one(TopBar).ai_text == ""
+
+
+async def test_announces_backend_that_appears_after_offline_start(make_app, configure):
+    fake = TwoBackends(lmstudio=False)
+    app = ai_app(make_app, configure, fake, order=["strata", "lmstudio"])
+    async with app.run_test() as pilot:
+        bar = app.query_one(TopBar)
+        await wait_until(pilot, lambda: bar.ai_text == "✦ KI offline", what="offline beim Start")
+        assert not any(n for n in notices(app) if "KI" in n)
+        fake.on[":8080"] = True
+        app._tick_ai_upgrade()
+        await wait_until(pilot, lambda: bar.ai_text.startswith("✦ strata"), what="strata da")
+        assert "KI wieder erreichbar: strata." in notices(app)
+
+
+async def test_ambiguous_wish_offers_a_choice(make_app, configure):
+    from creme.ui.dialogs import SuggestionDialog
+
+    reply = json.dumps({"candidates": [
+        {"command": "system.logs", "reason": "Logs ansehen"},
+        {"command": "demo.double", "params": {"zahl": 4}, "reason": "Rechnen"}]})
+    app = ai_app(make_app, configure, Fake(reply))
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause(0.2)
+        app.action_ai_command("mach was mit vier")
+        await wait_until(pilot, lambda: isinstance(app.screen, SuggestionDialog), what="Auswahl")
+        assert app.screen.options == [("⚙ System · Log-Ordner öffnen", "Logs ansehen"),
+                                      ("◇ Demo · Zahl verdoppeln", "Rechnen · Zahl: 4")]
+        await pilot.press("down", "enter")
+        await wait_until(pilot, lambda: isinstance(app.screen, ParamDialog), what="Dialog")
+        assert app.screen.query_one("#p-zahl", Input).value == "4"
+        await pilot.press("escape")
+        await wait_until(pilot, lambda: not app.session.busy, what="abgebrochen")
+
+        app.action_ai_command("mach was mit vier")
+        await wait_until(pilot, lambda: isinstance(app.screen, SuggestionDialog), what="Auswahl")
+        await pilot.press("escape")  # alle verwerfen
+        await pilot.pause(0.3)
+        assert not isinstance(app.screen, (SuggestionDialog, ParamDialog, ConfirmDialog))
+
+        app.action_ai_command("mach was mit vier")
+        await wait_until(pilot, lambda: isinstance(app.screen, SuggestionDialog), what="Auswahl")
+        app.screen.query_one("#discard").press()
+        await pilot.pause(0.3)
+        assert not isinstance(app.screen, SuggestionDialog)
+
+        app.action_ai_command("mach was mit vier")
+        await wait_until(pilot, lambda: isinstance(app.screen, SuggestionDialog), what="Auswahl")
+        app.screen.query_one("#pick").press()  # erster Kandidat: ohne Parameter → Rückfrage
+        await wait_until(pilot, lambda: isinstance(app.screen, ConfirmDialog), what="Rückfrage")
+        await pilot.press("n")

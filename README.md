@@ -92,16 +92,22 @@ Backend) schaltet sie ein. Angebunden sind reine Text-Schnittstellen: **strata**
 **Ollama**, ein **eigener OpenAI-kompatibler Server** und die **Anthropic-API** (eigener API-Key).
 Die Reihenfolge ist die Fallback-Kette: Das erste erreichbare Backend antwortet, gewechselt wird
 nur bei technischen Fehlern. Funktionen unter „Nur lokale Backends“ fallen nie auf die Cloud zurück.
+Alle 10 s prüft creme, ob ein höher eingestuftes Backend erreichbar geworden ist (z.B. strata
+gestartet), und wechselt dann automatisch darauf, aber nie während einer laufenden Anfrage.
+Wechsel in beide Richtungen werden kurz gemeldet.
 Das Modell lässt sich pro Backend und pro Funktion festlegen.
+
+In Ctrl+P tragen alle KI-Funktionen das farbige Abzeichen **✦ KI**, damit sie sich von
+Plugin-Befehlen (z.B. „KI-Apps“) abheben.
 
 Die KI **berät nur**: Antworten werden angezeigt, nie ausgeführt. Was Dateien ändern soll, läuft
 weiterhin über einen Coding-Agent.
 
 | Funktion | Wo |
 |---|---|
-| Fehler erklären | Ctrl+P → „KI: Letzten Fehler erklären“ (Hinweis erscheint nach einem Fehler) |
-| Befehle in Alltagssprache | Wunsch in Ctrl+P tippen → „✦ KI: … als Befehl verstehen“ → Vorschlag im normalen Dialog bestätigen |
-| Verlauf auswerten | Ctrl+P → „KI: Verlauf auswerten“ (standardmässig nur lokal) |
+| Fehler erklären | Ctrl+P → „✦ KI Letzten Fehler erklären“ (Hinweis erscheint nach einem Fehler) |
+| Befehle in Alltagssprache | Wunsch in Ctrl+P tippen → zuoberst „✦ KI „…“ als Befehl verstehen“ → Vorschlag im normalen Dialog bestätigen. Ist der Wunsch mehrdeutig, erscheint zuerst eine Auswahl mehrerer Befehle (wählen oder alle verwerfen) |
+| Verlauf auswerten | Ctrl+P → „✦ KI Verlauf auswerten“ (standardmässig nur lokal) |
 | Maskottchen-Sprüche | nach einem Lauf, nur bei Themes mit `Mascot.persona` (z.B. Faultier) |
 | Anfragen von Plugins | Plugins dürfen per `ctx.ask_ai()` lesend fragen (standardmässig aus) |
 

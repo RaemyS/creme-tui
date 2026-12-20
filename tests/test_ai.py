@@ -497,3 +497,111 @@ async def test_strata_key_from_field_environment_or_default():
     assert await key_used({}, {}) == "Bearer strata-local"
     assert "STRATA_API_KEY" in setting("strata_key").description
     assert "strata-local" in setting("strata_key").description
+
+
+# --------------------------------------------------------------------------- Wechsel auf ein höheres Backend
+
+
+async def test_upgrade_check_switches_to_higher_backend_when_it_comes_up():
+    routes = {("GET", ":1234/v1/models"): {"data": [{"id": "m"}]}}
+    c, transport, *_ = client(routes=routes)
+    assert (await c.status()).backend == "LM Studio" and c.active == "lmstudio"
+    assert await c.check_upgrade() is None  # strata noch aus
+    transport.routes[("GET", ":8080/v1/models")] = {"data": [{"id": "strata"}]}
+    assert (await c.check_upgrade()).id == "strata" and c.active == "strata"
+    n = len(transport.calls)
+    assert await c.check_upgrade() is None  # oberstes Backend aktiv: nichts zu prüfen
+    assert len(transport.calls) == n
+
+
+async def test_upgrade_check_only_probes_higher_backends():
+    c, transport, vals, _ = client({"order": ["strata", "lmstudio", "ollama"]},
+                                   {("GET", ":1234/v1/models"): {"data": [{"id": "m"}]}})
+    await c.status()
+    transport.calls.clear()
+    await c.check_upgrade()
+    assert [url for _, url, *_ in transport.calls] == ["http://127.0.0.1:8080/v1/models"]
+
+
+async def test_upgrade_check_when_everything_was_offline():
+    c, transport, *_ = client()
+    assert not (await c.status()).online and c.active is None
+    transport.routes[("GET", ":1234/v1/models")] = {"data": [{"id": "m"}]}
+    assert (await c.check_upgrade()).id == "lmstudio"
+
+
+async def test_no_switch_while_a_request_runs():
+    c, transport, *_ = client(routes={("GET", ":1234/v1/models"): {"data": [{"id": "m"}]}})
+    await c.status()
+    transport.routes[("GET", ":8080/v1/models")] = {"data": [{"id": "strata"}]}
+    c.busy = 1
+    assert await c.check_upgrade() is None and c.active == "lmstudio"
+    assert transport.calls[-1][1].endswith(":1234/v1/models")  # strata gar nicht erst geprüft
+    c.busy = 0
+
+    # Anfrage beginnt, während geprüft wird → Ergebnis verwerfen
+    def starts_request(body):
+        c.busy = 1
+        return {"data": [{"id": "strata"}]}
+
+    transport.routes[("GET", ":8080/v1/models")] = starts_request
+    assert await c.check_upgrade() is None and c.active == "lmstudio"
+
+
+async def test_requests_track_busy_and_active_backend():
+    seen = []
+
+    def answer(body):
+        seen.append(c.busy)
+        return chat("ok")
+
+    c, transport, vals, _ = client({"lmstudio_model": "m"}, {("POST", ":1234/v1/chat/completions"): answer})
+    await c.ask("hi")
+    assert seen == [1] and c.busy == 0 and c.active == "lmstudio"  # strata fiel aus
+
+
+async def test_local_only_request_does_not_change_active_backend():
+    routes = {("POST", ":1234/v1/chat/completions"): chat("ok"),
+              ("POST", "/v1/messages"): {"content": [{"type": "text", "text": "Cloud"}]},
+              ("GET", "/v1/models"): {"data": [{"id": "claude"}]}}
+    c, *_ = client({"order": ["anthropic", "lmstudio"], "anthropic_key": "k", "lmstudio_model": "m"}, routes)
+    assert (await c.status()).backend == "Anthropic-API"
+    assert (await c.ask("geheim", local_only=True)).backend == "LM Studio"
+    assert c.active == "anthropic"  # Cloud ist weiter erreichbar, nur bewusst übersprungen
+    c.forget()
+    assert c.active is None
+
+
+async def test_failed_request_resets_busy():
+    c, *_ = client({"order": ["strata"]})
+    with pytest.raises(CommandError):
+        await c.ask("hi")
+    assert c.busy == 0
+
+
+def test_validate_suggestions_with_several_candidates():
+    cmd = _cmd()
+    other = Plugin(id="x", name="X", description="x")
+
+    @other.command("go", "Los", "Macht etwas anderes.")
+    async def go(ctx):
+        pass
+
+    commands = {cmd.full_id: cmd, "x.go": other.commands[0]}
+    choices = {cmd.full_id: {"env": [("beta", "Beta")]}}
+    answer = json.dumps({"candidates": [
+        {"command": "demo.run", "params": {"env": "beta"}, "reason": "eher das"},
+        {"command": "rm.rf", "reason": "gibt es nicht"},
+        {"command": "x.go", "reason": "oder das"},
+        {"command": "demo.run", "reason": "doppelt"},
+        "kaputt",
+    ]})
+    found, reason = ai.validate_suggestions(answer, commands, choices)
+    assert [(s.command, s.reason) for s in found] == [("demo.run", "eher das"), ("x.go", "oder das")]
+    assert found[0].params == {"env": "beta"} and reason == ""
+    many = json.dumps({"candidates": [{"command": "x.go"}, {"command": "demo.run"}] * 3})
+    assert len(ai.validate_suggestions(many, commands, choices)[0]) == 2
+    assert ai.validate_suggestions('{"candidates": [], "reason": "nichts da"}', commands, choices) == ([], "nichts da")
+    assert ai.validate_suggestions('{"candidates": [{"command": "rm", "reason": "weg"}]}', commands, choices) == \
+        ([], "weg")
+    assert "bis zu 4" in ai.command_prompt("x", "- a") and '"candidates"' in ai.command_prompt("x", "- a")

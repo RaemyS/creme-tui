@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from textual.command import DiscoveryHit, Hit, Hits, Provider
+from textual.content import Content
 
 if TYPE_CHECKING:
     from creme.app import CremeApp
@@ -109,20 +110,53 @@ class SettingsProvider(Provider):
             app.action_settings(plugin_id)
 
 
-class AiProvider(Provider):
-    """Wunsch in Alltagssprache → die KI schlägt einen Befehl vor (nur wenn eingeschaltet).
+AI_BADGE = "[bold $background on $accent] ✦ KI [/]"
+"""Abzeichen vor jeder echten KI-Funktion: so von Plugin-Befehlen (z.B. „KI-Apps“) unterscheidbar."""
 
-    Erscheint erst ab zwei Wörtern, ganz unten in der Liste. Ausgeführt wird nichts ohne Dialog.
+
+def ai_label(text: Content | str) -> Content:
+    return Content.assemble(Content.from_markup(AI_BADGE), " ", text)
+
+
+class AiProvider(Provider):
+    """KI-Funktionen in Ctrl+P, jeweils mit Abzeichen ``✦ KI`` (nur was eingeschaltet ist).
+
+    Ab zwei getippten Wörtern erscheint zuoberst „„…“ als Befehl verstehen“: Die KI schlägt einen
+    Befehl vor, ausgeführt wird nichts ohne Dialog.
     """
 
     MIN_WORDS = 2
+    # Textual sortiert nach score, und der Fuzzy-Score ist nicht auf 0–1 begrenzt (gute Treffer ≈ 50):
+    # deshalb ein Wert, den kein normaler Treffer erreicht → steht immer zuoberst
+    WISH_SCORE = 1e9
+
+    def _functions(self):
+        app: CremeApp = self.app  # type: ignore[assignment]
+        if app.ai.feature_on("explain"):
+            yield ("Letzten Fehler erklären", "Die KI erklärt den letzten fehlgeschlagenen Lauf anhand von "
+                   "Ausgabe und Log. Nur ein Vorschlag, nichts wird ausgeführt.", app.action_ai_explain)
+        if app.ai.feature_on("history"):
+            yield ("Verlauf auswerten", "Die KI sucht Muster in den letzten Läufen (Fehler, Dauer, "
+                   "Häufigkeit). Ändert nichts.", app.action_ai_history)
+        if app.ai.enabled:
+            yield ("Backends prüfen", "Zeigt, welche KI-Backends erreichbar sind und welche Modelle sie "
+                   "melden. Ändert nichts.", app.action_ai_check)
+
+    async def discover(self) -> Hits:
+        for title, help_text, action in self._functions():
+            yield DiscoveryHit(ai_label(title), action, text=f"KI: {title}", help=help_text)
 
     async def search(self, query: str) -> Hits:
         app: CremeApp = self.app  # type: ignore[assignment]
         wish = " ".join(query.split())
-        if len(wish.split()) < self.MIN_WORDS or not app.ai.feature_on("command"):
-            return
-        text = f"✦ KI: „{wish}“ als Befehl verstehen"
-        yield Hit(0.01, text, lambda w=wish: app.action_ai_command(w), text=text,
-                  help="Die KI schlägt einen passenden Befehl samt Parametern vor. Du prüfst und bestätigst "
-                       "im normalen Dialog.")
+        if len(wish.split()) >= self.MIN_WORDS and app.ai.feature_on("command"):
+            text = f"KI: „{wish}“ als Befehl verstehen"
+            yield Hit(self.WISH_SCORE, ai_label(f"„{wish}“ als Befehl verstehen"),
+                      lambda w=wish: app.action_ai_command(w), text=text,
+                      help="Die KI schlägt einen passenden Befehl samt Parametern vor. Du prüfst und "
+                           "bestätigst im normalen Dialog.")
+        matcher = self.matcher(query)
+        for title, help_text, action in self._functions():
+            score = max(matcher.match(f"KI: {title}"), matcher.match(title))
+            if score > 0:
+                yield Hit(score, ai_label(matcher.highlight(title)), action, text=f"KI: {title}", help=help_text)

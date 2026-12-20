@@ -279,6 +279,7 @@ class AiClient:
     """Fragt die eingestellten Backends der Reihe nach. Alles Äussere ist austauschbar (Tests)."""
 
     PROBE_TTL = 30.0
+    UPGRADE_INTERVAL = 10.0  # so oft prüft die App, ob ein höher eingestuftes Backend erreichbar wurde
 
     def __init__(self, values: Callable[[], dict[str, Any]], transport: Transport = http_json,
                  clock: Callable[[], float] = time.monotonic,
@@ -289,6 +290,8 @@ class AiClient:
         self._env = env if env is not None else os.environ
         self._probes: dict[str, Probe] = {}
         self.last: AiAnswer | None = None
+        self.active: str | None = None  # ID des bevorzugten erreichbaren Backends (None = keins/unbekannt)
+        self.busy = 0  # laufende Anfragen: solange > 0 wird nicht gewechselt
 
     # ---- Konfiguration
     def values(self) -> dict[str, Any]:
@@ -361,7 +364,12 @@ class AiClient:
         return probe
 
     def forget(self) -> None:
-        """Zwischengespeicherte Erreichbarkeit verwerfen (z.B. nach geänderten Einstellungen)."""
+        """Alles neu ermitteln (nach geänderten Einstellungen): Erreichbarkeit und aktives Backend."""
+        self.forget_probes()
+        self.active = None
+
+    def forget_probes(self) -> None:
+        """Nur die zwischengespeicherte Erreichbarkeit verwerfen; das aktive Backend bleibt bekannt."""
         self._probes.clear()
 
     async def status(self, *, fresh: bool = False) -> AiStatus:
@@ -372,10 +380,33 @@ class AiClient:
         for backend in self.order():
             probe = await self.probe(backend, fresh=fresh)
             if probe.ok:
+                self.active = backend.id
                 model = self.configured_model(backend) or (probe.models[0] if probe.models else "?")
                 return AiStatus(True, backend.name, model, self.is_local(backend))
             errors.append(f"{backend.name}: {probe.error}")
+        self.active = None
         return AiStatus(True, error="; ".join(errors) or "kein Backend eingetragen")
+
+    async def check_upgrade(self) -> Backend | None:
+        """Ist ein höher eingestuftes Backend erreichbar geworden (z.B. strata gestartet)?
+
+        Prüft frisch nur die Backends *über* dem aktiven (billig: Modellliste, keine Tokens).
+        Läuft eine Anfrage oder beginnt eine während der Prüfung, wird nicht gewechselt. Liefert
+        das neue aktive Backend oder None. Folgende Anfragen beginnen dann automatisch dort.
+        """
+        if not self.enabled or self.busy:
+            return None
+        order = self.order()
+        ids = [b.id for b in order]
+        limit = ids.index(self.active) if self.active in ids else len(order)
+        for backend in order[:limit]:
+            probe = await self.probe(backend, fresh=True)
+            if self.busy:
+                return None
+            if probe.ok:
+                self.active = backend.id
+                return backend
+        return None
 
     # ---- Anfragen
     async def ask(self, prompt: str, *, system: str = "", action: str = "plugins",
@@ -398,10 +429,20 @@ class AiClient:
         if not candidates:
             raise CommandError("Kein KI-Backend eingetragen.",
                                hint="Ctrl+P → „Einstellungen: KI-Funktionen“ → Backends.")
+        self.busy += 1
+        try:
+            return await self._ask(candidates, prompt, system, action, tokens, local_only, timeout)
+        finally:
+            self.busy -= 1
+
+    async def _ask(self, candidates: list[Backend], prompt: str, system: str, action: str, tokens: int,
+                   local_only: bool, timeout: float | None) -> AiAnswer:
         errors: list[str] = []
+        skipped = False  # ein höheres Backend wurde bewusst übersprungen (nur lokal) → active bleibt
         for backend in candidates:
             if local_only and not self.is_local(backend):
                 errors.append(f"{backend.name}: übersprungen (nur lokal)")
+                skipped = True
                 continue
             cached = self._probes.get(backend.id)
             if cached and not cached.ok and self._clock() - cached.at < self.PROBE_TTL:
@@ -426,6 +467,8 @@ class AiClient:
                                              at=self._clock())
             answer = AiAnswer(text, backend.name, model, self.is_local(backend))
             self.last = answer
+            if not skipped:
+                self.active = backend.id
             log.info("KI-Antwort von %s (%s), Aktion %s, %d Zeichen", backend.id, model, action, len(text))
             return answer
         raise CommandError("Kein KI-Backend hat geantwortet.", hint="; ".join(errors))
@@ -518,11 +561,16 @@ def history_prompt(rows: Iterable[str]) -> str:
             "Vereinfachungen (z.B. eine F-Taste). Je Punkt ein Satz.\n\n<verlauf>\n" + body + "\n</verlauf>")
 
 
+MAX_CANDIDATES = 4
+
+
 def command_prompt(wish: str, catalog: str) -> str:
-    return ("Wähle zum Wunsch des Nutzers genau einen Befehl aus dem Katalog und fülle Parameter nur, wenn "
-            "der Wunsch sie nennt. Werte für Auswahl-Parameter nur aus den angegebenen Optionen. Antworte "
-            'ausschliesslich mit JSON: {"command": "<id>", "params": {"<name>": <wert>}, "reason": "<kurz>"}. '
-            'Passt nichts, antworte {"command": null, "reason": "<kurz>"}.\n\n<katalog>\n'
+    return ("Finde zum Wunsch des Nutzers passende Befehle aus dem Katalog. Ist der Wunsch eindeutig, nenne "
+            f"genau einen Kandidaten; ist er mehrdeutig, bis zu {MAX_CANDIDATES}, der passendste zuerst. "
+            "Fülle Parameter nur, wenn der Wunsch sie nennt. Werte für Auswahl-Parameter nur aus den "
+            "angegebenen Optionen. Antworte ausschliesslich mit JSON: "
+            '{"candidates": [{"command": "<id>", "params": {"<name>": <wert>}, "reason": "<kurz>"}]}. '
+            'Passt nichts, antworte {"candidates": [], "reason": "<kurz>"}.\n\n<katalog>\n'
             f"{catalog}\n</katalog>\n\n<wunsch>{wish}</wunsch>")
 
 
@@ -602,15 +650,40 @@ class Suggestion:
     reason: str = ""
 
 
-def validate_suggestion(text: str, commands: Mapping[str, Any],
-                        choices: Mapping[str, Mapping[str, list[tuple[str, str]]]]) -> Suggestion:
-    """Modellantwort → geprüfter Vorschlag. Nur bekannte Befehle, Parameter und Optionen bleiben.
+def validate_suggestions(text: str, commands: Mapping[str, Any],
+                         choices: Mapping[str, Mapping[str, list[tuple[str, str]]]]) -> tuple[list[Suggestion], str]:
+    """Modellantwort → geprüfte Kandidaten (passendster zuerst, je Befehl einmal) und ggf. Grund.
 
-    Alles andere wird verworfen. So kann eine Antwort nie mehr als ein Formular vorausfüllen.
+    Versteht ``{"candidates": [...]}`` und das einfache ``{"command": …}``. Unbekannte Befehle,
+    Parameter und Optionen fallen weg. So kann eine Antwort nie mehr als Formulare vorausfüllen.
     """
     data = parse_json_answer(text)
     if data is None:
-        return Suggestion(None, reason="Antwort nicht verständlich")
+        return [], "Antwort nicht verständlich"
+    raw = data.get("candidates")
+    items = [c for c in raw if isinstance(c, dict)] if isinstance(raw, list) else [data]
+    result: list[Suggestion] = []
+    for item in items:
+        s = _validate_one(item, commands, choices)
+        if s.command is not None and all(r.command != s.command for r in result):
+            result.append(s)
+    if result:
+        return result[:MAX_CANDIDATES], ""
+    reason = one_line(str(data.get("reason") or ""), 160)
+    if not reason and items:
+        reason = one_line(str(items[0].get("reason") or ""), 160)
+    return [], reason or "kein passender Befehl"
+
+
+def validate_suggestion(text: str, commands: Mapping[str, Any],
+                        choices: Mapping[str, Mapping[str, list[tuple[str, str]]]]) -> Suggestion:
+    """Nur der passendste Kandidat (siehe :func:`validate_suggestions`)."""
+    found, reason = validate_suggestions(text, commands, choices)
+    return found[0] if found else Suggestion(None, reason=reason)
+
+
+def _validate_one(data: Mapping[str, Any], commands: Mapping[str, Any],
+                  choices: Mapping[str, Mapping[str, list[tuple[str, str]]]]) -> Suggestion:
     reason = one_line(str(data.get("reason") or ""), 160)
     cmd = commands.get(str(data.get("command") or ""))
     if cmd is None:

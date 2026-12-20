@@ -8,8 +8,9 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import (Button, Checkbox, Input, Label, Markdown, RadioButton, RadioSet,
+from textual.widgets import (Button, Checkbox, Input, Label, Markdown, OptionList, RadioButton, RadioSet,
                              SelectionList, Static, TabbedContent, TabPane, TextArea)
+from textual.widgets.option_list import Option
 
 from creme.api import Command, Param, Plugin, Setting
 
@@ -51,12 +52,14 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         choice_errors: dict[str, str] | None = None,
         prefill: dict[str, Any] | None = None,
         note: str | None = None,
+        title: str | None = None,
     ) -> None:
         super().__init__(classes="dialog-screen")
         self.command = command
         self.config = config
         self.prefill = prefill or {}  # vorgeschlagene Werte (z.B. von der KI), sichtbar und änderbar
         self.note = note
+        self.title_text = title or command.title  # z.B. mit Plugin davor, wenn die KI vorschlägt
         if choices is None:
             choices, choice_errors = resolve_param_choices(command, config)
         self.choices = choices
@@ -64,7 +67,7 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog"):
-            yield Label(self.command.title, classes="dialog-title")
+            yield Label(self.title_text, classes="dialog-title")
             yield Static(self.command.description, classes="dialog-text")
             if self.note:
                 yield Static(self.note, classes="dialog-note")
@@ -200,6 +203,54 @@ class ConfirmDialog(ModalScreen[bool]):
         self.dismiss(value)
 
 
+class SuggestionDialog(ModalScreen[int | None]):
+    """Mehrere passende Befehle (z.B. von der KI): einen wählen oder alle verwerfen.
+
+    ``options`` sind (Titelzeile, Erklärung). Ergebnis: Index der Wahl, ``None`` = verworfen.
+    Danach folgt der normale Dialog des Befehls – auch hier wird nichts direkt ausgeführt.
+    """
+
+    BINDINGS = [Binding("escape", "dismiss_all", "Verwerfen")]
+
+    def __init__(self, title: str, message: str, options: list[tuple[str, str]]) -> None:
+        super().__init__(classes="dialog-screen")
+        self.title_text = title
+        self.message = message
+        self.options = options
+
+    def compose(self) -> ComposeResult:
+        from rich.text import Text
+
+        with Vertical(classes="dialog suggestions"):
+            yield Label(self.title_text, classes="dialog-title")
+            yield Static(self.message, classes="dialog-text")
+            yield OptionList(*(Option(Text.assemble((head, "bold"), *(("\n   " + why, "dim"),) if why else ()),
+                                      id=f"c-{i}") for i, (head, why) in enumerate(self.options)),
+                             id="suggestions")
+            with Horizontal(classes="dialog-buttons"):
+                yield Button("Auswählen ⏎", variant="primary", id="pick")
+                yield Button("Alle verwerfen (Esc)", id="discard")
+
+    def on_mount(self) -> None:
+        options = self.query_one("#suggestions", OptionList)
+        options.highlighted = 0
+        options.focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        self.dismiss(event.option_index)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "pick":
+            index = self.query_one("#suggestions", OptionList).highlighted
+            self.dismiss(index if index is not None else None)
+        else:
+            self.dismiss(None)
+
+    def action_dismiss_all(self) -> None:
+        self.dismiss(None)
+
+
 class HelpScreen(ModalScreen[None]):
     BINDINGS = [Binding("escape,f1,q", "dismiss", "Schliessen")]
 
@@ -289,7 +340,13 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
         yield Static("", id=f"se-{st.key}", classes="field-error")
 
     def on_mount(self) -> None:
-        self.query("Input, TextArea, Checkbox, RadioSet, SelectionList").first().focus()
+        # Mit Tabs sind die Felder beim Mount evtl. noch nicht aufgebaut → nach dem Aufbau fokussieren
+        self.call_after_refresh(self._focus_first)
+
+    def _focus_first(self) -> None:
+        fields = self.query("Input, TextArea, Checkbox, RadioSet, SelectionList")
+        if fields:
+            fields.first().focus()
 
     def _raw(self, st: Setting) -> Any:
         widget = self.query_one(f"#s-{st.key}")

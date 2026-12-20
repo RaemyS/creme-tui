@@ -25,7 +25,8 @@ from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
 from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, pick_random
-from creme.ui.dialogs import ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, resolve_param_choices
+from creme.ui.dialogs import (ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, SuggestionDialog,
+                              resolve_param_choices)
 from creme.ui.splash import BootScreen
 from creme.ui.palette import AiProvider, CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
@@ -351,6 +352,7 @@ class CremeApp(App[int]):
             self._check_updates()
         self._tick_ai_status()
         self.set_interval(ai.AiClient.PROBE_TTL, self._tick_ai_status)
+        self.set_interval(ai.AiClient.UPGRADE_INTERVAL, self._tick_ai_upgrade)
         log.info("creme %s gestartet (%d Plugins, %d Befehle)",
                  __version__, len(self.registry.plugins), len(self.registry.commands))
         if self.config.splash:
@@ -440,16 +442,7 @@ class CremeApp(App[int]):
         yield SystemCommand("Achievements zurücksetzen", "Löscht alle erhaltenen Achievements und ihre "
                                                        "Zähler (mit Sicherheitsabfrage)",
                             self.action_reset_achievements)
-        if self.ai.feature_on("explain"):
-            yield SystemCommand("KI: Letzten Fehler erklären", "Die KI erklärt den letzten fehlgeschlagenen Lauf "
-                                "anhand von Ausgabe und Log. Nur ein Vorschlag, nichts wird ausgeführt.",
-                                self.action_ai_explain)
-        if self.ai.feature_on("history"):
-            yield SystemCommand("KI: Verlauf auswerten", "Die KI sucht Muster in den letzten Läufen "
-                                "(Fehler, Dauer, Häufigkeit). Ändert nichts.", self.action_ai_history)
-        if self.ai.enabled:
-            yield SystemCommand("KI: Backends prüfen", "Zeigt, welche KI-Backends erreichbar sind und welche "
-                                "Modelle sie melden. Ändert nichts.", self.action_ai_check)
+        # KI-Funktionen stehen mit Abzeichen in der Palette (ui/palette.py: AiProvider)
         if self._achievements_on:
             yield SystemCommand("Achievements anzeigen", "Erreichte Achievements und Tipps für die übrigen "
                                                          "(Tab „Achievements“, F wechselt den Filter)",
@@ -626,13 +619,16 @@ class CremeApp(App[int]):
                     status(f"{cmd.title}: Auswahl wird geladen …", busy=True)
                     choices, choice_errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
                     status("")
+                # Vorschlag (KI): Plugin vor dem Titel, damit klar ist, welches Werkzeug gemeint ist
+                title = f"{cmd.plugin.icon} {cmd.plugin.name} · {cmd.title}" if note else None
                 result = await self.push_screen_wait(ParamDialog(cmd, config, choices, choice_errors,
-                                                                 prefill=prefill, note=note))
+                                                                 prefill=prefill, note=note, title=title))
                 if result is None:
                     self._ach("dialog.cancel", what="param", command=cmd.full_id)
                     return
                 params = result
-            elif note and not await self.push_screen_wait(ConfirmDialog(cmd.title, f"{note}\n\nJetzt ausführen?")):
+            elif note and not await self.push_screen_wait(ConfirmDialog(
+                    f"{cmd.plugin.icon} {cmd.plugin.name} · {cmd.title}", f"{note}\n\nJetzt ausführen?")):
                 # Vorschlag ohne Parameter: nie ungefragt starten
                 self._ach("dialog.cancel", what="suggestion", command=cmd.full_id)
                 return
@@ -751,6 +747,7 @@ class CremeApp(App[int]):
         self.notify("Einstellungen für KI-Funktionen gespeichert.", timeout=3)
         self._ach("settings.save", plugin=ai.AI_ID, first_run=False)
         self.ai.forget()
+        self._ai_known = False
         self._tick_ai_status()
         return True
 
@@ -1003,22 +1000,69 @@ class CremeApp(App[int]):
     # ------------------------------------------------------------------ KI (nur lesend)
 
     def _tick_ai_status(self) -> None:
-        """KI-Anzeige oben rechts aktualisieren. Ausgeschaltet: unsichtbar, ohne Netzwerk."""
+        """KI-Anzeige oben rechts aktualisieren. Ausgeschaltet: unsichtbar, ohne Netzwerk.
+
+        Während einer KI-Anfrage bleibt die Anzeige beim Backend, das gerade arbeitet.
+        """
         try:
             if not self.ai.enabled:
                 self._q(TopBar).set_ai(None)
                 return
         except Exception:  # noqa: BLE001 – Anzeige ist Nebensache
             return
-        self._refresh_ai_status()
+        if not self.ai.busy:
+            self._refresh_ai_status()
 
     @work(exclusive=True, group="ai-status", exit_on_error=False)
     async def _refresh_ai_status(self) -> None:
         try:
+            before = self.ai.active
             status = await self.ai.status()
             self._q(TopBar).set_ai(status)
+            self._announce_ai_change(before, self.ai.active)
+            self._ai_known = True
         except Exception:  # noqa: BLE001
             log.exception("KI-Status nicht ermittelt")
+
+    def _tick_ai_upgrade(self) -> None:
+        """Alle paar Sekunden: Ist ein höher eingestuftes Backend erreichbar geworden? (nie während Anfragen)"""
+        if self.ai.enabled and not self.ai.busy:
+            self._ai_upgrade()
+
+    @work(exclusive=True, group="ai-upgrade", exit_on_error=False)
+    async def _ai_upgrade(self) -> None:
+        try:
+            before = self.ai.active
+            backend = await self.ai.check_upgrade()
+            if backend is None:
+                return
+            self._q(TopBar).set_ai(await self.ai.status())
+            self._announce_ai_change(before, self.ai.active)
+        except Exception:  # noqa: BLE001
+            log.exception("KI-Wechselprüfung fehlgeschlagen")
+
+    def _announce_ai_change(self, before: str | None, after: str | None) -> None:
+        """Wechsel des aktiven Backends melden (nicht beim ersten Ermitteln nach Start/Speichern)."""
+        if before == after:
+            return
+        old, new = ai.backend_by_id(before or ""), ai.backend_by_id(after or "")
+        known, self._ai_known = self._ai_known, True
+        if new is not None and old is None:
+            if not known:
+                return  # erstes Ermitteln nach Start oder Speichern: nichts zu melden
+            self.notify(f"KI wieder erreichbar: {new.name}.", title="KI", timeout=5)
+        elif new is not None and old is not None:
+            names = [b.id for b in self.ai.order()]
+            if after in names and before in names and names.index(after) < names.index(before):
+                self.notify(f"KI wechselt auf {new.name} (statt {old.name}).", title="KI", timeout=5)
+            else:
+                self.notify(f"{old.name} nicht erreichbar – {new.name} übernimmt.", title="KI",
+                            severity="warning", timeout=6)
+        elif old is not None:
+            self.notify(f"{old.name} nicht erreichbar – KI offline.", title="KI", severity="warning", timeout=6)
+        log.info("KI-Backend gewechselt: %s → %s", before, after)
+
+    _ai_known = False  # aktives Backend schon einmal ermittelt (sonst ist ein „Wechsel“ nur der Start)
 
     def _note_ai(self, answer: AiAnswer) -> None:
         """Nach einer Antwort zeigt die Anzeige, wer tatsächlich geantwortet hat."""
@@ -1174,18 +1218,41 @@ class CremeApp(App[int]):
                 self._set_status(session, f"✖ KI: {exc}")
                 return
             self._note_ai(answer)
-            suggestion = ai.validate_suggestion(answer.text, self.registry.commands, choices)
+            found, reason = ai.validate_suggestions(answer.text, self.registry.commands, choices)
             self._set_status(session, "bereit")
-            if suggestion.command is None:
-                self.notify(f"Kein passender Befehl gefunden ({suggestion.reason}).", title="KI",
+            if not found:
+                self.notify(f"Kein passender Befehl gefunden ({reason}).", title="KI",
                             severity="warning", timeout=6)
                 return
-            note = (f"✦ Vorschlag der KI ({answer.backend} · {answer.model})"
-                    + (f": {suggestion.reason}" if suggestion.reason else "") + ". Bitte prüfen.")
+            suggestion = found[0]
+            if len(found) > 1:  # mehrdeutig: auswählen lassen (oder alles verwerfen)
+                index = await self.push_screen_wait(SuggestionDialog(
+                    "✦ Mehrere Befehle passen", f"„{wish}“ ist nicht eindeutig. Welcher Befehl ist gemeint?",
+                    [self._suggestion_option(s) for s in found]))
+                if index is None:
+                    self._ach("dialog.cancel", what="suggestions", command=None)
+                    return
+                suggestion = found[index]
+            note = ("✦ Vorschlag der KI" + (f": {suggestion.reason}" if suggestion.reason else "")
+                    + ". Bitte prüfen.")
             self.request_run(suggestion.command, prefill=suggestion.params, note=note)
         except Exception:  # noqa: BLE001
             log.exception("KI-Befehlsvorschlag fehlgeschlagen")
             self.notify("Interner Fehler – Details in creme.log", severity="error")
+
+    def _suggestion_option(self, s: ai.Suggestion) -> tuple[str, str]:
+        """Eine Zeile der Auswahl: Plugin · Befehl, darunter Grund und vorgeschlagene Werte."""
+        cmd = self.registry.commands[s.command or ""]
+        head = f"{cmd.plugin.icon} {cmd.plugin.name} · {cmd.title}" if cmd.plugin else cmd.title
+        labels = {p.name: p.label for p in cmd.params}
+        def show(v: Any) -> str:
+            if isinstance(v, list):
+                return ", ".join(map(str, v))
+            return f"{v:g}" if isinstance(v, float) else str(v)
+
+        values = ", ".join(f"{labels.get(k, k)}: {show(v)}" for k, v in s.params.items())
+        why = " · ".join(x for x in (s.reason, values) if x)
+        return head, why
 
     def _maybe_ai_quip(self, record: RunRecord, session: SessionView) -> None:
         """Nach einem Lauf: Spruch per KI, nur mit Persona im Theme. Feste Sprüche bleiben Fallback."""
