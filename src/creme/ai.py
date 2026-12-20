@@ -47,7 +47,7 @@ class Backend:
     name: str
     protocol: Protocol_
     url: str  # Standard-Adresse (OpenAI: inkl. /v1, Anthropic: Wurzel)
-    key: str = ""  # Standard-Key (lokale Server brauchen meist einen beliebigen)
+    key: str = ""  # letzter Fallback (lokale Server brauchen meist einen beliebigen Key)
     model: str = ""  # Standard-Modell; leer = erstes Modell, das der Server meldet
     local: bool = True  # Daten bleiben auf diesem Rechner
     key_env: str = ""  # Umgebungsvariable, falls kein Key eingetragen ist
@@ -56,7 +56,7 @@ class Backend:
 
 BACKENDS: tuple[Backend, ...] = (
     Backend("strata", "strata", "openai", "http://127.0.0.1:8080/v1", key="strata-local", model="strata",
-            note="Lokaler strata-Server (starten mit „strata starten“ bzw. strata launch)."),
+            key_env="STRATA_API_KEY", note="Lokaler strata-Server (starten mit „strata starten“ bzw. strata launch)."),
     Backend("lmstudio", "LM Studio", "openai", "http://127.0.0.1:1234/v1", key="lm-studio",
             note="Lokaler Server von LM Studio (Developer → Start Server)."),
     Backend("ollama", "Ollama", "openai", "http://127.0.0.1:11434/v1", key="ollama",
@@ -140,7 +140,8 @@ DEFAULTS: dict[str, Any] = {
 }
 for _b in BACKENDS:
     DEFAULTS[f"{_b.id}_url"] = _b.url or None
-    DEFAULTS[f"{_b.id}_key"] = _b.key or None
+    # Feld leer lassen, wenn eine Umgebungsvariable greifen soll (Feld → Variable → Standard-Key)
+    DEFAULTS[f"{_b.id}_key"] = None if _b.key_env else (_b.key or None)
     DEFAULTS[model_key(_b.id)] = _b.model or None
     for _a in ACTIONS:
         DEFAULTS[model_key(_b.id, _a.id)] = None
@@ -174,10 +175,12 @@ def ai_settings() -> Plugin:
         settings.append(Setting(f"{b.id}_url", "Adresse", b.note + (" OpenAI-kompatibel, mit /v1." if
                                 b.protocol == "openai" else ""), default=b.url or None, validate=_url_ok,
                                 group=b.name))
-        key_hint = (f"Leer = Umgebungsvariable {b.key_env}." if b.key_env
-                    else "Lokale Server akzeptieren meist einen beliebigen Wert.")
+        if b.key_env:
+            key_hint = f"Leer = Umgebungsvariable {b.key_env}" + (f", sonst „{b.key}“." if b.key else ".")
+        else:
+            key_hint = "Lokale Server akzeptieren meist einen beliebigen Wert."
         settings.append(Setting(f"{b.id}_key", "API-Key", key_hint + " Steht im Klartext in settings.json.",
-                                default=b.key or None, group=b.name))
+                                default=DEFAULTS[f"{b.id}_key"], group=b.name))
         if b.id == "custom":
             settings.append(Setting("custom_local", "Läuft auf diesem Rechner",
                                     "Nur ankreuzen, wenn die Daten den Rechner nicht verlassen "

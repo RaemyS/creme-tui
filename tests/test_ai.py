@@ -479,3 +479,21 @@ def test_prompts_contain_the_essentials():
     assert "fehlgeschlagen (kaputt)" in ai.mascot_prompt("error", "X", "kaputt")
     assert "erfolgreich" in ai.mascot_prompt("success", "X", "kaputt")
     assert ai.action_by_id("nope") is None and ai.backend_by_id("nope") is None
+
+
+async def test_strata_key_from_field_environment_or_default():
+    seen = []
+    routes = {("POST", ":8080/v1/chat/completions"):
+              lambda body: chat("ok")}
+
+    async def key_used(values, env):
+        c, transport, *_ = client({"order": ["strata"], **values}, routes, env=env)
+        await c.ask("hi")
+        return transport.calls[-1][2]["Authorization"]
+
+    assert ai.ai_values(None)["strata_key"] is None  # Feld standardmässig leer
+    assert await key_used({}, {"STRATA_API_KEY": "sk-strata"}) == "Bearer sk-strata"
+    assert await key_used({"strata_key": "aus-feld"}, {"STRATA_API_KEY": "sk-strata"}) == "Bearer aus-feld"
+    assert await key_used({}, {}) == "Bearer strata-local"
+    assert "STRATA_API_KEY" in setting("strata_key").description
+    assert "strata-local" in setting("strata_key").description
