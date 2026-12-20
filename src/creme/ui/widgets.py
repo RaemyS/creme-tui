@@ -323,7 +323,10 @@ class CommandMenu(OptionList):
     def __init__(self) -> None:
         super().__init__(id="commands")
 
-    def populate(self, registry: Registry, update: Command | None = None) -> None:
+    AI_HEADER_ID = "plugin:creme.ai"
+
+    def populate(self, registry: Registry, update: Command | None = None,
+                 ai: list[tuple[str, str]] | None = None) -> None:
         """``update``: verfügbares Update, erscheint hervorgehoben zuoberst (und wird ausgewählt).
 
         Ausnahme zur Farbregel oben: Dieser Eintrag ist in der Warnfarbe des Themes gefärbt,
@@ -336,6 +339,14 @@ class CommandMenu(OptionList):
             options.append(Option(Text(f"   {update.title}", theme_style(self, "warning", bold=True)),
                                   id=update.full_id))
             keep = update.full_id
+        if ai:  # KI-Funktionen (nur wenn eingeschaltet): eigenes Abzeichen, klar getrennt von Plugins
+            if options:
+                options.append(Option("", disabled=True))
+            accent, ground = theme_style(self, "accent").color, theme_style(self, "background").color
+            header = Text(" ✦ KI ", Style(bgcolor=accent, color=ground, bold=True))
+            header.append("  KI-FUNKTIONEN")
+            options.append(Option(header, id=self.AI_HEADER_ID, disabled=True))
+            options += [Option(Text("   " + title), id=item_id) for item_id, title in ai]
         # Plugins alphabetisch nach Anzeigename, Befehle in der Reihenfolge des Plugins
         by_name = sorted(registry.plugins.values(), key=lambda l: (l.plugin.name.casefold(), l.plugin.id))
         for loaded in by_name:

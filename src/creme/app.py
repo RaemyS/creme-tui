@@ -170,8 +170,7 @@ class CremeApp(App[int]):
         return session.worker if session else None
 
     def _init_session(self, session: SessionView) -> None:
-        commands = session.query_one(CommandMenu)
-        commands.populate(self.registry, self._update)
+        self._populate(session)
         table = session.query_one("#history", DataTable)
         table.add_columns("Zeit", "Befehl", "Status", "Dauer", "Meldung")
         self._fill_history(table)
@@ -412,8 +411,7 @@ class CremeApp(App[int]):
             session.query_one(MascotView).set_mascot(session.mascot)
             session.query_one(OutputView).rerender()
             session.query_one(TrophyCase).refresh_view()
-            if self._update is not None:  # Update-Eintrag ist in Theme-Farbe gefärbt
-                session.query_one(CommandMenu).populate(self.registry, self._update)
+            self._populate(session)  # Update-Eintrag und KI-Abzeichen sind in Theme-Farben gefärbt
             self._update_detail(session)
         self._q(TopBar).refresh_theme()
         self._q(SessionBar).relabel()
@@ -486,7 +484,7 @@ class CremeApp(App[int]):
         self._update = cmd = updater.make_command(info, plugins)
         self.registry.commands[cmd.full_id] = cmd
         for session in self.sessions():
-            session.query_one(CommandMenu).populate(self.registry, cmd)
+            self._populate(session)
             self._update_detail(session)
         return cmd
 
@@ -504,7 +502,7 @@ class CremeApp(App[int]):
             self.registry.commands.pop(self._update.full_id, None)
             self._update = None
             for session in self.sessions():
-                session.query_one(CommandMenu).populate(self.registry)
+                self._populate(session)
         if await self.push_screen_wait(ConfirmDialog(
                 "Neu starten?", "Das Update ist da. Die Änderungen wirken erst nach einem "
                                 "Neustart. Jetzt neu starten?")):
@@ -531,12 +529,42 @@ class CremeApp(App[int]):
     def _selected_id(self) -> str | None:
         return self._q(CommandMenu).selected_id
 
+    def _populate(self, session: SessionView) -> None:
+        """Befehlsliste einer Session aufbauen: Update, KI-Funktionen (falls an), Plugins."""
+        items = [(f"ai:{key}", title) for key, title, _help, _action in self.ai_functions()]
+        session.query_one(CommandMenu).populate(self.registry, self._update, ai=items)
+
+    def ai_functions(self) -> list[tuple[str, str, str, Any]]:
+        """Eingeschaltete KI-Funktionen als (Schlüssel, Titel, Beschreibung, Aktion) – für die
+        Befehlsliste links und Ctrl+P. „Als Befehl verstehen“ gibt es nur in Ctrl+P."""
+        items = []
+        if self.ai.feature_on("explain"):
+            items.append(("explain", "Letzten Fehler erklären", "Die KI erklärt den letzten fehlgeschlagenen "
+                          "Lauf anhand von Ausgabe und Log. Nur ein Vorschlag, nichts wird ausgeführt.",
+                          self.action_ai_explain))
+        if self.ai.feature_on("history"):
+            items.append(("history", "Verlauf auswerten", "Die KI sucht Muster in den letzten Läufen (Fehler, "
+                          "Dauer, Häufigkeit). Ändert nichts.", self.action_ai_history))
+        if self.ai.enabled:
+            items.append(("check", "Backends prüfen", "Zeigt, welche KI-Backends erreichbar sind und welche "
+                          "Modelle sie melden. Ändert nichts.", self.action_ai_check))
+        return items
+
     def _update_detail(self, session: SessionView | None = None) -> None:
         session = session or self.session
         detail = session.query_one("#detail", Static)
         sel = session.query_one(CommandMenu).selected_id
         if not sel:
             detail.update("[$text-muted]Kein Befehl ausgewählt.[/]")
+            return
+        if sel == CommandMenu.AI_HEADER_ID or sel.startswith("ai:"):
+            esc = lambda t: str(t).replace("[", r"\[")  # noqa: E731
+            item = next((f for f in self.ai_functions() if f"ai:{f[0]}" == sel), None)
+            head = (f"[b $accent]✦ KI · {esc(item[1])}[/]\n{esc(item[2])}" if item else
+                    "[b $accent]✦ KI-Funktionen[/]\nOptionale KI, nur lesend und beratend: Antworten werden "
+                    "angezeigt, nie ausgeführt.")
+            detail.update(head + "\n[$text-muted]Enter ⏎ ausführen  ·  Ctrl+E Einstellungen (Backends, Modelle)[/]"
+                          if item else head + "\n[$text-muted]Ctrl+E Einstellungen (Backends, Modelle)[/]")
             return
         if sel.startswith("plugin:"):
             loaded = self.registry.plugins.get(sel.removeprefix("plugin:"))
@@ -583,6 +611,11 @@ class CremeApp(App[int]):
 
     def request_run(self, full_id: str, prefill: dict[str, Any] | None = None, note: str | None = None) -> None:
         """Befehl starten. ``prefill``/``note``: Vorschlag (z.B. der KI), der im Dialog bestätigt wird."""
+        if full_id.startswith("ai:"):  # KI-Funktion aus der Befehlsliste
+            item = next((f for f in self.ai_functions() if f"ai:{f[0]}" == full_id), None)
+            if item is not None:
+                item[3]()
+            return
         cmd = self.registry.commands.get(full_id)
         if cmd is None:
             self.notify(f"Unbekannter Befehl: {full_id}", severity="error")
@@ -748,6 +781,9 @@ class CremeApp(App[int]):
         self.ai.forget()
         self._ai_known = False
         self._tick_ai_status()
+        for session in self.sessions():  # KI-Abschnitt der Befehlsliste ein-/ausblenden
+            self._populate(session)
+            self._update_detail(session)
         return True
 
     def action_ai_settings(self) -> None:
@@ -774,6 +810,9 @@ class CremeApp(App[int]):
     def action_settings(self, plugin_id: str | None = None) -> None:
         if plugin_id is None:
             sel = self._selected_id() or ""
+            if sel == CommandMenu.AI_HEADER_ID or sel.startswith("ai:"):
+                self.action_ai_settings()
+                return
             if sel.startswith("plugin:"):
                 plugin_id = sel.removeprefix("plugin:")
             elif sel in self.registry.commands:

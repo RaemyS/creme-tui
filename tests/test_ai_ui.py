@@ -493,3 +493,68 @@ async def test_ambiguous_wish_offers_a_choice(make_app, configure):
         app.screen.query_one("#pick").press()  # erster Kandidat: ohne Parameter → Rückfrage
         await wait_until(pilot, lambda: isinstance(app.screen, ConfirmDialog), what="Rückfrage")
         await pilot.press("n")
+
+
+# --------------------------------------------------------------------------- KI in der Befehlsliste links
+
+
+def menu_ids(app):
+    from creme.ui.widgets import CommandMenu
+
+    menu = app.query_one(CommandMenu)
+    return [menu.get_option_at_index(i).id for i in range(menu.option_count)]
+
+
+async def test_command_list_shows_ai_section_only_when_enabled(make_app, configure):
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.pause(0.2)
+        assert not any(i and (i.startswith("ai:") or i == "plugin:creme.ai") for i in menu_ids(app))
+    app = ai_app(make_app, configure, features=["explain"])
+    async with app.run_test() as pilot:
+        await pilot.pause(0.2)
+        ids = menu_ids(app)
+        assert ids[:3] == ["plugin:creme.ai", "ai:explain", "ai:check"]  # zuoberst, nur Eingeschaltetes
+        assert "ai:history" not in ids
+
+
+async def test_ai_entries_run_and_ctrl_e_opens_ai_settings(make_app, configure):
+    from creme.ui.widgets import CommandMenu
+
+    fake = Fake("Erklärung")
+    app = ai_app(make_app, configure, fake)
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause(0.2)
+        app.history.append(failed())
+        menu = app.query_one(CommandMenu)
+        menu.focus()
+        menu.select_command("ai:explain")
+        await pilot.pause(0.1)
+        detail = str(app.query_one("#detail").render())
+        assert "KI · Letzten Fehler erklären" in detail and "Ctrl+E" in detail
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: "Erklärung" in output_text(app), what="Antwort")
+        menu.select_command("ai:history")
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: len(fake.prompts) == 2, what="Verlauf")
+        await wait_until(pilot, lambda: not app.session.busy, what="fertig")
+        menu.highlighted = 0  # Abschnittskopf
+        app._update_detail()
+        assert "KI-Funktionen" in str(app.query_one("#detail").render())
+        menu.select_command("ai:check")
+        await pilot.press("ctrl+e")
+        await wait_until(pilot, lambda: isinstance(app.screen, SettingsDialog), what="Einstellungen")
+        assert app.screen.plugin.name == "KI-Funktionen"
+        app.screen.query_one("#s-enabled").value = False
+        await pilot.press("ctrl+s")
+        await wait_until(pilot, lambda: "ai:check" not in menu_ids(app), what="ausgeblendet")
+        app.request_run("ai:unbekannt")  # verschwundene Funktion: nichts passiert
+
+
+async def test_ai_section_survives_theme_change(make_app, configure):
+    app = ai_app(make_app, configure)
+    async with app.run_test() as pilot:
+        await pilot.pause(0.2)
+        app.apply_theme("faultier-hell")
+        await pilot.pause(0.2)
+        assert "ai:explain" in menu_ids(app)

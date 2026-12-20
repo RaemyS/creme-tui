@@ -97,8 +97,9 @@ erreichbar (z.B. strata gestartet), wechselt creme automatisch darauf, aber nie 
 Wechsel in beide Richtungen werden kurz gemeldet.
 Das Modell lässt sich pro Backend und pro Funktion festlegen.
 
-In Ctrl+P tragen alle KI-Funktionen das farbige Abzeichen **✦ KI**, damit sie sich von
-Plugin-Befehlen (z.B. „KI-Apps“) abheben.
+Die eingeschalteten KI-Funktionen stehen zuoberst in der Befehlsliste (Abschnitt **✦ KI**, Enter
+führt aus, Ctrl+E öffnet die KI-Einstellungen) und in Ctrl+P. Beide Male tragen sie das farbige
+Abzeichen **✦ KI**, damit sie sich von Plugin-Befehlen (z.B. „KI-Apps“) abheben.
 
 Die KI **berät nur**: Antworten werden angezeigt, nie ausgeführt. Was Dateien ändern soll, läuft
 weiterhin über einen Coding-Agent.

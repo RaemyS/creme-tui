@@ -132,15 +132,8 @@ class AiProvider(Provider):
 
     def _functions(self):
         app: CremeApp = self.app  # type: ignore[assignment]
-        if app.ai.feature_on("explain"):
-            yield ("Letzten Fehler erklären", "Die KI erklärt den letzten fehlgeschlagenen Lauf anhand von "
-                   "Ausgabe und Log. Nur ein Vorschlag, nichts wird ausgeführt.", app.action_ai_explain)
-        if app.ai.feature_on("history"):
-            yield ("Verlauf auswerten", "Die KI sucht Muster in den letzten Läufen (Fehler, Dauer, "
-                   "Häufigkeit). Ändert nichts.", app.action_ai_history)
-        if app.ai.enabled:
-            yield ("Backends prüfen", "Zeigt, welche KI-Backends erreichbar sind und welche Modelle sie "
-                   "melden. Ändert nichts.", app.action_ai_check)
+        for _key, title, help_text, action in app.ai_functions():
+            yield title, help_text, action
 
     async def discover(self) -> Hits:
         for title, help_text, action in self._functions():
