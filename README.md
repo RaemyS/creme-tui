@@ -1,318 +1,303 @@
 # cremetui 🦥
 
-Persönliches, erweiterbares Terminal-UI. Der Kern ist nur die Basis. Funktionen und Themes kommen als **Plugins** dazu.
+**A home base in your terminal for everything you do every day. Your coding agent writes the plugins.**
 
-Gebaut mit [Textual](https://textual.textualize.io/) (Python).
+cremetui turns your scattered scripts, aliases and "how did that command go again?" moments into one
+keyboard-driven [Textual](https://textual.textualize.io/) app. Every task is a command with a title, a
+description, a dialog for its inputs, live output, a log and a history. The core is deliberately small. Everything
+else is a **plugin**, usually one Python file, and you rarely have to write it yourself: describe what you want,
+and cremetui opens Claude Code, Codex, OpenCode or another coding agent of your choice. The agent gets your wish and
+the plugin guide as its first message.
 
-## Starten
+<p align="center"><img src="docs/screenshots/main.png" alt="cremetui main screen with the built-in plugins and the sloth mascot" width="900"></p>
+
+## Why cremetui
+
+- **Find everything again.** Every command is listed, described and searchable with <kbd>Ctrl+P</kbd>,
+  including old shell names as aliases. Frequent commands get an F-key.
+- **Dialogs instead of flags.** Inputs become forms. Fixed sets of values become pick lists, filled from live
+  data (your repos, your environments, your services).
+- **Your coding agent does the work.** "Create plugin", "Edit plugin", "Create theme" and "Analyse a problem" open
+  your agent in a new terminal tab with the right context. You review every step there.
+- **Built not to break.** A failing plugin never takes the app down. Destructive commands ask first. Every output
+  line ends up in the log and the history.
+- **Runs while you're busy.** Triggers run commands on a schedule, at start-up or on exit, and system notifications
+  tell you what happened.
+- **One repo per purpose.** Keep plugins in separate Git repos: one shared by all your machines, one for work, one
+  just for the gaming PC. cremetui keeps them up to date.
+- **It's fun.** Themes come in dark and light, with animated pixel-art mascots, rare surprise appearances and a
+  (mostly silly) achievement system.
+
+Made for people who like living in the terminal. Windows is the main platform, Linux works too.
+
+## Quick start
+
+You need Python 3.11 or newer (3.14 recommended), [uv](https://docs.astral.sh/uv/) and Git.
 
 ```powershell
-cd C:\Projects\tools\creme-tui
-uv run creme
+git clone https://github.com/RaemyS/creme-tui.git
+cd creme-tui
+uv tool install --editable . --python 3.14
+creme
 ```
 
-Systemweit als Befehl `creme` (editierbar, Änderungen am Code wirken sofort):
+`--editable` means changes to the code take effect immediately. To switch an existing installation, run the same
+command with `--force` (quit cremetui first). Without installing: `uv run creme` inside the clone.
 
-```powershell
-uv tool install --editable C:\Projects\tools\creme-tui --python 3.14
-```
+**Updates:** When cremetui runs from a Git clone, it checks `origin/main` in the background. If there is something
+new, **"Update cremetui"** appears at the top of the command list (`git pull --ff-only`, then an offer to restart).
+Your plugin repos are checked the same way. You can switch this off in <kbd>Ctrl+P</kbd> → "Settings: General".
 
-Nötig ist Python 3.11 oder neuer, empfohlen 3.14. Eine bestehende Installation wechselt mit demselben Befehl und
-`--force` (cremetui vorher beenden).
+**Language:** English by default, German under "Settings: General" → "Language / Sprache". Another language is one
+JSON file in `src/creme/locales`.
 
-### Updates
+### Keys
 
-Läuft cremetui aus dem git-Klon (wie oben), prüft es beim Start im Hintergrund, ob `origin/main`
-neuer ist. Dann steht **„cremetui aktualisieren“** hervorgehoben zuoberst in der Befehlsliste. Der Befehl
-führt `git pull --ff-only` aus (bei lokalen Änderungen bricht er ab) und bietet danach einen Neustart an.
-Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das unter Ctrl+P → „Einstellungen: Allgemein“ → „Updates“.
-
-Ebenso geprüft werden die **Git-Repos im Plugin-Ordner** (jede Sammlung mit `.git`, gegen ihren
-Upstream-Branch). Haben sie neue Commits, heisst der Eintrag „Plugins aktualisieren“ bzw.
-„cremetui und Plugins aktualisieren“. Ein Plugin-Repo mit lokalen Änderungen oder abweichendem Stand
-wird übersprungen und gemeldet, die übrigen werden trotzdem aktualisiert. „Nach Updates prüfen“
-(System) listet alles einzeln auf, auch Repos ohne Upstream oder ohne Verbindung.
-Ändern sich die Abhängigkeiten (`pyproject.toml`, `uv.lock`), weist cremetui darauf hin, dass
-`uv tool install --editable . --force --python 3.14` nötig ist.
-
-### Sprache
-
-Standard ist **Englisch**. Deutsch gibt es unter Ctrl+P → „Settings: General“ → „Language / Sprache“; cremetui bietet
-danach einen Neustart an. Weitere Sprachen sind je eine JSON-Datei in `src/creme/locales`. Diese README nennt die
-deutschen Bezeichnungen.
-
-### Breaking Changes
-
-Ändert eine neue Version etwas, woran eigene Plugins angepasst werden müssen, liegt ihr eine Migrationsanleitung für
-Coding-Agents bei (`src/creme/guides/migrations`). Nach dem Start fragt cremetui dann, ob jetzt migriert werden soll, und
-zeigt zuoberst in der Befehlsliste **„Breaking Changes migrieren“**: Der Befehl öffnet einen Coding-Agent mit der
-Anleitung und den betroffenen Plugins. „Nein“ gilt auf eigene Gefahr und für diese Version, der Eintrag bleibt aber
-stehen, bis alle eigenen Plugins mit `core="<version>"` als angepasst markiert sind.
-
-## Bedienung
-
-| Taste | Aktion |
+| Key | Action |
 |---|---|
-| ↑ ↓ / Klick | Befehl wählen (startet ihn noch nicht) |
-| Enter / Doppelklick / Knopf **► Ausführen** | Gewählten Befehl ausführen |
-| Ctrl+P | Befehle suchen (Titel, Alias wie `nup`, ID) |
-| Ctrl+E | Einstellungen des gewählten Plugins |
-| Ctrl+T | Theme wechseln |
-| Ctrl+N | Neue Session: parallel weiterarbeiten, während ein Befehl läuft. Ab zwei Sessions erscheinen Tabs (Klick oder Ctrl+←/→ wechselt, × schliesst; ✔/✖ zeigt, was im Hintergrund fertig wurde) |
-| Esc | Laufenden Befehl abbrechen / Dialog schliessen |
-| Tippen (im Dialog, lange Auswahl) | Ab 9 Optionen (z.B. Repositorys) filtert ein Feld über der Liste; ↓ oder Enter springt in die Liste, Enter wählt einen einzelnen Treffer gleich aus |
-| F1 | Hilfe mit allen Befehlen |
-| F (im Tab „Achievements“) | Filter: erhaltene → alle → noch offene |
-| F5 / F6 / F7 | Notes holen / hochladen / Status |
-| Ctrl+Q | Beenden |
+| <kbd>↑</kbd> <kbd>↓</kbd> / click | Select a command |
+| <kbd>Enter</kbd> / double-click / **► Run** | Run the selected command |
+| <kbd>Ctrl+P</kbd> | Search commands by title, alias or ID, plus all settings |
+| <kbd>Ctrl+E</kbd> | Settings of the selected plugin |
+| <kbd>Ctrl+T</kbd> | Switch theme |
+| <kbd>Ctrl+N</kbd> | New session: keep working while a command runs (tabs appear, <kbd>Ctrl+←/→</kbd> switches) |
+| <kbd>Esc</kbd> | Cancel the running command / close a dialog |
+| <kbd>F1</kbd> | Help with all commands and aliases |
+| <kbd>Ctrl+L</kbd> | Clear the output |
+| <kbd>Ctrl+Q</kbd> | Quit |
 
-## Plugins
+<p align="center"><img src="docs/screenshots/palette.png" alt="Command palette searching for plugin" width="900"></p>
 
-| Plugin | Befehle |
+## Let your coding agent build it
+
+A fresh clone has three plugins: **System** (settings, logs, updates, restart), **Workshop** and the **Sloth
+themes**. Workshop is where cremetui grows:
+
+| Command | What happens |
 |---|---|
-| ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im cremetui-Repo oder in einer Sammlung dieses Clients. Ist die Sammlung ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
-| ⚙ **System** | Einstellungen (Sprache, Darstellung, Updates …), Log-Ordner und Plugin-Ordner öffnen, cremetui neu starten, Nach Updates prüfen (cremetui und Plugin-Repos), Plugin-Repo hinzufügen (klont ein Git-Repo als neue Sammlung) |
-| ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
+| **Create plugin** / **Create theme** | Opens your coding agent in a new terminal tab. Its first message is your wish plus pointers to the plugin guide. The agent writes the plugin and its tests and checks them with `creme check`. |
+| **Edit plugin** / **Edit theme** | The same for an existing plugin, your own or a built-in one. |
+| **Analyse a problem** (System) | Opens the agent in the cremetui data folder, with your description and pointers to the logs and history. |
 
-**Coding** (Repo wählen, IDE und Coding-Agent starten, Worktrees, F8), **Obsidian Notes**
-(Notes holen/hochladen/Konflikte lösen, F5–F7) und alle Themes ausser dem Faultier (Spaghettimonster,
-Teekanne, Einhorn, Island, Australien, Neuseeland, This is fine, Schottland, Lappland, Malediven,
-Norwegen, Palast) sind nicht mehr eingebaut. Sie liegen im Repo `creme-tui-plugins-common` und
-werden als Sammlung in `%APPDATA%\creme\plugins\common` geklont.
+<p align="center"><img src="docs/screenshots/werkstatt.png" alt="Create plugin dialog: target, coding agent and the wish" width="900"></p>
 
-Jedes Maskottchen hat einen seltenen Spezialauftritt, der überraschen soll. Was genau passiert,
-wird hier nicht verraten.
+You choose where the plugin goes. **Client** means your own plugin folder on this machine, or one of its
+collections (see [below](#plugin-collections-one-repo-per-purpose)). If the collection is a Git repo, the agent asks
+at the end whether to push. **Global** puts it into the cremetui repo for every machine. cremetui itself never
+changes a file: the agent does, in a terminal where you see and approve every step. Restart cremetui (System →
+"Restart cremetui"), and the new command is in the list.
 
-### Achievements
+This works because the rules are written down for agents. [`AGENTS.md`](AGENTS.md) in the repo and a
+`plugins/AGENTS.md` that cremetui places next to your own plugins cover the plugin API, conventions, tests and theme
+rules. When a new cremetui version changes something your plugins rely on, it ships a migration guide for agents.
+**"Migrate breaking changes"** then appears at the top of the list and hands the guide and your affected plugins to
+your agent.
 
-cremetui verteilt Achievements – meistens für Unsinn („Putzteufel“: eine leere Ausgabe leeren),
-ab und zu für echte Erfolge („Glückssträhne“: zehn Erfolge in Folge). Jedes hat ein kleines
-Pixelbild. Der Tab **Achievements** zeigt die erhaltenen; mit **F** (oder Klick auf die Kopfzeile)
-erscheinen alle bzw. die noch offenen, mit einem vagen Tipp. Ausschalten lässt sich das unter
-Ctrl+P → „Einstellungen: Allgemein“; gezählt wird dann still weiter. Ctrl+P →
-„Achievements zurücksetzen“ löscht alle erhaltenen Achievements samt Zählern (mit Rückfrage).
+**Supported agents:** Claude Code, Codex, OpenCode, Pi, Gemini CLI, GitHub Copilot CLI, Cursor Agent, Qwen Code,
+Aider, Amp, Goose and Crush. Only installed agents are offered. Default agent, terminal (Windows Terminal, a new
+console, tmux, WezTerm, kitty, Ghostty, GNOME Terminal …) and extra arguments per agent are set once in
+<kbd>Ctrl+P</kbd> → "Settings: Coding agents". They apply to every plugin.
 
-### Einstellungen & Erstkonfiguration
+## How plugins work: "Start coding session"
 
-Alle Einstellungen werden in cremetui selbst gemacht, eine Konfigurationsdatei zum Bearbeiten gibt es nicht mehr
-(eine alte `config.toml` übernimmt cremetui einmalig und löscht sie). Unter Ctrl+P → „Einstellungen: …“:
-**Allgemein** (Sprache, Animationen, Startbildschirm, Zufalls-Theme, Achievements, Update-Prüfung; auch über
-System → „Einstellungen“), **Plugins** (abschalten, gilt nach einem Neustart), **Tastenkürzel** (F2–F12 je
-Befehl, nach Plugin in Tabs), dazu Coding-Agents, KI-Funktionen und Benachrichtigungen.
-
-Plugins deklarieren ihre Einstellungen selbst, z.B. den Repository-Pfad oder die Dateiliste für
-„Konflikte lösen“. Fehlen Pflichtangaben, öffnet cremetui beim **ersten Aufruf** automatisch die
-Erstkonfiguration. Danach lassen sich die Werte jederzeit mit **Ctrl+E** ändern. In der Palette
-(Ctrl+P) sind sie unter „Einstellungen: …“ zu finden.
-
-Was für alle Plugins gilt, die einen Coding-Agent starten (Werkstatt, Coding …), steht unter
-Ctrl+P → „Einstellungen: Coding-Agents“: Standard-Agent, Terminal, „Shell offen lassen“ und
-Zusatzargumente je Agent. Frühere Werte aus dem Coding-Plugin werden beim ersten Start übernommen.
-
-### Titel des Terminal-Tabs
-
-Der Tab heisst **cremetui**, solange die App läuft, danach wieder wie vorher. Läuft in irgendeiner Session eine
-Aktion, erscheint links davon in Windows Terminal (PowerShell, cmd, WSL) der Fortschrittsring, in anderen
-Terminals unter Windows, Linux und macOS ein `●` („● cremetui“).
-
-### Trigger: Aktionen automatisch ausführen
-
-Im Tab **Trigger** lassen sich für jede Aktion beliebig viele Auslöser anlegen: links die Aktion wählen,
-dann **N** (oder „+ Neu“). Weitere Tasten: Enter/E bearbeiten, Leertaste ein/aus, R jetzt ausführen,
-Entf löschen, F alle Trigger zeigen. Möglich sind:
-
-- **Zeitplan**: Vorlagen (halbstündlich, stündlich, täglich, werktags …) oder ein eigener Cron-Ausdruck
-  mit fünf Feldern, z.B. `*/30 8-17 * * 1-5`. Der Dialog zeigt die nächsten Läufe.
-- **Beim Starten von cremetui** (auch nach einem Neustart).
-- **Beim Beenden von cremetui**: cremetui wartet, bis die Aktion fertig ist; nochmals Ctrl+Q beendet sofort.
-  Wird nur das Terminalfenster geschlossen, läuft sie nicht.
-
-Aktionen mit aktivem Trigger tragen links in der Liste ein ◷. Ist eine davon gewählt, zeigt auch der Tab
-ihre Anzahl („Trigger ◷ 2“). Ausgeschaltete Trigger zählen nicht.
-
-Sind mehrere Trigger gleichzeitig fällig (gleicher Zeitpunkt, Starten oder Beenden), laufen sie **nacheinander**,
-damit z.B. Azure DevOps nicht alle Anfragen auf einmal bekommt. Der Nächste in der Warteschlange wartet
-höchstens 30 Sekunden, dann startet er parallel zu dem, was noch läuft. Danach rückt der Übernächste nach und
-wartet wieder höchstens 30 Sekunden. Was wartet, steht im Tab „Trigger“. Beim Beenden von cremetui verfallen
-wartende Zeitplan- und Start-Trigger.
-
-Jede Aktion hat für ihre Trigger eine gemeinsame Session im Hintergrund (Tab mit ◷), die bei jedem Lauf
-wiederverwendet wird. Läuft dort noch dasselbe, wird der neue Lauf ausgelassen; mit anderen Parametern läuft er
-in einer eigenen Session. Beim Beenden wird stattdessen gewartet. Parameter und Sicherheitsabfrage werden beim
-Anlegen erledigt, danach fragt der Trigger nicht mehr. Zeitpläne laufen nur, solange cremetui offen ist. Nach
-dem Standby wird höchstens ein verpasster Lauf nachgeholt. Bei mehreren cremetui-Fenstern führt nur eines die
-Zeitpläne aus. Wer Ergebnisse als Meldung will: „Einstellungen: Benachrichtigungen“.
-
-### Benachrichtigungen des Betriebssystems
-
-Standardmässig aus. Ctrl+P → „Einstellungen: Benachrichtigungen“ zeigt alle Aktionen nach Plugin
-gruppiert. Pro Aktion lässt sich wählen, ob cremetui bei **Erfolg**, **Warnungen**, **Fehlern** oder
-allem eine Meldung des Betriebssystems schickt, und ob sie **kurz** erscheint oder **bleibend** ist,
-bis man sie wegklickt. „Warnungen“ heisst: erfolgreich, aber mit Warnungen in der Ausgabe.
-Abgebrochene Aktionen melden nichts. „Testen“ schickt eine Probemeldung.
-
-Mit **F** lässt sich die Liste filtern (Aktion, Plugin oder ID). Die Zeile eines Plugins und „Angezeigte
-aus“ wirken dann nur auf das, was sichtbar ist.
-
-Aktionen mit eingeschalteter Meldung tragen links in der Liste ein ♪. Der Tab **Meldungen** zeigt sie alle
-auf einen Blick, dazu die links gewählte Aktion. Dort wird nur angezeigt: Enter/E öffnet die Einstellungen,
-gefiltert auf die markierte Aktion, A öffnet sie für alle.
-
-Manche Aktionen können selbst entscheiden, wann sie etwas melden (z.B. „Neuer PR zum Review“). Dafür
-gibt es die Spalte **Plugin**: ein Schalter pro Aktion für alle ihre eigenen Meldungen, ebenfalls
-standardmässig aus. Bleibt die Zelle leer, hat die Aktion keine. Was sie meldet, steht unter der
-Tabelle, sobald die Zeile markiert ist.
-
-Unter Windows sind das normale Toasts mit dem Absender „cremetui“ (dafür entsteht ein Eintrag unter
-`HKCU\Software\Classes\AppUserModelId\creme.tui`). Unter Linux braucht es `notify-send`
-(Paket `libnotify-bin` bzw. `libnotify`). „Bitte nicht stören“ kann Meldungen unterdrücken.
-
-### KI-Funktionen (optional, nur lesend)
-
-Standardmässig aus. Ctrl+P → „Einstellungen: KI-Funktionen“ (Tabs: Allgemein und je ein Tab pro
-Backend) schaltet sie ein. Angebunden sind reine Text-Schnittstellen: **strata**, **LM Studio**,
-**Ollama**, ein **eigener OpenAI-kompatibler Server** und die **Anthropic-API** (eigener API-Key).
-Die Reihenfolge ist die Fallback-Kette: Das erste erreichbare Backend antwortet, gewechselt wird
-nur bei technischen Fehlern. Funktionen unter „Nur lokale Backends“ fallen nie auf die Cloud zurück.
-Einmal pro Minute prüft cremetui von oben, welches Backend erreichbar ist. Wird ein höher eingestuftes
-erreichbar (z.B. strata gestartet), wechselt cremetui automatisch darauf, aber nie während einer Anfrage.
-Wechsel in beide Richtungen werden kurz gemeldet.
-Das Modell lässt sich pro Backend und pro Funktion festlegen.
-
-Die eingeschalteten KI-Funktionen stehen zuoberst in der Befehlsliste (Abschnitt **✦ KI**, Enter
-führt aus, Ctrl+E öffnet die KI-Einstellungen) und in Ctrl+P. Ist die KI aus, steht dort nur
-„Aktivieren …“: öffnet die KI-Einstellungen mit eingeschaltetem Hauptschalter, aktiv wird erst nach
-dem Speichern. Beide Male tragen sie das farbige
-Abzeichen **✦ KI**, damit sie sich von Plugin-Befehlen (z.B. „KI-Apps“) abheben.
-
-Die KI **berät nur**: Antworten werden angezeigt, nie ausgeführt. Was Dateien ändern soll, läuft
-weiterhin über einen Coding-Agent.
-
-| Funktion | Wo |
-|---|---|
-| Fehler erklären | Ctrl+P → „✦ KI Letzten Fehler erklären“ (Hinweis erscheint nach einem Fehler) |
-| Befehle in Alltagssprache | Wunsch in Ctrl+P tippen → zuoberst „✦ KI „…“ als Befehl verstehen“ → Vorschlag im normalen Dialog bestätigen. Ist der Wunsch mehrdeutig, erscheint zuerst eine Auswahl mehrerer Befehle (wählen oder alle verwerfen) |
-| Verlauf auswerten | Ctrl+P → „✦ KI Verlauf auswerten“ (standardmässig nur lokal) |
-| Maskottchen-Sprüche | nach einem Lauf, nur bei Themes mit `Mascot.persona` (z.B. Faultier); standardmässig nur lokal |
-| Anfragen von Plugins | Plugins dürfen per `ctx.ask_ai()` lesend fragen (standardmässig aus) |
-
-Oben rechts zeigt `✦ Backend · Modell (lokal/remote)`, welches Backend erreichbar ist bzw. zuletzt
-geantwortet hat (`✦ KI offline`, wenn keins). Ein Klick darauf öffnet die Einstellungen.
-Ctrl+P → „KI: Backends prüfen“ listet alle Backends samt gemeldeten Modellen.
-
-## Dateien
-
-Alles liegt unter `%APPDATA%\creme`. Mit der Umgebungsvariable `CREME_HOME` lässt sich der Ort ändern.
-
-| Pfad | Inhalt |
-|---|---|
-| `settings.json` | alle Einstellungen von cremetui und den Plugins (verwaltet über die Dialoge, Ctrl+E und Ctrl+P → „Einstellungen: …“) |
-| `triggers.json` | Trigger (verwaltet im Tab „Trigger“) |
-| `plugins\` | eigene Plugins (`*.py` oder Paket-Ordner) samt Leitfaden `AGENTS.md`; Unterordner ohne `__init__.py` sind **Sammlungen** (z.B. je ein Git-Repo), deren Plugins ebenfalls geladen werden |
-| `logs\creme.log` | App-Log inkl. **jeder Ausgabezeile** jedes Befehls (rotierend) |
-| `logs\history.jsonl` | Verlauf aller Aufrufe mit Parametern, Status, Dauer und Ausgabe |
-| `state.json` | zuletzt gewähltes Theme, abgelehnte Migration |
-| `achievements.json` | erreichte Achievements und die Zähler dafür |
-
-## Weiterentwickeln (auch mit KI)
-
-Die verbindlichen Regeln für neue Plugins und Themes stehen in **[AGENTS.md](AGENTS.md)**:
-Rahmenbedingungen, Vorgehen, Theme-Vorgaben und Definition of Done. KI-Coding-Tools lesen die
-Datei automatisch (Claude Code über `CLAUDE.md`). Für private Plugins legt cremetui einen
-Leitfaden in `%APPDATA%\creme\plugins\AGENTS.md` ab.
-
-## Ein Plugin schreiben
-
-Datei `%APPDATA%\creme\plugins\hallo.py` anlegen und cremetui neu starten:
+A plugin is a Python file with a `Plugin` object and `async` command handlers. Here is a complete one: pick one of
+your Git repos, see its status and start your coding agent in it. It is a slimmed-down version of the "Start coding
+session" command in my own plugin collection, which also opens the matching IDE, remembers recent repos and can
+resume the agent's last session. The core is these 45 lines
+([`docs/examples/dev.py`](docs/examples/dev.py)):
 
 ```python
-from creme.api import Plugin, Param, Setting, CommandContext, CommandError
+from pathlib import Path
+
+from creme.api import CommandContext, CommandError, Param, Plugin, Setting, agent_param
+
+
+def folder_exists(value: str) -> str | None:
+    return None if Path(value).is_dir() else plugin.t("This folder does not exist.")
+
 
 plugin = Plugin(
-    id="hallo",
-    name="Hallo",
-    description="Beispiel-Plugin",
-    icon="✿",
-    settings=[Setting("gruss", "Gruss", "Begrüssungswort.", default="Hallo", required=True)],
-    core="2.0.0",                       # an diese cremetui-Version angepasst
+    id="dev", name="Dev", icon="λ", version="1.0.0", core="2.2.0",
+    description="Pick a Git repo and start a coding agent in it.",
+    settings=[
+        # required=True: cremetui asks for it on first use, Ctrl+E changes it later
+        Setting("root", "Project folder", "Folder that contains your Git repos.",
+                required=True, validate=folder_exists),
+    ],
 )
+
+
+def repos(config: dict) -> list[tuple[str, str]]:
+    """Choices for the dialog: every Git repo directly below the project folder."""
+    root = Path(config["root"])
+    return [(str(p), p.name) for p in sorted(root.iterdir()) if (p / ".git").exists()]
+
 
 @plugin.command(
-    "greet", "Grüssen", "Gibt einen Gruss aus.",
-    aliases=["hi"],                     # in Ctrl+P suchbar
-    hotkey="f8",                        # optional
-    params=[Param("name", "Name", "Wen grüssen?", default="Welt")],
-    confirm=None,                       # Text = Sicherheitsabfrage vor dem Start
+    "session", "Start coding session",
+    "Shows the Git status of the chosen repo and starts your coding agent in a new terminal tab.",
+    aliases=["code", "agent"], hotkey="f9",
+    params=[Param("repo", "Repository", kind="choice", choices=repos, required=True),
+            agent_param()],  # installed agents, your default agent preselected
 )
-async def greet(ctx: CommandContext) -> None:
-    ctx.step("Los geht's")
-    ctx.success(f"{ctx.config['gruss']} {ctx.params['name']}!")
-    res = await ctx.run(["git", "--version"])       # streamt live, wird geloggt
-    if "2." not in res.stdout:
-        raise CommandError("Unerwartete Git-Version", hint="Git aktualisieren")
+async def session(ctx: CommandContext) -> None:
+    repo = Path(ctx.params["repo"])
+    if not repo.is_dir():
+        raise CommandError(plugin.t("{repo} is gone.", repo=repo),
+                           hint=plugin.t("Check the project folder with Ctrl+E."))
+    ctx.step(plugin.t("Status of {name}", name=repo.name))
+    await ctx.run(["git", "status", "--short", "--branch"], cwd=repo, timeout=30)
+    await ctx.launch_agent(ctx.params["agent"], repo)
 ```
 
-- **Sprachen:** Texte englisch schreiben und `translations=` mitgeben, zur Laufzeit `plugin.t("…")` (Details im Leitfaden). Ohne Sprachpaket erscheinen die Texte, wie sie im Code stehen.
-- **Einstellungen:** `Setting(...)` mit `required=True` lösen die Erstkonfiguration aus. Der Befehl liest sie über `ctx.config`.
-- **Ausgabe:** `ctx.out / info / step / success / warn / error`. Alles erscheint in der UI, im Log und im Verlauf.
-- **Prozesse:** `await ctx.run([...], cwd=, check=, quiet=, ansi=, timeout=, env=)`. Mit Esc lassen sie sich abbrechen.
-- **Fehler:** `CommandError("…", hint="…")` für erwartete Fehler. Alle anderen Exceptions werden abgefangen und mit Traceback geloggt.
-- Ein kaputtes Plugin verhindert nie den Start. Probleme stehen im Tab **Plugins**.
-- Installierbare Pakete registrieren sich über den Entry-Point `creme.plugins`.
+Put the file into your plugin folder (System → "Open plugin folder") and restart. Here is what cremetui makes of it.
 
-## Ein Theme schreiben
+**1. Settings become a first-run setup.** `Setting(..., required=True)` is something the plugin needs once per
+machine. On first use cremetui asks for it and checks it with `validate=`. <kbd>Ctrl+E</kbd> changes it later.
+Plugins never write settings themselves.
 
-Themes sind ebenfalls Plugins (siehe `src/creme/plugins/faultier.py`). **Jedes Theme braucht
-eine dunkle und eine helle Variante**, sonst wird es nicht geladen:
+<p align="center"><img src="docs/screenshots/first-run.png" alt="First-run setup asking for the project folder" width="900"></p>
+
+**2. Parameters become a dialog.** Every `Param` is a field, and `kind="choice"` is a pick list. Its `choices`
+function runs right before the dialog, so the list always shows the repos that exist now. `agent_param()` is a
+ready-made agent picker. Long lists get a filter field automatically.
+
+<p align="center"><img src="docs/screenshots/session-dialog.png" alt="Dialog with repository and coding agent selection" width="900"></p>
+
+**3. The run is visible, logged and safe.** `ctx.run()` streams the program's output live. <kbd>Esc</kbd> cancels
+it, and every line goes to `creme.log` and the history. `ctx.launch_agent()` opens the agent in a new terminal tab.
+An expected problem is a `CommandError` with a hint. Anything unexpected is caught, logged with its traceback and
+shown, and the app keeps running.
+
+<p align="center"><img src="docs/screenshots/session-run.png" alt="Output of the run: git status and the agent start" width="900"></p>
+
+Because the handler only talks to `ctx`, the same command also runs unattended from a trigger, can send a
+notification and can be tested without a UI:
+
+| Building block | Purpose |
+|---|---|
+| `ctx.out / info / step / success / warn / error` | Output (never `print`, it would wreck the TUI) |
+| `await ctx.run([...], cwd=, timeout=, env=, check=)` | External programs, streamed, cancellable, without a shell |
+| `await ctx.launch_agent(agent, cwd, prompt=…)` | Start a coding agent in a new terminal, optionally with a first message |
+| `await ctx.notify(text)` | Your own system notification ("New PR to review") |
+| `await ctx.ask_ai(prompt)` | Ask the configured language model for text (read-only, optional) |
+| `await ctx.copy_to_clipboard(text)` | Clipboard |
+| `confirm="…"` on the command | Safety question before destructive commands |
+| `creme.testing.run_command(plugin, "session", {...})` | Run a command in tests, with fake agents, clipboard and AI |
+| `uv run creme check` | Check all plugins (yours included) against the API contract |
+
+The full rules are in [`AGENTS.md`](AGENTS.md) (in German, which your agent will not mind). In practice you rarely
+read them: "Create plugin" points your agent there.
+
+## Themes
+
+Themes are plugins too. Each theme is a **family with a dark and a light variant**. It can bring a mascot: pixel art
+with moods for idle, working, success, error and sleep, a rare surprise appearance and a few lines to cheer when you
+earn an achievement. <kbd>Ctrl+T</kbd> switches themes. "Settings: General" can pick a random one at every start.
+
+<p align="center">
+  <img src="docs/screenshots/fjord-dark.png" alt="Fjord theme, dark variant, with a whale mascot" width="49%">
+  <img src="docs/screenshots/fjord-light.png" alt="Fjord theme, light variant" width="49%">
+</p>
+
+The Fjord theme above is about 90 lines ([`docs/examples/fjord.py`](docs/examples/fjord.py)): a 24 × 16 pixel whale
+drawn as text, `pixel_art()` to turn it into half-block characters, and two `Theme` objects:
 
 ```python
-from textual.theme import Theme
-from creme.api import Plugin, Mascot, Special, pixel_art
-
-plugin = Plugin(id="nacht", name="Nacht-Theme", description="Kühles Blau.")
 plugin.add_theme_family(
-    "nacht", "Nacht",
-    dark=Theme(name="nacht", primary="#88C0D0", accent="#EBCB8B", foreground="#E5E9F0",
-               background="#1E222A", surface="#252A33", panel="#2E3440", dark=True),
-    light=Theme(name="nacht-hell", primary="#3B6E8F", accent="#A0721D", foreground="#1E222A",
-                background="#F2F4F8", surface="#E6EAF0", panel="#D8DEE9", dark=False),
-    mascot=Mascot(frames={"idle": [pixel_art([".AA.", "AAAA"], {"A": "#88C0D0"})]},
-                  quips={"achievement": ["„{title}“ – sternklar!", "Ein Stern für dich.", "Funkel!"]},
-                  special=Special([pixel_art([".YY.", "YYYY"], {"Y": "#EBCB8B"})], quip="Huch!")),
+    "fjord", "Fjord",
+    dark=Theme(name="fjord", dark=True, primary="#5FA8D3", foreground="#DCE7EF", background="#0F1A24", ...),
+    light=Theme(name="fjord-light", dark=False, primary="#1F6A96", foreground="#13222E", background="#F3F7FA", ...),
+    mascot=Mascot(frames={"idle": [...], "working": [...], ...},
+                  quips={"achievement": ["A whale of an achievement: {title}.", ...]},
+                  special=Special([...], quip="Narwhal mode. Don't tell the others.", chance=0.04)),
 )
 ```
 
-- Maskottchen-Zustände: `idle`, `working`, `success`, `error`, `sleep`. Für Pixel-Art gibt es `pixel_art(raster, palette)`.
-- Pflicht ist ein seltener Spezialauftritt: `Mascot(..., special=Special(frames, quip="…", chance=0.04))`.
-- Pflicht sind mindestens 3 Sprüche für erreichte Achievements: `quips={"achievement": [...]}`
-  (`{title}` wird durch den Titel ersetzt).
-- Der Kontrast Schrift/Hintergrund muss mindestens 4,5:1 betragen. `creme check` prüft das.
-- Mit „Animationen“ aus (Ctrl+P → „Einstellungen: Allgemein“) bleibt die Oberfläche ruhig.
-- Beim Start erscheint ein animierter Startbildschirm (Startprotokoll mit allen Plugins, Logo,
-  Ladebalken; ca. 6 s). Jede Taste oder ein Klick überspringt ihn. Abschalten: „Startbildschirm“ in
-  den Darstellungs-Einstellungen.
+`creme check` makes sure both variants exist, that text has at least 4.5:1 contrast to the background and that the
+mascot fits. Or skip all of this: Workshop → **"Create theme"** → *"mountain lake in the morning, ibex mascot"*.
 
-### Zufalls-Theme
+<p align="center">
+  <img src="docs/screenshots/main.png" alt="Built-in sloth theme, dark" width="49%">
+  <img src="docs/screenshots/faultier-light.png" alt="Built-in sloth theme, light" width="49%">
+</p>
 
-Unter Ctrl+P → **„Einstellungen: Allgemein“** (oder in der Theme-Auswahl Ctrl+T →
-„Zufall & Ausschlüsse …“) lässt sich einstellen:
-- ob bei jedem Start zufällig ein Theme gewählt wird,
-- welche Varianten in Frage kommen: hell und dunkel, nur dunkel oder nur hell,
-- welche Themes vom Zufall ausgeschlossen sind.
+## Plugin collections: one repo per purpose
 
-## Tests & Qualität
+Your plugin folder (`%APPDATA%\creme\plugins`, or `$CREME_HOME/plugins`) loads loose `*.py` files as well as
+**collections**: subfolders that are usually Git repos of their own.
 
-```powershell
-uv run pytest --cov                                       # alle Tests, Abdeckung ≥ 85 % Pflicht
-uv run creme check                                        # alle Plugins (inkl. eigener) gegen die API prüfen
-uv run pytest tests/test_snapshots.py --snapshot-update   # bewusst gewollte UI-Änderungen übernehmen
+```text
+plugins\
+  AGENTS.md        guide for your coding agent (written by cremetui)
+  common\          Git repo: on every machine, e.g. coding sessions, note sync, themes
+  work\            Git repo: team tools, shared with colleagues
+  desktop\         Git repo: only on the gaming PC, e.g. flight simulator helpers
+  quick_hack.py    loose plugin for this machine only
 ```
 
-| Ebene | Was wird geprüft |
-|---|---|
-| Vertragstests (`test_contract.py`) | jedes Plugin gegen die Kern-API: IDs, Beschreibungen, Defaults, Theme-Markup, Kollisionen |
-| Plugin-Tests (`test_system.py`, `test_werkstatt.py`, …) | Befehle ohne UI über `creme.testing.run_command`, Git gegen temporäre Repos |
-| TUI-Tests (`test_app.py`, `test_ui_details.py`) | Bedienabläufe per Pilot: Erstkonfiguration, Dialoge, Abbruch, Palette, Abstürze in Plugins |
-| Snapshots (`test_snapshots.py`) | visuelle Regressionen der wichtigsten Ansichten (SVG) |
+- **Add plugin repo** (System) clones a repository as a new collection. Each machine gets exactly the collections it
+  needs: the laptop gets `common` and `work`, the home PC gets `common` and `desktop`.
+- Collections are part of the **update check**. New commits show up as "Update plugins" and are pulled together with
+  cremetui updates.
+- **Settings stay per machine.** Paths and accounts are `Setting`s in the local `settings.json`, never in the repo.
+  The same plugin asks for the project folder on each machine once.
+- Anything you don't need on a machine can be switched off in "Settings: Plugins". **Plugins** in the tabs at the
+  bottom shows which plugin came from which collection and reports loading problems.
+- "Create plugin" offers each collection as a target, so new tools go straight into the right repo.
 
-Die Tests verwenden immer ein temporäres `CREME_HOME`. Echte Einstellungen und Daten bleiben unberührt.
+<p align="center"><img src="docs/screenshots/plugins.png" alt="Plugins tab: built-in plugins plus dev from the work collection and fjord from the home collection" width="900"></p>
+
+Python packages can also register plugins through the `creme.plugins` entry point.
+
+## More built in
+
+- **Triggers:** In the **Triggers** tab, run any command on a schedule (presets or cron, e.g.
+  `*/30 8-17 * * 1-5`), when cremetui starts or before it quits. Commands with an active trigger show ◷ in the
+  list. Commands due at the same time run one after another.
+- **Notifications:** Per command, choose system notifications for success, warnings and/or errors, brief or sticky.
+  Plugins can send their own ("New PR to review"). Toasts on Windows, `notify-send` on Linux. Off by default.
+- **Sessions:** <kbd>Ctrl+N</kbd> opens another session, so a long-running command doesn't block you. Tabs show ✔/✖
+  for what finished in the background.
+- **History:** Every run with its parameters, status, duration and output.
+- **AI functions (optional, read-only):** Explain the last error, type a wish in plain language into
+  <kbd>Ctrl+P</kbd> and get a matching command suggested, evaluate the history, let the mascot react. Backends:
+  local LM Studio, Ollama, strata or any OpenAI-compatible server, and the Anthropic API, with a fallback chain and
+  "local only" per function. Answers are only ever shown, never executed. Changing files is the coding agent's job.
+- **Achievements:** Mostly for nonsense, sometimes for real streaks, each with a little pixel badge. You can hide
+  them.
+- **Terminal tab title:** The tab says "cremetui" while it runs and shows activity while a command is running.
+
+## Files
+
+Everything lives in `%APPDATA%\creme` (Linux: `~/.config/creme`). Set `CREME_HOME` to use another location.
+
+| Path | Contents |
+|---|---|
+| `settings.json` | All settings of cremetui and the plugins (edited through the dialogs) |
+| `triggers.json` | Triggers |
+| `plugins\` | Your own plugins and collections, plus the guide `AGENTS.md` |
+| `logs\creme.log` | App log including **every output line** of every command (rotating) |
+| `logs\history.jsonl` | History of all runs |
+| `state.json`, `achievements.json` | Last theme, achievements and their counters |
+
+## Development
+
+```powershell
+uv run pytest --cov                                       # all tests, coverage ≥ 85 %
+uv run creme check                                        # all plugins (yours included) against the API
+uv run pytest tests/test_snapshots.py --snapshot-update   # accept intended UI changes
+uv run python scripts/readme_screenshots.py               # regenerate the screenshots in this README
+```
+
+The tests cover the plugin contract, every built-in command without a UI, UI flows through Textual's pilot and SVG
+snapshots of the main views. They always run in a temporary `CREME_HOME`, so your real data stays untouched. CI runs
+the same on Windows for every push and pull request.
+
+Contributions are welcome as pull requests. Commit messages, code comments and `AGENTS.md` are in German, the UI
+texts are English with a German language pack. Before you send something, `uv run pytest --cov` and
+`uv run creme check` should both be green.
+
+## License
+
+[MIT](LICENSE)
