@@ -18,6 +18,7 @@ from textual.message import Message
 from textual.widgets import DataTable, Markdown, Static, TabbedContent, TabPane
 
 from creme.api import Mascot
+from creme.ui.notify import NotifyPanel
 from creme.ui.triggers import TriggerPanel
 from creme.ui.trophies import TrophyCase
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, theme_style
@@ -59,6 +60,8 @@ class SessionView(Horizontal):
                     yield DataTable(id="history", cursor_type="row", zebra_stripes=True)
                 with TabPane("Trigger", id="tab-triggers"):
                     yield TriggerPanel()
+                with TabPane("Meldungen", id="tab-notifications"):
+                    yield NotifyPanel()
                 with TabPane("Plugins", id="tab-plugins"):
                     yield Markdown(id="plugins-info")
                 with TabPane("Achievements", id="tab-trophies"):

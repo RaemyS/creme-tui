@@ -115,6 +115,13 @@ allem eine Meldung des Betriebssystems schickt, und ob sie **kurz** erscheint od
 bis man sie wegklickt. „Warnungen“ heisst: erfolgreich, aber mit Warnungen in der Ausgabe.
 Abgebrochene Aktionen melden nichts. „Testen“ schickt eine Probemeldung.
 
+Mit **F** lässt sich die Liste filtern (Aktion, Plugin oder ID). Die Zeile eines Plugins und „Angezeigte
+aus“ wirken dann nur auf das, was sichtbar ist.
+
+Aktionen mit eingeschalteter Meldung tragen links in der Liste ein ♪. Der Tab **Meldungen** zeigt sie alle
+auf einen Blick, dazu die links gewählte Aktion. Dort wird nur angezeigt: Enter/E öffnet die Einstellungen,
+gefiltert auf die markierte Aktion, A öffnet sie für alle.
+
 Manche Aktionen können selbst entscheiden, wann sie etwas melden (z.B. „Neuer PR zum Review“). Dafür
 gibt es die Spalte **Plugin**: ein Schalter pro Aktion für alle ihre eigenen Meldungen, ebenfalls
 standardmässig aus. Bleibt die Zelle leer, hat die Aktion keine. Was sie meldet, steht unter der

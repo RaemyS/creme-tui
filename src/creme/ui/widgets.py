@@ -324,6 +324,7 @@ class CommandMenu(OptionList):
     def __init__(self) -> None:
         super().__init__(id="commands")
         self.triggered: frozenset[str] = frozenset()  # Befehle mit aktivem Trigger (◷ vor dem Titel)
+        self.notifying: frozenset[str] = frozenset()  # Befehle mit eingeschalteter Meldung (♪ davor)
         self._command_rows: dict[str, tuple[str, str]] = {}  # full_id → (Titel, Taste)
 
     def _command_row(self, full_id: str) -> Table:
@@ -331,13 +332,24 @@ class CommandMenu(OptionList):
         row = Table.grid(expand=True, padding=0)
         row.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
         row.add_column(justify="right", no_wrap=True)
-        row.add_row(Text((" ◷ " if full_id in self.triggered else "   ") + title), Text(key, "dim"))
+        # Zwei feste Spalten vor dem Titel, so bleibt alles bündig
+        marks = f"{'♪' if full_id in self.notifying else ' '}{'◷' if full_id in self.triggered else ' '} "
+        row.add_row(Text(marks + title), Text(key, "dim"))
         return row
 
     def mark_triggered(self, command_ids: Iterable[str]) -> None:
-        """◷ setzen bzw. entfernen. Tauscht nur geänderte Zeilen aus, Auswahl und Position bleiben."""
+        """◷ setzen bzw. entfernen."""
         before, self.triggered = self.triggered, frozenset(command_ids)
-        for full_id in before ^ self.triggered:
+        self._redraw_rows(before ^ self.triggered)
+
+    def mark_notifying(self, command_ids: Iterable[str]) -> None:
+        """♪ setzen bzw. entfernen."""
+        before, self.notifying = self.notifying, frozenset(command_ids)
+        self._redraw_rows(before ^ self.notifying)
+
+    def _redraw_rows(self, command_ids: Iterable[str]) -> None:
+        """Nur geänderte Zeilen austauschen, Auswahl und Position bleiben."""
+        for full_id in command_ids:
             if full_id in self._command_rows:
                 self.replace_option_prompt(full_id, self._command_row(full_id))
 

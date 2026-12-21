@@ -12,7 +12,7 @@ from creme.notifications import OFF, Rule
 from creme.runner import OutputLine, RunRecord
 from creme.api import Plugin
 from creme.testing import check_plugin, run_command
-from creme.ui.notify import COL_PLUGIN, COL_STICKY, NotifyDialog, NotifyTable
+from creme.ui.notify import COL_PLUGIN, COL_STICKY, NotifyDialog, NotifyPanel, NotifyTable, describe_rule
 
 ALL = frozenset(n.EVENTS)
 PLUGIN = """
@@ -417,3 +417,94 @@ async def test_notifications_reach_achievements(sig_app):
         dlg.rules = dict.fromkeys(dlg.rules, Rule(frozenset(n.EVENTS)))
         await pilot.press("ctrl+s")
         await wait_until(pilot, lambda: app.trophies.is_unlocked("dauerbeschallung"))
+
+
+# --------------------------------------------------------------------------- Tab „Meldungen“, ♪ und Filter
+
+
+def test_describe_rule():
+    assert describe_rule(OFF) == "aus" and describe_rule(Rule(sticky=True)) == "aus"
+    assert describe_rule(Rule(frozenset({"error", "ok"}))) == "Erfolg, Fehler"
+    assert describe_rule(Rule(ALL, plugin=True)) == "Alles, eigene Meldungen"
+
+
+async def test_tab_shows_rules_and_opens_filtered_dialog(sig_app):
+    app = sig_app()
+    app.registry.store.set(n.NOTIFY_ID, {"sig.warn": {"on": ["warn"], "sticky": True}, "sig.prs": {"plugin": True},
+                                         "sig.error": {"sticky": True}, "weg.x": {"on": ["ok"]}})
+    async with app.run_test(size=(120, 44)) as pilot:
+        await pilot.press("ctrl+n")  # gilt in jeder Session
+        await pilot.pause()
+
+        def marked(view):
+            menu = view.query_one("#commands")
+            return {o.id for o in menu.options if o.id in menu._command_rows
+                    and "♪" in next(o.prompt.columns[0].cells).plain}
+
+        def shown():
+            table = app._q("#notifications-table")
+            return [[c.plain for c in table.get_row_at(y)] for y in range(table.row_count)]
+
+        def tab():
+            return app.session.query_one("#tabs").get_tab("tab-notifications").label_text
+        assert [marked(v) for v in app.sessions()] == [{"sig.warn", "sig.prs"}] * 2
+        app._q("#commands").select_command("sig.ok")
+        app.action_notifications()
+        await pilot.pause()
+        assert [r[1:] for r in shown()] == [["aus", "–"], ["Warnungen", "bleibend"], ["eigene Meldungen", "kurz"]]
+        panel = app._q(NotifyPanel)
+        assert panel.selected_id == "sig.ok" and tab() == "Meldungen"
+
+        await pilot.press("space")  # nur lesend
+        await pilot.press("down", "enter")
+        await wait_until(pilot, lambda: isinstance(app.screen, NotifyDialog) and bool(app.screen.query(NotifyTable)))
+        await pilot.pause()
+        dlg = app.screen
+        assert [r[1] for r in dlg.rows] == [["sig.warn"]] * 2 and dlg.query_one("#notify-filter").value == "sig.warn"
+        await pilot.press("space", "ctrl+s")  # Cursor steht auf „Erfolg“ der Aktion
+        await wait_until(pilot, lambda: len(app.screen_stack) == 1)
+        await wait_until(pilot, lambda: shown()[1][1] == "Erfolg, Warnungen")
+        assert panel.selected_id == "sig.warn"  # Cursor bleibt
+        assert app.registry.store.get(n.NOTIFY_ID)["weg.x"] == {"on": ["ok"], "sticky": False}
+        assert app.registry.store.get(n.NOTIFY_ID)["sig.prs"]["plugin"] is True  # Ausgeblendetes bleibt
+
+        app._q("#commands").select_command("sig.prs")
+        await wait_until(pilot, lambda: panel.selected_id == "sig.prs" and tab() == "Meldungen ♪")
+        await pilot.click(app._q("#notifications-all"))  # der Knopf der sichtbaren Session
+        await wait_until(pilot, lambda: isinstance(app.screen, NotifyDialog) and bool(app.screen.query(NotifyTable)))
+        assert app.screen.filter_text == "" and len(app.screen.rows) > 6
+        await pilot.press("escape")
+        await pilot.pause()
+        app.theme = "faultier-hell"  # Neuaufbau der Liste behält die Markierung
+        await pilot.pause()
+        assert marked(app.session) == {"sig.warn", "sig.prs"}
+
+
+async def test_dialog_filter(sig_app):
+    app = sig_app()
+    async with app.run_test(size=(110, 44)) as pilot:
+        app._q("#commands").select_command("sig.warn")
+        dlg = await open_dialog(app, pilot)
+        dlg.rules = dict.fromkeys(dlg.rules, Rule(ALL))
+        table, everything = dlg.query_one(NotifyTable), len(dlg.rows)
+        await pilot.press("f", *"signal t")  # „t“ tippt hier, statt zu testen
+        assert "Testmeldung" not in hint(dlg)
+        await pilot.press("backspace", "backspace", *" warnt")
+        await wait_until(pilot, lambda: table.row_count == 2)
+        assert [r[1] for r in dlg.rows] == [["sig.warn"]] * 2
+        await pilot.press("down")
+        assert app.focused is table or dlg.focused is table
+        await pilot.click("#all-off")
+        assert [i for i, r in dlg.rules.items() if r == OFF] == ["sig.warn"]  # nur Sichtbares
+        dlg.toggle(0, 1)
+        assert dlg.rules["sig.warn"].on == {"ok"} and dlg.rules["sig.ok"].on == ALL
+
+        await pilot.press("f")
+        dlg.query_one("#notify-filter").value = "gibtsnicht"
+        await wait_until(pilot, lambda: "Keine Aktion" in hint(dlg))
+        await pilot.press("enter", "space", "t")  # leere Tabelle: nichts passiert
+        dlg.query_one("#notify-filter").value = ""
+        await wait_until(pilot, lambda: table.row_count == everything)
+        assert dlg.rows[table.cursor_row][1] == ["sig.warn"]
+        await pilot.press("ctrl+s")
+        await wait_until(pilot, lambda: app.screen is not dlg)

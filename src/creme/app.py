@@ -29,7 +29,7 @@ from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, 
 from creme.ui.dialogs import (ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, SuggestionDialog,
                               resolve_param_choices)
 from creme.ui.splash import BootScreen
-from creme.ui.notify import NotifyDialog
+from creme.ui.notify import NotifyDialog, NotifyPanel
 from creme.ui.palette import AiProvider, CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
 from creme.ui.triggers import TriggerDialog, TriggerPanel
@@ -463,6 +463,8 @@ class CremeApp(App[int]):
                             self.action_reset_achievements)
         yield SystemCommand("Trigger anzeigen", "Aktionen nach Zeitplan oder beim Starten/Beenden von creme "
                                                 "ausführen (Tab „Trigger“)", self.action_triggers)
+        yield SystemCommand("Meldungen anzeigen", "Eingeschaltete Benachrichtigungen des Betriebssystems prüfen "
+                                                  "(Tab „Meldungen“)", self.action_notifications)
         # KI-Funktionen stehen mit Abzeichen in der Palette (ui/palette.py: AiProvider)
         if self._achievements_on:
             yield SystemCommand("Achievements anzeigen", "Erreichte Achievements und Tipps für die übrigen "
@@ -594,6 +596,7 @@ class CremeApp(App[int]):
     def _update_detail(self, session: SessionView | None = None) -> None:
         session = session or self.session
         self._refresh_triggers(session)
+        self._refresh_notify_rules(session)
         detail = session.query_one("#detail", Static)
         sel = session.query_one(CommandMenu).selected_id
         if not sel:
@@ -846,7 +849,8 @@ class CremeApp(App[int]):
         self._ach("settings.save", plugin=agents.AGENTS_ID, first_run=False)
         return True
 
-    async def _edit_notifications(self) -> bool:
+    async def _edit_notifications(self, only: str | None = None) -> bool:
+        """Einstellungs-Dialog. ``only``: vorgefiltert auf diesen Befehl."""
         store = self.registry.store
         saved = notifications.load_rules(store.get(notifications.NOTIFY_ID))
 
@@ -855,7 +859,8 @@ class CremeApp(App[int]):
                                            "So sehen Benachrichtigungen aus.", "ok", sticky)
 
         values = await self.push_screen_wait(NotifyDialog(
-            (loaded.plugin for loaded in self.registry.plugins.values()), saved, test, self._selected_id()))
+            (loaded.plugin for loaded in self.registry.plugins.values()), saved, test,
+            only or self._selected_id(), filter_text=only or ""))
         if values is None:
             return False
         try:
@@ -866,6 +871,7 @@ class CremeApp(App[int]):
             self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
             return False
         self._notify_failed = False
+        self._refresh_notify_rules()
         self.notify("Einstellungen für Benachrichtigungen gespeichert.", timeout=3)
         self._ach("settings.save", plugin=notifications.NOTIFY_ID, first_run=False)
         self._ach("notify.save", everything=bool(values) and all(len(r.on) == len(notifications.EVENTS)
@@ -934,6 +940,31 @@ class CremeApp(App[int]):
         # Auch während eines Laufs erlaubt: Gerade dann möchte man die Meldung einschalten
         self._settings_flow(notifications.NOTIFY_ID)
 
+    def on_notify_panel_requested(self, message: NotifyPanel.Requested) -> None:
+        self._settings_flow(notifications.NOTIFY_ID, message.command_id)
+
+    def action_notifications(self) -> None:
+        self._q(TabbedContent).active = "tab-notifications"
+        self._q("#notifications-table").focus()
+
+    def _refresh_notify_rules(self, session: SessionView | None = None) -> None:
+        """Benachrichtigungen anzeigen (einer oder aller Sessions): Tab, Beschriftung und ♪ in der Befehlsliste."""
+        rules = notifications.load_rules(self.registry.store.get(notifications.NOTIFY_ID))
+        active = {command_id for command_id, rule in rules.items() if rule.active}
+        plugins = sorted((l.plugin for l in self.registry.plugins.values()), key=lambda p: (p.name.casefold(), p.id))
+        commands = [c.full_id for p in plugins for c in p.commands]  # Reihenfolge wie in der Befehlsliste
+        for view in [session] if session else self.sessions():
+            menu = view.query_one(CommandMenu)
+            menu.mark_notifying(active)
+            chosen = menu.selected_id
+            tab = view.query_one("#tabs", TabbedContent).get_tab("tab-notifications")
+            label = "Meldungen ♪" if chosen in active else "Meldungen"
+            if tab.label_text != label:
+                tab.label = label  # type: ignore[assignment]
+            view.query_one(NotifyPanel).show(
+                [(c, self._command_title(c), rules.get(c, notifications.OFF)) for c in commands
+                 if c in active or c == chosen], chosen)
+
     def action_settings(self, plugin_id: str | None = None) -> None:
         if plugin_id is None:
             sel = self._selected_id() or ""
@@ -955,7 +986,7 @@ class CremeApp(App[int]):
         self._settings_flow(loaded.plugin.id)
 
     @work(exclusive=True, group="settings", exit_on_error=False)
-    async def _settings_flow(self, plugin_id: str) -> None:
+    async def _settings_flow(self, plugin_id: str, only: str | None = None) -> None:
         try:
             if plugin_id == APPEARANCE_ID:
                 await self._edit_appearance()
@@ -964,7 +995,7 @@ class CremeApp(App[int]):
             elif plugin_id == ai.AI_ID:
                 await self._edit_ai()
             elif plugin_id == notifications.NOTIFY_ID:
-                await self._edit_notifications()
+                await self._edit_notifications(only)
             else:
                 await self._edit_settings(plugin_id)
         except Exception:  # noqa: BLE001

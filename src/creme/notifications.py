@@ -55,6 +55,11 @@ class Rule:
     sticky: bool = False  # True = bleibt stehen, bis man sie wegklickt
     plugin: bool = False  # eigene Meldungen des Befehls (ctx.notify) anzeigen
 
+    @property
+    def active(self) -> bool:
+        """Meldet überhaupt etwas (``sticky`` allein tut das nicht)."""
+        return bool(self.on or self.plugin)
+
 
 OFF = Rule()
 

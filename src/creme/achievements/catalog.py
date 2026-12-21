@@ -637,7 +637,7 @@ ach("detektiv", "Detektiv", "Einen fehlgeschlagenen Lauf nochmals angeschaut.",
     "Wer Fehler versteht, macht sie seltener.", ("medal", "plain", "magnifier"), where(status="error"),
     on="history.view", kind="real")
 ach("tab_tourist", "Tab-Tourist", "Hundertmal die Tabs gewechselt.",
-    "Ausgabe, Verlauf, Trigger, Plugins, Achievements – und wieder von vorn.", ("tile", "fun", "tabs"),
+    "Ausgabe, Verlauf, Trigger, Meldungen, Plugins, Achievements – und wieder von vorn.", ("tile", "fun", "tabs"),
     total("tab.switch", 100), on="tab.switch")
 ach("plugin_tourist", "Plugin-Tourist", "Fünfmal im Tab „Plugins“ vorbeigeschaut.",
     "Was steckt eigentlich alles drin?", ("tile", "fun", "puzzle"),

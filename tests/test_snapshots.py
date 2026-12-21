@@ -149,6 +149,19 @@ def test_trigger_tab(snap_compare, make_app):
     assert snap_compare(_with_triggers(make_app()), terminal_size=(120, 40), run_before=run_before)
 
 
+def test_notifications_tab(snap_compare, make_app):
+    async def run_before(pilot):
+        app = pilot.app
+        app.animation_level = "none"
+        app.registry.store.set("creme.notifications", {
+            "demo.double": {"on": ["warn", "error"], "sticky": True}, "system.logs": {"on": ["ok", "warn", "error"]}})
+        app.query_one("#commands").select_command("demo.double")
+        await pilot.pause()
+        app.action_notifications()
+        await pilot.pause(0.3)
+    assert snap_compare(_with_triggers(make_app()), terminal_size=(120, 40), run_before=run_before)
+
+
 def test_trigger_dialog(snap_compare, make_app):
     from datetime import datetime
 
