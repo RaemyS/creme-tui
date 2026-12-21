@@ -312,7 +312,9 @@ Gilt für Arbeiten am **Kern**, nicht für Plugins und Themes (die haben ihre ei
    passende Stufe vorschlagen. Kommt noch mehr, mit dem Erhöhen warten.
 3. **Erst direkt vor dem finalen Push erhöhen**, einmal pro Rutsch und in einem eigenen Commit. Die Nummer steht an
    drei Stellen: `src/creme/__init__.py`, `pyproject.toml` und `uv.lock` (Paket `creme-tui`).
-4. Ein Commit, der **nur die Version erhöht**, braucht keinen Testlauf (Ausnahme zu Abschnitt 6). Die
+4. **Tag dazu:** Den Versions-Commit mit `git tag -a vX.Y.Z -m "cremetui X.Y.Z"` versehen und zusammen mit dem
+   Branch pushen (`git push origin main vX.Y.Z`; `--atomic` kann Azure DevOps nicht).
+5. Ein Commit, der **nur die Version erhöht**, braucht keinen Testlauf (Ausnahme zu Abschnitt 6). Die
    Änderungen davor müssen wie immer geprüft sein.
 
 ## 8. Befehle
