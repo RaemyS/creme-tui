@@ -391,7 +391,7 @@ async def test_system_action_opens_appearance_settings(make_app):
         await wait_idle(app, pilot)
         await pilot.pause(0.3)
         assert isinstance(app.screen, SettingsDialog) and app.screen.plugin.id == "creme"
-        assert "Darstellung einstellen" in [r.title for r in app.history]
+        assert "Einstellungen" in [r.title for r in app.history]
 
 
 async def test_switching_off_plugins_offers_a_restart(make_app, creme_home):

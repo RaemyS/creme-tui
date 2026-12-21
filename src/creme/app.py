@@ -49,7 +49,7 @@ STATUS_LABEL = {"ok": tr("✔ ok"), "error": tr("✖ error"), "cancelled": tr("�
 STATE_FILE = "state.json"
 MIGRATION_DECLINED = "migration_declined"  # Schlüssel in state.json: Version, für die „Nein“ gewählt wurde
 # ctx.open_settings(): Bereich → Einstellungs-Dialog des Kerns
-SETTINGS_IDS = {"appearance": APPEARANCE_ID, "agents": agents.AGENTS_ID, "ai": ai.AI_ID,
+SETTINGS_IDS = {"general": APPEARANCE_ID, "appearance": APPEARANCE_ID, "agents": agents.AGENTS_ID, "ai": ai.AI_ID,
                 "notifications": notifications.NOTIFY_ID, "plugins": app_config.PLUGINS_ID,
                 "hotkeys": app_config.HOTKEYS_ID}
 BY_HAND = tr("Started by hand")  # Trigger über „Jetzt“ gestartet
@@ -369,7 +369,7 @@ class CremeApp(App[int]):
                 self._theme_note = (tr("Today's random theme: {label}", label=spec.label), "information")
                 return spec.name
             self._theme_note = (tr("Random theme: no matching variant – all excluded? Ctrl+P → “Settings: "
-                                   "Appearance”."), "warning")
+                                   "General”."), "warning")
         for candidate in (self.state.get("theme"), "faultier"):
             if candidate and candidate in self.registry.themes:
                 return candidate
@@ -902,7 +902,7 @@ class CremeApp(App[int]):
             self.notify(tr("Saving failed: {exc}", exc=exc), severity="error")
             return False
         hint = tr(" The random theme takes effect on the next start.") if values.get("random_theme") else ""
-        self.notify(tr("Appearance saved.{hint}", hint=hint), timeout=4)
+        self.notify(tr("Settings saved.{hint}", hint=hint), timeout=4)
         self._apply_achievements_visibility()
         self._ach("appearance.save", random=bool(values.get("random_theme")),
                   achievements=bool(values.get("achievements", True)))
@@ -1670,7 +1670,7 @@ class CremeApp(App[int]):
             tr("| Enter / double-click / ► Run | Run the selected command |"),
             tr("| Ctrl+P | Search commands (title, alias such as *nup*, ID) |"),
             tr("| Ctrl+E | Settings of the selected plugin |"),
-            tr("| Ctrl+P → “Appearance” | Language, random theme on start, variants, exclusions |"),
+            tr("| Ctrl+P → “Settings: General” | Language, appearance, random theme, achievements, updates |"),
             tr("| Ctrl+P → “Coding agents” | Default agent, terminal, extra arguments (for all plugins) |"),
             tr("| “Triggers” tab | Run an action on a schedule or when starting/quitting (N = new, F = all) |"),
             tr("| Ctrl+P → “Notifications” | Operating system notification after an action, per action |"),

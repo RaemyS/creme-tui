@@ -87,9 +87,9 @@ def language(monkeypatch):
 
 
 def test_english_is_the_default(language, configure):
-    assert i18n.language() == "en" and i18n.tr("Appearance") == "Appearance"
+    assert i18n.language() == "en" and i18n.tr("General") == "General"
     configure("creme", language="de"); language(None)
-    assert i18n.language() == "de" and i18n.tr("Appearance") == "Darstellung"
+    assert i18n.language() == "de" and i18n.tr("General") == "Allgemein"
     for unknown in ("xx", "../de", 5):
         configure("creme", language=unknown); language(None)
         assert i18n.language() == "en"

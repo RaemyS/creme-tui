@@ -21,14 +21,15 @@ plugin = Plugin(
 
 @plugin.command(
     "appearance",
-    "Appearance settings",
-    "Opens the settings for language, animations, start screen, random theme, achievements and the update check (the "
-    "same as Ctrl+P → “Settings: Appearance”). Changing the theme directly: Ctrl+T.",
-    aliases=["darstellung", "sprache", "language", "theme-settings", "settings", "config"],
+    "Settings",
+    "Opens the general settings: language, animations, start screen, random theme, achievements and the update check "
+    "(the same as Ctrl+P → “Settings: General”). Changing the theme directly: Ctrl+T.",
+    aliases=["darstellung", "appearance", "allgemein", "general", "sprache", "language", "theme-settings", "settings",
+             "einstellungen", "config"],
 )
 async def appearance(ctx: CommandContext) -> None:
-    ctx.open_settings("appearance")
-    ctx.success(plugin.t("Opening the appearance settings …"))
+    ctx.open_settings("general")
+    ctx.success(plugin.t("Opening the general settings …"))
 
 
 @plugin.command("logs", "Open log folder", "Opens the folder with creme.log and history.jsonl.")

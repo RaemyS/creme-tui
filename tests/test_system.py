@@ -166,7 +166,7 @@ async def test_troubleshoot_home_not_creatable(monkeypatch, tmp_path):
 
 async def test_appearance_opens_the_settings():
     res = await run_command(plugin, "appearance")
-    assert res.ok and res.settings == ["appearance"] and not res.restart
+    assert res.ok and res.settings == ["general"] and not res.restart
 
 
 async def test_open_settings_checks_area_and_app():

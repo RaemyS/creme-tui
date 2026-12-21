@@ -97,8 +97,8 @@ def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
 
     return Plugin(
         APPEARANCE_ID,
-        tr("Appearance"),
-        tr("Language, theme selection and display of cremetui."),
+        tr("General"),
+        tr("Language, display, random theme and updates of cremetui."),
         icon="◐",
         settings=[
             Setting("language", "Language / Sprache", tr("Takes effect after a restart."), kind="choice",

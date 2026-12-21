@@ -72,7 +72,7 @@ class ThemesProvider(Provider):
 class SettingsProvider(Provider):
     def _entries(self):
         app: CremeApp = self.app  # type: ignore[assignment]
-        yield (tr("Settings: ◐ Appearance (language, random theme)"),
+        yield (tr("Settings: ◐ General (language, appearance, updates)"),
                tr("Language, animations, start screen, random theme, achievements, update check"), "creme")
         yield (tr("Settings: λ Coding agents"),
                tr("Default agent, terminal, keep the shell open, extra arguments (applies to all plugins)"),

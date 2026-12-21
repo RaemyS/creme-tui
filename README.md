@@ -25,7 +25,7 @@ Nötig ist Python 3.11 oder neuer, empfohlen 3.14. Eine bestehende Installation 
 Läuft cremetui aus dem git-Klon (wie oben), prüft es beim Start im Hintergrund, ob `origin/main`
 neuer ist. Dann steht **„cremetui aktualisieren“** hervorgehoben zuoberst in der Befehlsliste. Der Befehl
 führt `git pull --ff-only` aus (bei lokalen Änderungen bricht er ab) und bietet danach einen Neustart an.
-Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das unter Ctrl+P → „Einstellungen: Darstellung“ → „Updates“.
+Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das unter Ctrl+P → „Einstellungen: Allgemein“ → „Updates“.
 
 Ebenso geprüft werden die **Git-Repos im Plugin-Ordner** (jede Sammlung mit `.git`, gegen ihren
 Upstream-Branch). Haben sie neue Commits, heisst der Eintrag „Plugins aktualisieren“ bzw.
@@ -37,7 +37,7 @@ wird übersprungen und gemeldet, die übrigen werden trotzdem aktualisiert. „N
 
 ### Sprache
 
-Standard ist **Englisch**. Deutsch gibt es unter Ctrl+P → „Settings: Appearance“ → „Language / Sprache“; cremetui bietet
+Standard ist **Englisch**. Deutsch gibt es unter Ctrl+P → „Settings: General“ → „Language / Sprache“; cremetui bietet
 danach einen Neustart an. Weitere Sprachen sind je eine JSON-Datei in `src/creme/locales`. Diese README nennt die
 deutschen Bezeichnungen.
 
@@ -71,7 +71,7 @@ stehen, bis alle eigenen Plugins mit `core="<version>"` als angepasst markiert s
 | Plugin | Befehle |
 |---|---|
 | ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im cremetui-Repo oder in einer Sammlung dieses Clients. Ist die Sammlung ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
-| ⚙ **System** | Darstellung einstellen (Sprache, Zufalls-Theme, Achievements), Konfiguration, Log-Ordner und Plugin-Ordner öffnen, cremetui neu starten, Nach Updates prüfen (cremetui und Plugin-Repos), Plugin-Repo hinzufügen (klont ein Git-Repo als neue Sammlung) |
+| ⚙ **System** | Einstellungen (Sprache, Darstellung, Updates …), Log-Ordner und Plugin-Ordner öffnen, cremetui neu starten, Nach Updates prüfen (cremetui und Plugin-Repos), Plugin-Repo hinzufügen (klont ein Git-Repo als neue Sammlung) |
 | ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
 
 **Coding** (Repo wählen, IDE und Coding-Agent starten, Worktrees, F8), **Obsidian Notes**
@@ -89,15 +89,15 @@ cremetui verteilt Achievements – meistens für Unsinn („Putzteufel“: eine 
 ab und zu für echte Erfolge („Glückssträhne“: zehn Erfolge in Folge). Jedes hat ein kleines
 Pixelbild. Der Tab **Achievements** zeigt die erhaltenen; mit **F** (oder Klick auf die Kopfzeile)
 erscheinen alle bzw. die noch offenen, mit einem vagen Tipp. Ausschalten lässt sich das unter
-Ctrl+P → „Einstellungen: Darstellung“; gezählt wird dann still weiter. Ctrl+P →
+Ctrl+P → „Einstellungen: Allgemein“; gezählt wird dann still weiter. Ctrl+P →
 „Achievements zurücksetzen“ löscht alle erhaltenen Achievements samt Zählern (mit Rückfrage).
 
 ### Einstellungen & Erstkonfiguration
 
 Alle Einstellungen werden in cremetui selbst gemacht, eine Konfigurationsdatei zum Bearbeiten gibt es nicht mehr
 (eine alte `config.toml` übernimmt cremetui einmalig und löscht sie). Unter Ctrl+P → „Einstellungen: …“:
-**Darstellung** (Sprache, Animationen, Startbildschirm, Zufalls-Theme, Achievements, Update-Prüfung; auch über
-System → „Darstellung einstellen“), **Plugins** (abschalten, gilt nach einem Neustart), **Tastenkürzel** (F2–F12 je
+**Allgemein** (Sprache, Animationen, Startbildschirm, Zufalls-Theme, Achievements, Update-Prüfung; auch über
+System → „Einstellungen“), **Plugins** (abschalten, gilt nach einem Neustart), **Tastenkürzel** (F2–F12 je
 Befehl, nach Plugin in Tabs), dazu Coding-Agents, KI-Funktionen und Benachrichtigungen.
 
 Plugins deklarieren ihre Einstellungen selbst, z.B. den Repository-Pfad oder die Dateiliste für
@@ -287,14 +287,14 @@ plugin.add_theme_family(
 - Pflicht sind mindestens 3 Sprüche für erreichte Achievements: `quips={"achievement": [...]}`
   (`{title}` wird durch den Titel ersetzt).
 - Der Kontrast Schrift/Hintergrund muss mindestens 4,5:1 betragen. `creme check` prüft das.
-- Mit „Animationen“ aus (Ctrl+P → „Einstellungen: Darstellung“) bleibt die Oberfläche ruhig.
+- Mit „Animationen“ aus (Ctrl+P → „Einstellungen: Allgemein“) bleibt die Oberfläche ruhig.
 - Beim Start erscheint ein animierter Startbildschirm (Startprotokoll mit allen Plugins, Logo,
   Ladebalken; ca. 6 s). Jede Taste oder ein Klick überspringt ihn. Abschalten: „Startbildschirm“ in
   den Darstellungs-Einstellungen.
 
 ### Zufalls-Theme
 
-Unter Ctrl+P → **„Einstellungen: Darstellung“** (oder in der Theme-Auswahl Ctrl+T →
+Unter Ctrl+P → **„Einstellungen: Allgemein“** (oder in der Theme-Auswahl Ctrl+T →
 „Zufall & Ausschlüsse …“) lässt sich einstellen:
 - ob bei jedem Start zufällig ein Theme gewählt wird,
 - welche Varianten in Frage kommen: hell und dunkel, nur dunkel oder nur hell,

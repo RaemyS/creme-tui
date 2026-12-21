@@ -318,7 +318,7 @@ Ein bewusst unsinniges (und ab und zu ernstes) Abzeichen-System im Kern, kein Pl
   Snapshots, die Themes oder Layout zeigen, rufen `quiet(app)` (alles erhalten, keine Toasts).
   Regeln testen mit `AchievementBus(engine, clock=...)` ohne UI (`tests/test_achievement_catalog.py`).
   Tests, die genaue Maskottchen-Zustände prüfen, markieren auslösende Achievements vorab.
-- Sichtbarkeit: Ctrl+P → „Einstellungen: Darstellung“ → „Achievements anzeigen“. Ausgeschaltet
+- Sichtbarkeit: Ctrl+P → „Einstellungen: Allgemein“ → „Achievements anzeigen“. Ausgeschaltet
   wird still weitergezählt. Ctrl+P → „Achievements zurücksetzen“ löscht alles (`engine.reset()`).
 - Eigene Python-Schnipsel ausserhalb von pytest, die eine Engine, Settings oder die App anfassen,
   nur mit gesetztem `CREME_HOME` ausführen – sonst landen Testdaten im echten `%APPDATA%\creme`.
@@ -346,7 +346,7 @@ Gilt für Arbeiten am **Kern**, nicht für Plugins und Themes (die haben ihre ei
 - Kern: `tr("Text with {name}", name=…)`, Ein-/Mehrzahl `trn("{n} file", "{n} files", n)` aus `creme.i18n`. Der
   englische Text ist der Schlüssel, deshalb fester Text und **keine f-Strings**. Deutsch in `locales/de.json`
   nachtragen (sortiert). Im Achievement-Katalog übersetzt `ach()` selbst.
-- Die Sprache steht unter „Einstellungen: Darstellung“ (Standard: Englisch) und gilt nach einem Neustart, weil viele
+- Die Sprache steht unter „Einstellungen: Allgemein“ (Standard: Englisch) und gilt nach einem Neustart, weil viele
   Texte schon beim Import entstehen. `CREME_LANGUAGE` hat Vorrang.
 - Nie auf übersetzte Texte prüfen (`if status == "bereit"`), sondern auf IDs oder Werte. Datumsformate sind auch Texte
   (`tr("%Y-%m-%d")`).
