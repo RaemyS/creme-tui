@@ -339,3 +339,23 @@ async def test_run_button_is_disabled_while_busy_or_without_selection(make_app):
         app._update_detail()
         await pilot.pause()
         assert button.disabled
+
+
+async def test_tab_underline_follows_late_layout(make_app):
+    """Bug: Der Strich unter „Meldungen ♪“ blieb so kurz wie „Meldungen“. Textual misst beim Umbenennen
+    manchmal vor dem neuen Layout; hier fehlt seine Nachricht ganz, damit das sicher passiert."""
+    from textual.widgets import Tab, TabbedContent
+    from textual.widgets._tabs import Underline
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.animation_level = "none"
+        await pilot.pause()
+        tabs = app._q(TabbedContent)
+        tabs.active = "tab-plugins"
+        await pilot.pause()
+        tab, line = tabs.get_tab("tab-plugins"), tabs.query_one(Underline)
+        with tab.prevent(Tab.Relabelled):
+            tab.label = "Plugins mit Zusatz"
+        await wait_until(pilot, lambda: tab.size.width == len("Plugins mit Zusatz"), what="Layout")
+        await wait_until(pilot, lambda: line.highlight_end - line.highlight_start == tab.size.width,
+                         timeout=2, what="Unterstrich so breit wie der Tab")

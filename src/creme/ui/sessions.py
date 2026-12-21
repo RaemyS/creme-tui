@@ -16,7 +16,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.reactive import reactive
-from textual.widgets import Button, DataTable, Markdown, Static, TabbedContent, TabPane
+from textual.widgets import Button, DataTable, Markdown, Static, Tab, TabbedContent, TabPane
 
 from creme.api import Mascot
 from creme.schedule import Trigger
@@ -84,6 +84,18 @@ class SessionView(Horizontal):
                     yield Markdown(id="plugins-info")
                 with TabPane("Achievements", id="tab-trophies"):
                     yield TrophyCase()
+
+    def follow_tab_widths(self) -> None:
+        """Strich unter dem aktiven Tab nachführen, sobald ein Tab wirklich breiter oder schmaler ist.
+
+        Textual misst beim Umbenennen („Meldungen ♪“, „Trigger ◷ 2“) manchmal vor dem neuen Layout und
+        korrigiert das nicht mehr. ``Relabelled`` ist seine eigene Nachricht dafür, hier nur nochmals.
+        """
+        def follow(tab: Tab) -> None:
+            self.watch(tab, "virtual_size", lambda: tab.post_message(Tab.Relabelled(tab)), init=False)
+
+        for tab in self.query_one("#tabs", TabbedContent).query(Tab):
+            follow(tab)
 
     def watch_busy(self) -> None:
         self._sync_run_button()

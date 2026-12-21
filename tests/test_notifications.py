@@ -450,10 +450,10 @@ async def test_tab_shows_rules_and_opens_filtered_dialog(sig_app):
         assert [marked(v) for v in app.sessions()] == [{"sig.warn", "sig.prs"}] * 2
         app._q("#commands").select_command("sig.ok")
         app.action_notifications()
-        await pilot.pause()
-        assert [r[1:] for r in shown()] == [["aus", "–"], ["Warnungen", "bleibend"], ["eigene Meldungen", "kurz"]]
         panel = app._q(NotifyPanel)
-        assert panel.selected_id == "sig.ok" and tab() == "Meldungen"
+        await wait_until(pilot, lambda: panel.selected_id == "sig.ok", what="Tab folgt der Auswahl")
+        assert [r[1:] for r in shown()] == [["aus", "–"], ["Warnungen", "bleibend"], ["eigene Meldungen", "kurz"]]
+        assert tab() == "Meldungen"
 
         await pilot.press("space")  # nur lesend
         await pilot.press("down", "enter")

@@ -183,6 +183,7 @@ class CremeApp(App[int]):
 
     def _init_session(self, session: SessionView) -> None:
         self._populate(session)
+        session.follow_tab_widths()
         table = session.query_one("#history", DataTable)
         table.add_columns("Zeit", "Befehl", "Status", "Dauer", "Meldung")
         self._fill_history(table)

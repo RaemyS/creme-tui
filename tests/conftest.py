@@ -115,6 +115,10 @@ def make_app(monkeypatch, creme_home, sample_plugins):
     monkeypatch.setattr(splash, "platform", SimpleNamespace(python_version=lambda: "3.12.12",
                                                             system=lambda: "Windows"))
 
+    # Feste Versionsnummer: Sonst wären nach jeder neuen Version alle Snapshots mit der Nummer rot.
+    monkeypatch.setattr(creme.app, "__version__", "1.0.0")
+    monkeypatch.setattr(splash, "__version__", "1.0.0")
+
     def _make(**config):
         # Update-Prüfung aus: Tests fetchen nie das echte cremetui-Repo (gezielt: test_updater.py)
         app = CremeApp(config=Config({"animations": False, "update": {"check": False}, **config}))
