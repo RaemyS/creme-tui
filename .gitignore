@@ -7,3 +7,4 @@ dist/
 coverage.xml
 htmlcov/
 snapshot_report.html
+.idea/
