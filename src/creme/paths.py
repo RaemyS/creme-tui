@@ -30,8 +30,8 @@ def user_plugin_dir() -> Path:
     return home_dir() / "plugins"
 
 
-# Unterordner, die nie Plugins enthalten (Tests, Caches …)
-NOT_PLUGINS = {"tests", "test", "__pycache__", "node_modules", "venv", ".venv"}
+# Unterordner, die nie Plugins enthalten (Tests, Sprachpakete, Caches …)
+NOT_PLUGINS = {"tests", "test", "locales", "__pycache__", "node_modules", "venv", ".venv"}
 
 
 def plugin_entries(folder: Path) -> list[Path]:
@@ -79,7 +79,7 @@ def source_repo() -> Path | None:
     return None
 
 
-GUIDE_MARKER = "<!-- creme-guide v1"
+GUIDE_MARKER = "<!-- creme-guide v2"
 
 
 def ensure_dirs() -> None:

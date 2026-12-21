@@ -17,11 +17,12 @@ from textual.screen import Screen
 from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Markdown, OptionList, Static, TabbedContent
 from textual.worker import Worker, WorkerError
 
-from creme import __version__, agents, ai, clipboard, notifications, paths, schedule, updater
+from creme import __version__, agents, ai, clipboard, i18n, migration, notifications, paths, schedule, updater
 from creme.achievements import Achievement, AchievementBus, AchievementEngine
 from creme.achievements import default_catalog
 from creme.api import AiAnswer, Command, CommandError, Notifier, UpdateStatus
 from creme.config import Config, load_config
+from creme.i18n import tr, trn
 from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
@@ -42,9 +43,10 @@ log = get_logger("app")
 ACHIEVEMENT_TOAST_SECONDS = 9.0  # etwas länger als normale Meldungen (3–5 s)
 ACHIEVEMENT_SEVERITY = "achievement"  # Textual macht daraus die CSS-Klasse „-achievement“ am Toast
 TOAST_FRAME_INTERVAL = 0.2  # ≥ 0.2 s: dezent (AGENTS.md), eine Runde = 0.8 s
-STATUS_LABEL = {"ok": "✔ ok", "error": "✖ Fehler", "cancelled": "■ abgebrochen", "running": "… läuft"}
+STATUS_LABEL = {"ok": tr("✔ ok"), "error": tr("✖ error"), "cancelled": tr("■ cancelled"), "running": tr("… running")}
 STATE_FILE = "state.json"
-BY_HAND = "Von Hand ausgelöst"  # Trigger über „Jetzt“ gestartet
+MIGRATION_DECLINED = "migration_declined"  # Schlüssel in state.json: Version, für die „Nein“ gewählt wurde
+BY_HAND = tr("Started by hand")  # Trigger über „Jetzt“ gestartet
 SCHEDULE_INTERVAL = 5.0  # Sekunden: so genau starten Zeitpläne
 
 
@@ -73,17 +75,17 @@ class CremeApp(App[int]):
     COMMANDS = App.COMMANDS | {CommandsProvider, SettingsProvider, ThemesProvider, AiProvider}
     COMMAND_PALETTE_BINDING = "ctrl+p"
     BINDINGS = [
-        Binding("ctrl+p", "command_palette", "Befehle", show=False, priority=True),
-        Binding("enter", "run_selected", "Ausführen", show=True),
-        Binding("f1", "help", "Hilfe"),
-        Binding("ctrl+e", "settings", "Einstellungen"),
-        Binding("ctrl+t", "pick_theme", "Theme"),
-        Binding("ctrl+n", "new_session", "Neue Session"),
-        Binding("ctrl+left", "previous_session", "Vorherige Session", show=False),
-        Binding("ctrl+right", "next_session", "Nächste Session", show=False),
-        Binding("escape", "cancel_run", "Abbrechen"),
-        Binding("ctrl+l", "clear_output", "Leeren"),
-        Binding("ctrl+q", "quit", "Beenden", priority=True),
+        Binding("ctrl+p", "command_palette", tr("Commands"), show=False, priority=True),
+        Binding("enter", "run_selected", tr("Run"), show=True),
+        Binding("f1", "help", tr("Help")),
+        Binding("ctrl+e", "settings", tr("Settings")),
+        Binding("ctrl+t", "pick_theme", tr("Theme")),
+        Binding("ctrl+n", "new_session", tr("New session")),
+        Binding("ctrl+left", "previous_session", tr("Previous session"), show=False),
+        Binding("ctrl+right", "next_session", tr("Next session"), show=False),
+        Binding("escape", "cancel_run", tr("Cancel")),
+        Binding("ctrl+l", "clear_output", tr("Clear")),
+        Binding("ctrl+q", "quit", tr("Quit"), priority=True),
     ]
 
     def __init__(self, config: Config | None = None, registry: Registry | None = None) -> None:
@@ -113,6 +115,10 @@ class CremeApp(App[int]):
         self._terminal_title = TerminalTitle(lambda data: self._write_terminal(data))
         self._leaving = False  # wird gerade beendet (Beenden-Trigger laufen)
         self._notify_failed = False  # Fehler der System-Benachrichtigung nur einmal melden
+        self._migration = migration.find(self.registry)  # Breaking Changes, an die eigene Plugins anzupassen sind
+        self._migrate = migration.make_command(self._migration) if self._migration else None
+        if self._migrate:
+            self.registry.commands[self._migrate.full_id] = self._migrate
         self._update: Command | None = None  # verfügbares Update (Hintergrund-Prüfung beim Start)
         # Achievements: reiner Zuschauer – Ereignisse werden später ausgewertet, Fehler nur geloggt
         self.trophies = AchievementEngine(default_catalog())
@@ -132,7 +138,7 @@ class CremeApp(App[int]):
         """Widget-Abfrage immer auf dem Hauptscreen – auch wenn Dialoge/Palette darüber liegen."""
         stack = self.screen_stack  # öffentliche API; leer während Start/Ende
         if not stack:
-            raise NoMatches(f"Kein Screen aktiv – {selector!r} nicht verfügbar")
+            raise NoMatches(f"No active screen – {selector!r} is not available")
         base = stack[0]
         session = self._active_session(base)
         for root in ((session, base) if session is not None else (base,)):
@@ -160,7 +166,7 @@ class CremeApp(App[int]):
         """Die gerade sichtbare Session."""
         session = self._active_session()
         if session is None:
-            raise NoMatches("Keine Session aktiv")
+            raise NoMatches("No active session")
         return session
 
     def sessions(self) -> list[SessionView]:
@@ -188,7 +194,7 @@ class CremeApp(App[int]):
         self._populate(session)
         session.follow_tab_widths()
         table = session.query_one("#history", DataTable)
-        table.add_columns("Zeit", "Befehl", "Status", "Dauer", "Meldung")
+        table.add_columns(tr("Time"), tr("Command"), tr("Status"), tr("Duration"), tr("Message"))
         self._fill_history(table)
         self._fill_plugins_info(session)
         session.query_one(TrophyCase).bind_engine(self.trophies)
@@ -198,20 +204,20 @@ class CremeApp(App[int]):
         session.query_one(MascotView).display = self.size.height >= self.MASCOT_MIN_HEIGHT
         out = session.query_one(OutputView)
         if session.number == 1:
-            out.add_line(OutputLine("step", f"Willkommen bei cremetui {__version__}"))
-            out.add_line(OutputLine("info", "↑/↓ oder Klick: wählen · Enter oder ►: ausführen · Ctrl+P suchen · F1 Hilfe"))
+            out.add_line(OutputLine("step", tr("Welcome to cremetui {version}", version=__version__)))
+            out.add_line(OutputLine("info", tr("↑/↓ or click: select · Enter or ►: run · Ctrl+P search · F1 help")))
         else:
-            out.add_line(OutputLine("step", "Neue Session"))
-            out.add_line(OutputLine("info", "Läuft unabhängig von den anderen Sessions. Oben per Klick "
-                                            "wechseln, × schliesst."))
+            out.add_line(OutputLine("step", tr("New session")))
+            out.add_line(OutputLine("info", tr("Runs independently of the other sessions. Click above to switch, × "
+                                               "closes.")))
         if not self.registry.commands:
-            out.add_line(OutputLine("warn", "Keine Befehle geladen – siehe Tab „Plugins“."))
+            out.add_line(OutputLine("warn", tr("No commands loaded – see the “Plugins” tab.")))
         self._update_detail(session)
 
     async def action_new_session(self) -> None:
         sessions = self.sessions()
         if len(sessions) >= MAX_SESSIONS:
-            self.notify(f"Höchstens {MAX_SESSIONS} Sessions gleichzeitig.", severity="warning")
+            self.notify(tr("At most {max} sessions at a time.", max=MAX_SESSIONS), severity="warning")
             self._ach("session.limit", count=len(sessions))
             return
         view = await self._open_session()
@@ -270,7 +276,7 @@ class CremeApp(App[int]):
     def action_close_session(self, number: int | None = None) -> None:
         sessions = self.sessions()
         if len(sessions) < 2:
-            self.notify("Die letzte Session bleibt offen. Ctrl+Q beendet cremetui.", severity="warning")
+            self.notify(tr("The last session stays open. Ctrl+Q quits cremetui."), severity="warning")
             return
         target = next((s for s in sessions if s.number == (number or self.session.number)), None)
         if target is not None:
@@ -280,8 +286,9 @@ class CremeApp(App[int]):
     async def _close_flow(self, session: SessionView) -> None:
         try:
             if session.busy:
-                question = f"In dieser Session läuft noch „{session.title}“. Abbrechen und Session schliessen?"
-                if not await self.push_screen_wait(ConfirmDialog("Session schliessen?", question)):
+                question = tr("“{title}” is still running in this session. Cancel it and close the session?",
+                              title=session.title)
+                if not await self.push_screen_wait(ConfirmDialog(tr("Close session?"), question)):
                     return
                 if session.busy and session.worker is not None:
                     session.worker.cancel()
@@ -302,7 +309,7 @@ class CremeApp(App[int]):
                 await self._sync_session_bar()
         except Exception:  # noqa: BLE001
             log.exception("Session konnte nicht geschlossen werden")
-            self.notify("Interner Fehler – Details in creme.log", severity="error")
+            self.notify(tr("Internal error – details in creme.log"), severity="error")
 
     async def on_session_bar_selected(self, message: SessionBar.Selected) -> None:
         await self.switch_session(message.number)
@@ -352,10 +359,10 @@ class CremeApp(App[int]):
                                values["random_variants"], values["random_exclude"])
             if spec is not None:
                 log.info("Zufalls-Theme: %s", spec.name)
-                self._theme_note = (f"Zufalls-Theme heute: {spec.label}", "information")
+                self._theme_note = (tr("Today's random theme: {label}", label=spec.label), "information")
                 return spec.name
-            self._theme_note = ("Zufalls-Theme: keine passende Variante – alle ausgeschlossen? "
-                                "Ctrl+P → „Einstellungen: Darstellung“.", "warning")
+            self._theme_note = (tr("Random theme: no matching variant – all excluded? Ctrl+P → “Settings: "
+                                   "Appearance”."), "warning")
         for candidate in (self.state.get("theme"), self.config.theme, "faultier"):
             if candidate and candidate in self.registry.themes:
                 return candidate
@@ -405,14 +412,32 @@ class CremeApp(App[int]):
         self._q(CommandMenu).focus()
         self._fire_start_triggers()
         if self.triggers.error:
-            self.notify(self.triggers.error, title="Trigger", severity="error", timeout=12, markup=False)
+            self.notify(self.triggers.error, title=tr("Triggers"), severity="error", timeout=12, markup=False)
         if self.config.error:
-            self.notify(self.config.error, title="Konfiguration", severity="error", timeout=12)
+            self.notify(self.config.error, title=tr("Configuration"), severity="error", timeout=12)
         if self._theme_note:
             self.notify(self._theme_note[0], severity=self._theme_note[1], timeout=5)  # type: ignore[arg-type]
         if self.registry.errors:
-            self.notify(f"{len(self.registry.errors)} Problem(e) beim Laden – siehe Tab „Plugins“.",
-                        title="Plugins", severity="warning", timeout=10)
+            self.notify(tr("{count} problem(s) while loading – see the “Plugins” tab.",
+                           count=len(self.registry.errors)),
+                        title=tr("Plugins"), severity="warning", timeout=10)
+        if self._migration and self.state.get(MIGRATION_DECLINED) != self._migration.version:
+            self._ask_migration(self._migration)
+
+    @work(group="migration", exit_on_error=False)
+    async def _ask_migration(self, found: migration.Migration) -> None:
+        """Fragt nach dem Start, ob jetzt migriert werden soll. Ein Nein gilt für diese Version."""
+        if await self.push_screen_wait(ConfirmDialog(
+                tr("Migrate breaking changes?"),
+                tr("cremetui {version} has breaking changes for plugins. Not adapted yet: {names}.\n\nMigrate now "
+                   "with a coding agent? “No” is at your own risk of incompatibilities. You can catch up at any time with "
+                   "“{title}” at the top of the list.", version=found.version,
+                   names=", ".join(p.name for p in found.plugins), title=tr("Migrate breaking changes")),
+                tr("Yes (Y)"), tr("No (N)"))):
+            self.request_run(migration.MIGRATE_ID)
+            return
+        self.state[MIGRATION_DECLINED] = found.version
+        _save_state(self.state)
 
     MASCOT_MIN_HEIGHT = 34  # darunter haben die Befehle Vorrang vor dem Maskottchen
 
@@ -434,7 +459,7 @@ class CremeApp(App[int]):
 
     def apply_theme(self, name: str) -> None:
         if name not in self.available_themes:
-            self.notify(f"Unbekanntes Theme: {name}", severity="error")
+            self.notify(tr("Unknown theme: {name}", name=name), severity="error")
             return
         self.theme = name
         self.state["theme"] = name
@@ -475,31 +500,32 @@ class CremeApp(App[int]):
             pass
 
     def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
-        yield SystemCommand("Hilfe", "Alle Befehle, Tastenkürzel und Pfade anzeigen (F1)", self.action_help)
-        yield SystemCommand("Ausgabe leeren", "Leert die Ausgabe-Ansicht (Ctrl+L)", self.action_clear_output)
-        yield SystemCommand("Neue Session", "Weitere Session öffnen, z.B. während ein langer Befehl läuft "
-                                            "(Ctrl+N)", self.action_new_session)
-        yield SystemCommand("Achievements zurücksetzen", "Löscht alle erhaltenen Achievements und ihre "
-                                                       "Zähler (mit Sicherheitsabfrage)",
+        yield SystemCommand(tr("Help"), tr("Show all commands, keyboard shortcuts and paths (F1)"), self.action_help)
+        yield SystemCommand(tr("Clear output"), tr("Clears the output view (Ctrl+L)"), self.action_clear_output)
+        yield SystemCommand(tr("New session"),
+                            tr("Open another session, e.g. while a long command is running (Ctrl+N)"),
+                            self.action_new_session)
+        yield SystemCommand(tr("Reset achievements"), tr("Deletes all earned achievements and their counters "
+                                                            "(asks for confirmation)"),
                             self.action_reset_achievements)
-        yield SystemCommand("Trigger anzeigen", "Aktionen nach Zeitplan oder beim Starten/Beenden von cremetui "
-                                                "ausführen (Tab „Trigger“)", self.action_triggers)
-        yield SystemCommand("Meldungen anzeigen", "Eingeschaltete Benachrichtigungen des Betriebssystems prüfen "
-                                                  "(Tab „Meldungen“)", self.action_notifications)
+        yield SystemCommand(tr("Show triggers"), tr("Run actions on a schedule or when cremetui starts/quits "
+                                                   "(“Triggers” tab)"), self.action_triggers)
+        yield SystemCommand(tr("Show notifications"), tr("Check which operating system notifications are switched on "
+                                                     "(“Notifications” tab)"), self.action_notifications)
         # KI-Funktionen stehen mit Abzeichen in der Palette (ui/palette.py: AiProvider)
         if self._achievements_on:
-            yield SystemCommand("Achievements anzeigen", "Erreichte Achievements und Tipps für die übrigen "
-                                                         "(Tab „Achievements“, F wechselt den Filter)",
+            yield SystemCommand(tr("Show achievements"), tr("Earned achievements and hints for the rest "
+                                                            "(“Achievements” tab, F changes the filter)"),
                                 self.action_trophies)
         if len(self.sessions()) > 1:
-            yield SystemCommand("Nächste Session", "Zur nächsten offenen Session wechseln (Ctrl+→)",
+            yield SystemCommand(tr("Next session"), tr("Switch to the next open session (Ctrl+→)"),
                                 self.action_next_session)
-            yield SystemCommand("Vorherige Session", "Zur vorherigen offenen Session wechseln (Ctrl+←)",
+            yield SystemCommand(tr("Previous session"), tr("Switch to the previous open session (Ctrl+←)"),
                                 self.action_previous_session)
-            yield SystemCommand("Session schliessen", "Schliesst die aktuelle Session (bricht einen "
-                                                      "laufenden Befehl nach Rückfrage ab)",
+            yield SystemCommand(tr("Close session"), tr("Closes the current session (cancels a running command "
+                                                         "after asking)"),
                                 self.action_close_session)
-        yield SystemCommand("Beenden", "cremetui beenden (Ctrl+Q)", self.action_quit)
+        yield SystemCommand(tr("Quit"), tr("Quit cremetui (Ctrl+Q)"), self.action_quit)
 
     # ------------------------------------------------------------------ Update
 
@@ -518,8 +544,9 @@ class CremeApp(App[int]):
             cmd = self._offer_update(info, plugins)
             n = len(info.commits if info else []) + sum(len(u.commits) for u in plugins)
             self._ach("update.offered", commits=n)
-            self.notify(f"{n} neue Änderung{'en' if n != 1 else ''} – oben in der Liste „{cmd.title}“.",
-                        title="Update verfügbar", timeout=8)
+            self.notify(trn("{n} new change – “{title}” at the top of the list.",
+                            "{n} new changes – “{title}” at the top of the list.", n, title=cmd.title),
+                        title=tr("Update available"), timeout=8)
         except Exception:  # noqa: BLE001 – Update-Prüfung ist nie ein Grund für Fehler
             log.exception("Update-Prüfung fehlgeschlagen")
 
@@ -551,21 +578,21 @@ class CremeApp(App[int]):
             for session in self.sessions():
                 self._populate(session)
         if await self.push_screen_wait(ConfirmDialog(
-                "Neu starten?", "Das Update ist da. Die Änderungen wirken erst nach einem "
-                                "Neustart. Jetzt neu starten?")):
+                tr("Restart?"), tr("The update is here. The changes only take effect after a restart. Restart now?"))):
             log.info("Neustart nach Update")
             self._leave(updater.RESTART_CODE)
         else:
-            self._q(TopBar).set_status("Aktualisiert – Neustart beim nächsten Öffnen")
+            self._q(TopBar).set_status(tr("Updated – restart next time you open it"))
 
     async def _restart(self, session: SessionView) -> None:
         """Neustart auf Wunsch eines Befehls (im Worker). Fragt nach, wenn anderswo noch etwas läuft."""
         busy = [s.title for s in self.sessions() if s.busy and s is not session]
-        busy += [f"{self._command_title(t.command)} (wartet)" for t in self._trigger_queue]
+        busy += [tr("{command} (waiting)", command=self._command_title(t.command)) for t in self._trigger_queue]
         if busy and not await self.push_screen_wait(ConfirmDialog(
-                "Trotzdem neu starten?", f"In anderen Sessions läuft noch etwas: {', '.join(busy)}. "
-                                         "Ein Neustart bricht das ab.")):
-            self._set_status(session, "Neustart abgebrochen")
+                tr("Restart anyway?"), tr("Something is still running in other sessions: {titles}. A restart "
+                                            "cancels it.",
+                                            titles=', '.join(busy)))):
+            self._set_status(session, tr("Restart cancelled"))
             return
         log.info("Neustart auf Wunsch")
         self._ach("app.restart")
@@ -597,27 +624,30 @@ class CremeApp(App[int]):
     def _populate(self, session: SessionView) -> None:
         """Befehlsliste einer Session aufbauen: Update, KI-Funktionen (falls an), Plugins."""
         items = [(f"ai:{key}", title) for key, title, _help, _action in self.ai_functions()]
-        session.query_one(CommandMenu).populate(self.registry, self._update, ai=items)
+        session.query_one(CommandMenu).populate(self.registry, self._update, ai=items, migrate=self._migrate)
 
     def ai_functions(self) -> list[tuple[str, str, str, Any]]:
         """Eingeschaltete KI-Funktionen als (Schlüssel, Titel, Beschreibung, Aktion) – für die
         Befehlsliste links und Ctrl+P. „Als Befehl verstehen“ gibt es nur in Ctrl+P.
         Ist die KI aus, bleibt nur „Aktivieren …“: auffindbar, aber unaufdringlich."""
         if not self.ai.enabled:
-            return [("enable", "Aktivieren …", "Optionale KI, nur lesend und beratend (z.B. Fehler erklären, "
-                     "Befehle in Alltagssprache). Öffnet die KI-Einstellungen mit eingeschaltetem Hauptschalter; "
-                     "aktiv wird erst, was du speicherst.", self.action_ai_enable)]
+            return [("enable", tr("Enable …"), tr("Optional AI, read-only and advisory (e.g. explain errors, "
+                                                  "commands in plain language). Opens the AI settings with the "
+                                                  "main switch turned on; nothing is active until you save."),
+                     self.action_ai_enable)]
         items = []
         if self.ai.feature_on("explain"):
-            items.append(("explain", "Letzten Fehler erklären", "Die KI erklärt den letzten fehlgeschlagenen "
-                          "Lauf anhand von Ausgabe und Log. Nur ein Vorschlag, nichts wird ausgeführt.",
+            items.append(("explain", tr("Explain last error"), tr("The AI explains the last failed run based on its "
+                                                                   "output and log. Just a suggestion, nothing is "
+                                                                   "executed."),
                           self.action_ai_explain))
         if self.ai.feature_on("history"):
-            items.append(("history", "Verlauf auswerten", "Die KI sucht Muster in den letzten Läufen (Fehler, "
-                          "Dauer, Häufigkeit). Ändert nichts.", self.action_ai_history))
+            items.append(("history", tr("Analyse history"), tr("The AI looks for patterns in the latest runs "
+                                                             "(errors, duration, frequency). Changes nothing."),
+                          self.action_ai_history))
         if self.ai.enabled:
-            items.append(("check", "Backends prüfen", "Zeigt, welche KI-Backends erreichbar sind und welche "
-                          "Modelle sie melden. Ändert nichts.", self.action_ai_check))
+            items.append(("check", tr("Check backends"), tr("Shows which AI backends are reachable and which models "
+                                                         "they report. Changes nothing."), self.action_ai_check))
         return items
 
     def _update_detail(self, session: SessionView | None = None) -> None:
@@ -628,20 +658,20 @@ class CremeApp(App[int]):
         sel = session.query_one(CommandMenu).selected_id
         session.runnable = bool(sel) and not sel.startswith("plugin:")
         if not sel:
-            detail.update("[$text-muted]Kein Befehl ausgewählt.[/]")
+            detail.update(tr("[$text-muted]No command selected.[/]"))
             return
         if sel == CommandMenu.AI_HEADER_ID or sel.startswith("ai:"):
             esc = lambda t: str(t).replace("[", r"\[")  # noqa: E731
             item = next((f for f in self.ai_functions() if f"ai:{f[0]}" == sel), None)
-            head = (f"[b $accent]✦ KI · {esc(item[1])}[/]\n{esc(item[2])}" if item else
-                    "[b $accent]✦ KI-Funktionen[/]\nOptionale KI, nur lesend und beratend: Antworten werden "
-                    "angezeigt, nie ausgeführt.")
+            head = (tr("[b $accent]✦ AI · {title}[/]\n{help}", title=esc(item[1]), help=esc(item[2])) if item else
+                    tr("[b $accent]✦ AI functions[/]\nOptional AI, read-only and advisory: answers are displayed, "
+                       "never executed."))
             if item and item[0] == "enable":
-                hint = "Enter ⏎ Einstellungen öffnen"
+                hint = tr("Enter ⏎ open settings")
             elif item:
-                hint = "Enter ⏎ ausführen  ·  Ctrl+E Einstellungen (Backends, Modelle)"
+                hint = tr("Enter ⏎ run  ·  Ctrl+E settings (backends, models)")
             else:
-                hint = "Ctrl+E Einstellungen (Backends, Modelle)"
+                hint = tr("Ctrl+E settings (backends, models)")
             detail.update(f"{head}\n[$text-muted]{hint}[/]")
             return
         if sel.startswith("plugin:"):
@@ -650,10 +680,12 @@ class CremeApp(App[int]):
                 p = loaded.plugin
                 extra = ""
                 if p.settings:
-                    state = "[$warning]noch nicht eingerichtet[/]" if self.registry.needs_setup(p.id) else "eingerichtet"
-                    extra = f"  ·  Einstellungen: {state} (Ctrl+E)"
-                detail.update(f"[b $accent]{p.icon} {p.name}[/]  [$text-muted]v{p.version} · {loaded.source}[/]\n"
-                              f"{p.description}\n[$text-muted]{len(p.commands)} Befehle{extra}[/]")
+                    state = tr("[$warning]not set up yet[/]") if self.registry.needs_setup(p.id) else tr("set up")
+                    extra = tr("  ·  Settings: {state} (Ctrl+E)", state=state)
+                detail.update(tr("[b $accent]{icon} {name}[/]  [$text-muted]v{version} · {source}[/]\n{description}\n"
+                                 "[$text-muted]{count} commands{extra}[/]",
+                                 icon=p.icon, name=p.name, version=p.version, source=loaded.source,
+                                 description=p.description, count=len(p.commands), extra=extra))
             return
         cmd = self.registry.commands.get(sel)
         if cmd:
@@ -665,20 +697,20 @@ class CremeApp(App[int]):
         meta = []
         key = self.registry.key_for(cmd.full_id)
         if key:
-            meta.append(f"Taste: [b]{key.upper()}[/]")
+            meta.append(tr("Key: [b]{key}[/]", key=key.upper()))
         if cmd.params:
-            meta.append("Parameter: " + ", ".join(esc(p.label) for p in cmd.params))
+            meta.append(tr("Parameters: ") + ", ".join(esc(p.label) for p in cmd.params))
         if active := [t for t in self.triggers.all() if t.command == cmd.full_id and t.enabled]:
-            meta.append(f"◷ {active[0].describe() if len(active) == 1 else f'{len(active)} Trigger'}")
+            meta.append(f"◷ {active[0].describe() if len(active) == 1 else tr('{n} triggers', n=len(active))}")
         if meta:
             lines.append("[$text-muted]" + "  ·  ".join(meta) + "[/]")
         if cmd.confirm:
-            lines.append("[$warning]▲ Mit Sicherheitsabfrage[/]")
-        hint = "Enter ⏎ ausführen"
+            lines.append(tr("[$warning]▲ Asks for confirmation[/]"))
+        hint = tr("Enter ⏎ run")
         if cmd.plugin and cmd.plugin.settings:
-            hint += "  ·  Ctrl+E Einstellungen"
+            hint += tr("  ·  Ctrl+E settings")
             if self.registry.needs_setup(cmd.plugin.id):
-                hint += "  ·  [$warning]Erstkonfiguration beim ersten Start[/]"
+                hint += tr("  ·  [$warning]Setup on first start[/]")
         lines.append(f"[$text-muted]{hint}[/]")
         return "\n".join(lines)
 
@@ -698,12 +730,12 @@ class CremeApp(App[int]):
             return
         cmd = self.registry.commands.get(full_id)
         if cmd is None:
-            self.notify(f"Unbekannter Befehl: {full_id}", severity="error")
+            self.notify(tr("Unknown command: {full_id}", full_id=full_id), severity="error")
             return
         session = self.session
         if session.busy:
-            self.notify("In dieser Session läuft bereits ein Befehl. Esc bricht ihn ab, "
-                        "Ctrl+N öffnet eine neue Session.", severity="warning")
+            self.notify(tr("A command is already running in this session. Esc cancels it, Ctrl+N opens a new session."),
+                        severity="warning")
             self._ach("run.blocked", command=full_id)
             return
         self._ach("run.request", command=full_id)
@@ -716,7 +748,7 @@ class CremeApp(App[int]):
         assert cmd.plugin is not None
         if self.registry.needs_setup(cmd.plugin.id):
             if not await self._edit_settings(cmd.plugin.id, first_run=True):
-                self.notify("Ohne Einstellungen kann der Befehl nicht starten.", severity="warning")
+                self.notify(tr("The command cannot start without its settings."), severity="warning")
                 self._ach("dialog.cancel", what="setup", command=cmd.full_id)
                 return None
         config = self.registry.config_for(cmd)
@@ -725,7 +757,7 @@ class CremeApp(App[int]):
             choices, choice_errors = {}, {}
             if any(p.kind in ("choice", "multi") for p in cmd.params):
                 # choices-Funktionen dürfen langsam sein (z.B. Programme fragen) → im Thread
-                self._set_status(session, f"{cmd.title}: Auswahl wird geladen …", busy=True)
+                self._set_status(session, tr("{title}: loading choices …", title=cmd.title), busy=True)
                 choices, choice_errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
                 self._set_status(session, "")
             # Vorschlag (KI): Plugin vor dem Titel, damit klar ist, welches Werkzeug gemeint ist
@@ -737,7 +769,7 @@ class CremeApp(App[int]):
                 return None
             params = result
         elif note and not await self.push_screen_wait(ConfirmDialog(
-                f"{cmd.plugin.icon} {cmd.plugin.name} · {cmd.title}", f"{note}\n\nJetzt ausführen?")):
+                f"{cmd.plugin.icon} {cmd.plugin.name} · {cmd.title}", tr("{note}\n\nRun it now?", note=note))):
             # Vorschlag ohne Parameter: nie ungefragt starten
             self._ach("dialog.cancel", what="suggestion", command=cmd.full_id)
             return None
@@ -773,9 +805,9 @@ class CremeApp(App[int]):
             if trigger is None:
                 session.title = cmd.title
             else:
-                out.add_line(OutputLine("info", f"◷ Trigger: {note}"))
+                out.add_line(OutputLine("info", tr("◷ Trigger: {note}", note=note)))
             mascot.set_state("working")
-            status(f"{cmd.title} läuft …  (Esc bricht ab)", busy=True)
+            status(tr("{title} is running …  (Esc cancels)", title=cmd.title), busy=True)
             if trigger is None:
                 self._ach("run.start", command=cmd.full_id, plugin=cmd.plugin.id, params=len(params),
                           busy=lambda: sum(1 for s in self.sessions() if s.busy))
@@ -795,16 +827,16 @@ class CremeApp(App[int]):
                 if trigger is not None and trigger.kind != schedule.CRON:
                     # sonst startete cremetui endlos neu (Start) bzw. liesse sich nicht beenden
                     self._ach("trigger.loop", source=trigger.kind)
-                    out.add_line(OutputLine("warn", "Neustart ausgelassen: Der Trigger hängt selbst am "
-                                                    "Starten oder Beenden von cremetui."))
+                    out.add_line(OutputLine("warn", tr("Restart skipped: the trigger itself fires when cremetui "
+                                                       "starts or quits.")))
                 else:
                     await self._restart(session)
         except Exception:  # noqa: BLE001 – UI-Ablauf darf die App nie beenden
             log.exception("Fehler im Ausführungsablauf von %s", cmd.full_id)
-            self.notify("Interner Fehler – Details in creme.log", severity="error")
+            self.notify(tr("Internal error – details in creme.log"), severity="error")
             if not session.closing:
                 mascot.set_state("error")
-                status("interner Fehler")
+                status(tr("internal error"))
         finally:
             session.busy = False
             session.worker = None
@@ -838,9 +870,9 @@ class CremeApp(App[int]):
             self.registry.update_settings(plugin_id, values)
         except OSError as exc:
             log.exception("Einstellungen nicht gespeichert")
-            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            self.notify(tr("Saving failed: {exc}", exc=exc), severity="error")
             return False
-        self.notify(f"Einstellungen für {loaded.plugin.name} gespeichert.", timeout=3)
+        self.notify(tr("Settings for {name} saved.", name=loaded.plugin.name), timeout=3)
         self._ach("settings.save", plugin=plugin_id, first_run=first_run)
         for session in self.sessions():
             self._update_detail(session)
@@ -848,6 +880,7 @@ class CremeApp(App[int]):
         return True
 
     async def _edit_appearance(self) -> bool:
+        language = self.appearance_values()["language"]
         values = await self.push_screen_wait(SettingsDialog(self.appearance, self.appearance_values()))
         if values is None:
             return False
@@ -855,14 +888,25 @@ class CremeApp(App[int]):
             self.registry.store.set(APPEARANCE_ID, values)
         except OSError as exc:
             log.exception("Darstellung nicht gespeichert")
-            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            self.notify(tr("Saving failed: {exc}", exc=exc), severity="error")
             return False
-        hint = " Das Zufalls-Theme wirkt ab dem nächsten Start." if values.get("random_theme") else ""
-        self.notify(f"Darstellung gespeichert.{hint}", timeout=4)
+        hint = tr(" The random theme takes effect on the next start.") if values.get("random_theme") else ""
+        self.notify(tr("Appearance saved.{hint}", hint=hint), timeout=4)
         self._apply_achievements_visibility()
         self._ach("appearance.save", random=bool(values.get("random_theme")),
                   achievements=bool(values.get("achievements", True)))
+        if values.get("language", language) != language:
+            await self._offer_language_restart()
         return True
+
+    async def _offer_language_restart(self) -> None:
+        """Texte entstehen teils beim Import: Eine neue Sprache gilt erst nach einem Neustart."""
+        text = tr("The new language takes effect after a restart. Restart now?")
+        if any(s.busy for s in self.sessions()):
+            text += " " + tr("Running commands will be cancelled.")
+        if await self.push_screen_wait(ConfirmDialog(tr("Restart?"), text, tr("Yes (Y)"), tr("No (N)"))):
+            log.info("Neustart nach Sprachwechsel")
+            self._leave(updater.RESTART_CODE)
 
     async def _edit_agents(self) -> bool:
         values = await self.push_screen_wait(SettingsDialog(agents.agent_settings(), self.agent_values()))
@@ -872,9 +916,9 @@ class CremeApp(App[int]):
             self.registry.store.set(agents.AGENTS_ID, agents.agent_values(values))
         except OSError as exc:
             log.exception("Agent-Einstellungen nicht gespeichert")
-            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            self.notify(tr("Saving failed: {exc}", exc=exc), severity="error")
             return False
-        self.notify("Einstellungen für Coding-Agents gespeichert.", timeout=3)
+        self.notify(tr("Settings for coding agents saved."), timeout=3)
         self._ach("settings.save", plugin=agents.AGENTS_ID, first_run=False)
         return True
 
@@ -884,8 +928,8 @@ class CremeApp(App[int]):
         saved = notifications.load_rules(store.get(notifications.NOTIFY_ID))
 
         async def test(sticky: bool) -> str | None:
-            return await asyncio.to_thread(notifications.try_send, "cremetui – Test",
-                                           "So sehen Benachrichtigungen aus.", "ok", sticky)
+            return await asyncio.to_thread(notifications.try_send, tr("cremetui – test"),
+                                           tr("This is what notifications look like."), "ok", sticky)
 
         values = await self.push_screen_wait(NotifyDialog(
             (loaded.plugin for loaded in self.registry.plugins.values()), saved, test,
@@ -897,11 +941,11 @@ class CremeApp(App[int]):
             store.set(notifications.NOTIFY_ID, notifications.dump_rules({**saved, **values}))
         except OSError as exc:
             log.exception("Benachrichtigungen nicht gespeichert")
-            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            self.notify(tr("Saving failed: {exc}", exc=exc), severity="error")
             return False
         self._notify_failed = False
         self._refresh_notify_rules()
-        self.notify("Einstellungen für Benachrichtigungen gespeichert.", timeout=3)
+        self.notify(tr("Notification settings saved."), timeout=3)
         self._ach("settings.save", plugin=notifications.NOTIFY_ID, first_run=False)
         self._ach("notify.save", everything=bool(values) and all(len(r.on) == len(notifications.EVENTS)
                                                                  for r in values.values()))
@@ -918,9 +962,9 @@ class CremeApp(App[int]):
             self.registry.store.set(ai.AI_ID, ai.ai_values(values))
         except OSError as exc:
             log.exception("KI-Einstellungen nicht gespeichert")
-            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            self.notify(tr("Saving failed: {exc}", exc=exc), severity="error")
             return False
-        self.notify("Einstellungen für KI-Funktionen gespeichert.", timeout=3)
+        self.notify(tr("Settings for AI functions saved."), timeout=3)
         self._ach("settings.save", plugin=ai.AI_ID, first_run=False)
         self.ai.forget()
         self._ai_known = False
@@ -932,7 +976,7 @@ class CremeApp(App[int]):
 
     def action_ai_enable(self) -> None:
         if self._busy:
-            self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
+            self.notify(tr("Please wait until the running command has finished."), severity="warning")
             return
         self._ai_enable_flow()
 
@@ -942,11 +986,11 @@ class CremeApp(App[int]):
             await self._edit_ai(enable=True)
         except Exception:  # noqa: BLE001
             log.exception("Fehler im Einstellungs-Dialog")
-            self.notify("Interner Fehler – Details in creme.log", severity="error")
+            self.notify(tr("Internal error – details in creme.log"), severity="error")
 
     def action_ai_settings(self) -> None:
         if self._busy:
-            self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
+            self.notify(tr("Please wait until the running command has finished."), severity="warning")
             return
         self._settings_flow(ai.AI_ID)
 
@@ -955,13 +999,13 @@ class CremeApp(App[int]):
 
     def action_appearance(self) -> None:
         if self._busy:
-            self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
+            self.notify(tr("Please wait until the running command has finished."), severity="warning")
             return
         self._settings_flow(APPEARANCE_ID)
 
     def action_agent_settings(self) -> None:
         if self._busy:
-            self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
+            self.notify(tr("Please wait until the running command has finished."), severity="warning")
             return
         self._settings_flow(agents.AGENTS_ID)
 
@@ -987,7 +1031,7 @@ class CremeApp(App[int]):
             menu.mark_notifying(active)
             chosen = menu.selected_id
             tab = view.query_one("#tabs", TabbedContent).get_tab("tab-notifications")
-            label = "Meldungen ♪" if chosen in active else "Meldungen"
+            label = tr("Notifications ♪") if chosen in active else tr("Notifications")
             if tab.label_text != label:
                 tab.label = label  # type: ignore[assignment]
             view.query_one(NotifyPanel).show(
@@ -1006,11 +1050,11 @@ class CremeApp(App[int]):
                 plugin_id = self.registry.commands[sel].plugin.id  # type: ignore[union-attr]
         loaded = self.registry.plugins.get(plugin_id or "")
         if loaded is None or not loaded.plugin.settings:
-            self.notify("Dieses Plugin hat keine Einstellungen. Ctrl+P → „Einstellungen“ zeigt alle.",
+            self.notify(tr("This plugin has no settings. Ctrl+P → “Settings” shows all of them."),
                         severity="warning")
             return
         if self._busy:
-            self.notify("Bitte warten, bis der laufende Befehl fertig ist.", severity="warning")
+            self.notify(tr("Please wait until the running command has finished."), severity="warning")
             return
         self._settings_flow(loaded.plugin.id)
 
@@ -1029,7 +1073,7 @@ class CremeApp(App[int]):
                 await self._edit_settings(plugin_id)
         except Exception:  # noqa: BLE001
             log.exception("Fehler im Einstellungs-Dialog")
-            self.notify("Interner Fehler – Details in creme.log", severity="error")
+            self.notify(tr("Internal error – details in creme.log"), severity="error")
 
     def _notify_system(self, record: RunRecord) -> None:
         """Benachrichtigung des Betriebssystems, falls für diesen Befehl eingeschaltet. Wirft nie."""
@@ -1073,7 +1117,7 @@ class CremeApp(App[int]):
             self._ach("notify.sent", sticky=sticky)
         if error and not self._notify_failed and self.is_running:
             self._notify_failed = True
-            self.notify(error, title="Benachrichtigung nicht angezeigt", severity="warning", timeout=8,
+            self.notify(error, title=tr("Notification not shown"), severity="warning", timeout=8,
                         markup=False)
 
     def _finish(self, record: RunRecord, session: SessionView | None = None, triggered: str = "") -> None:
@@ -1099,23 +1143,24 @@ class CremeApp(App[int]):
         background = session is not self._active_session()
         if background:  # im Hintergrund fertig → Markierung im Tab, bis man hinschaut
             session.outcome = record.status
-        where = f"Session {self._session_position(session)}: " if background else ""
+        where = tr("Session {number}: ", number=self._session_position(session)) if background else ""
         if record.status == "ok":
             mascot.set_state("success")
             self._set_status(session, f"✔ {record.title} · {dur}")
             if not triggered:  # Trigger laufen evtl. alle paar Minuten: ✔ im Tab genügt
-                self.notify(f"{where}{record.title} – erledigt ({dur})", severity="information", timeout=4)
+                self.notify(tr("{where}{title} – done ({dur})", where=where, title=record.title, dur=dur),
+                            severity="information", timeout=4)
         elif record.status == "cancelled":
             mascot.set_state("idle")
-            self._set_status(session, f"■ {record.title} abgebrochen")
-            self.notify(f"{where}{record.title} abgebrochen", severity="warning", timeout=4)
+            self._set_status(session, tr("■ {title} cancelled", title=record.title))
+            self.notify(tr("{where}{title} cancelled", where=where, title=record.title), severity="warning", timeout=4)
         else:
             mascot.set_state("error")
             self._set_status(session, f"✖ {record.title}: {record.message}")
             self.notify(record.message, title=f"{where}{record.title}", severity="error", timeout=10)
             if self.ai.feature_on("explain"):
                 session.query_one(OutputView).add_line(
-                    OutputLine("info", "Tipp: Ctrl+P → „KI: Letzten Fehler erklären“"))
+                    OutputLine("info", tr("Tip: Ctrl+P → “AI: Explain last error”")))
         if record.status in ("ok", "error"):
             self._maybe_ai_quip(record, session)
 
@@ -1144,15 +1189,17 @@ class CremeApp(App[int]):
 
     def _command_title(self, command_id: str) -> str:
         cmd = self._triggerable(command_id)
-        return f"{cmd.plugin.icon} {cmd.title}" if cmd and cmd.plugin else f"{command_id} (nicht geladen)"
+        return f"{cmd.plugin.icon} {cmd.title}" if cmd and cmd.plugin else tr("{command_id} (not loaded)",
+                                                                              command_id=command_id)
 
     def _refresh_triggers(self, session: SessionView | None = None) -> None:
         """Trigger anzeigen (einer oder aller Sessions): Tab samt Beschriftung und ◷ in der Befehlsliste."""
         triggers = self.triggers.all()
         active = [t.command for t in triggers if t.enabled]
-        note = ("Zeitpläne führt gerade ein anderes cremetui-Fenster aus." if self._other_schedules else "")
+        note = (tr("Another cremetui window is currently running the schedules.") if self._other_schedules else "")
         if self._trigger_queue:
-            note = f"In der Warteschlange: {', '.join(self._command_title(t.command) for t in self._trigger_queue)}"
+            note = tr("In the queue: {titles}",
+                      titles=', '.join(self._command_title(t.command) for t in self._trigger_queue))
         for view in [session] if session else self.sessions():
             panel = view.query_one(TriggerPanel)
             menu = view.query_one(CommandMenu)
@@ -1160,7 +1207,7 @@ class CremeApp(App[int]):
             cmd = self._triggerable(menu.selected_id)
             count = active.count(cmd.full_id) if cmd else 0
             tab = view.query_one("#tabs", TabbedContent).get_tab("tab-triggers")
-            label = f"Trigger ◷ {count}" if count else "Trigger"
+            label = tr("Triggers ◷ {count}", count=count) if count else tr("Triggers")
             if tab.label_text != label:
                 tab.label = label  # type: ignore[assignment]
             shown = triggers if panel.all_commands else [t for t in triggers if cmd and t.command == cmd.full_id]
@@ -1186,7 +1233,7 @@ class CremeApp(App[int]):
                 self.triggers.toggle(trigger.id)
             elif what == "delete":
                 if await self.push_screen_wait(ConfirmDialog(
-                        "Trigger löschen?", f"{self._command_title(trigger.command)} · {trigger.describe()}")):
+                        tr("Delete trigger?"), f"{self._command_title(trigger.command)} · {trigger.describe()}")):
                     self.triggers.remove(trigger.id)
             elif cmd := self._triggerable(trigger.command):
                 if what == "edit":
@@ -1194,13 +1241,13 @@ class CremeApp(App[int]):
                 else:
                     await self._fire(trigger, BY_HAND)
             else:
-                self.notify(f"{trigger.command} ist nicht geladen.", severity="warning")
+                self.notify(tr("{command} is not loaded.", command=trigger.command), severity="warning")
         except OSError as exc:
             log.exception("Trigger nicht gespeichert")
-            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            self.notify(tr("Saving failed: {exc}", exc=exc), severity="error")
         except Exception:  # noqa: BLE001
             log.exception("Fehler bei den Triggern")
-            self.notify("Interner Fehler – Details in creme.log", severity="error")
+            self.notify(tr("Internal error – details in creme.log"), severity="error")
         for view in self.sessions():
             self._update_detail(view)  # zeichnet auch den Tab neu
 
@@ -1208,7 +1255,7 @@ class CremeApp(App[int]):
         """Anlegen/Bearbeiten: Zeitplan, dann Parameter, dann (falls nötig) die Sicherheitsabfrage."""
         assert cmd.plugin is not None
         if self.registry.needs_setup(cmd.plugin.id) and not await self._edit_settings(cmd.plugin.id, first_run=True):
-            self.notify("Ohne Einstellungen kann der Trigger nicht laufen.", severity="warning")
+            self.notify(tr("The trigger cannot run without the settings."), severity="warning")
             return
         edited = await self.push_screen_wait(TriggerDialog(cmd.title, trigger, has_params=bool(cmd.params)))
         if edited is None:
@@ -1217,21 +1264,21 @@ class CremeApp(App[int]):
             config = self.registry.config_for(cmd)
             choices, errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
             values = await self.push_screen_wait(ParamDialog(
-                cmd, config, choices, errors, prefill=edited.params, submit_label="Speichern ⏎",
-                note="Diese Werte gelten für jeden Lauf des Triggers. Leere Felder: jeweils der Standardwert."))
+                cmd, config, choices, errors, prefill=edited.params, submit_label=tr("Save ⏎"),
+                note=tr("These values apply to every run of the trigger. Empty fields: the default value each time.")))
             if values is None:
                 return
             # Standardwerte nicht einfrieren: Sie werden bei jedem Lauf neu bestimmt (z.B. ein Datum)
             defaults = {p.name: p.default_value(config) for p in cmd.params}
             edited = replace(edited, params={k: v for k, v in values.items() if v != defaults.get(k)})
         if cmd.confirm and not await self.push_screen_wait(ConfirmDialog(
-                f"{cmd.title}: ohne Rückfrage ausführen?",
-                f"{cmd.confirm}\n\nDer Trigger führt das jedes Mal aus, ohne noch einmal zu fragen.")):
+                tr("{title}: run without asking?", title=cmd.title),
+                tr("{confirm}\n\nThe trigger does this every time without asking again.", confirm=cmd.confirm))):
             return
         self.triggers.put(edited)
         self._ach("trigger.save", source=edited.kind, cron=edited.cron,
                   custom=edited.kind == schedule.CRON and all(edited.cron != c for _l, c in schedule.PRESETS))
-        self.notify(f"{cmd.title}: {edited.describe()}", title="Trigger gespeichert", timeout=4, markup=False)
+        self.notify(f"{cmd.title}: {edited.describe()}", title=tr("Trigger saved"), timeout=4, markup=False)
 
     async def _prepare_trigger(self, cmd: Command, trigger: schedule.Trigger) -> tuple[Command, dict[str, Any]]:
         """Parameter eines unbeaufsichtigten Laufs. Geht es nicht ohne Dialog, wird daraus ein
@@ -1240,25 +1287,25 @@ class CremeApp(App[int]):
         params: dict[str, Any] = {}
         try:
             if self.registry.needs_setup(cmd.plugin.id):
-                raise CommandError(f"{cmd.plugin.name} ist noch nicht eingerichtet.",
-                                   hint="Mit Ctrl+E die Einstellungen ausfüllen.")
+                raise CommandError(tr("{name} is not set up yet.", name=cmd.plugin.name),
+                                   hint=tr("Fill in the settings with Ctrl+E."))
             config = self.registry.config_for(cmd)
             choices, errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
             for p in cmd.params:
                 value = trigger.params.get(p.name)
                 if value is not None and p.name in errors:
-                    raise ValueError(f"„{p.label}“: {errors[p.name]}")
+                    raise ValueError(tr("“{label}”: {problem}", label=p.label, problem=errors[p.name]))
                 if value is not None:
                     value = p.parse(value, choices.get(p.name))
                 if value is None:
                     value = p.default_value(config)
                 if value is None and p.required:
-                    raise ValueError(f"„{p.label}“ ist erforderlich.")
+                    raise ValueError(tr("“{label}” is required.", label=p.label))
                 params[p.name] = value
             return cmd, params
         except Exception as exc:  # noqa: BLE001 – auch Plugin-Code (Standardwerte)
             problem = exc if isinstance(exc, CommandError) else CommandError(
-                f"Trigger-Parameter ungültig: {exc}", hint="Den Trigger im Tab „Trigger“ bearbeiten.")
+                tr("Invalid trigger parameters: {exc}", exc=exc), hint=tr("Edit the trigger in the “Triggers” tab."))
 
             async def fail(_ctx: Any) -> None:
                 raise problem
@@ -1295,7 +1342,7 @@ class CremeApp(App[int]):
             return None
         session = await self._trigger_session(trigger)
         if session is None:
-            self._skip_trigger(trigger, "Die Session ist noch beschäftigt oder es sind schon alle offen.")
+            self._skip_trigger(trigger, tr("The session is still busy, or all sessions are already open."))
             return None
         log.info("Trigger %s: %s (%s)", trigger.id, trigger.command, reason)
         session.busy = True
@@ -1309,14 +1356,14 @@ class CremeApp(App[int]):
         log.warning("Trigger %s (%s) ausgelassen: %s", trigger.id, trigger.command, why)
         self._ach("trigger.skip")
         self.notify(f"{self._command_title(trigger.command)} ({trigger.describe()}): {why}",
-                    title="Trigger ausgelassen", severity="warning", timeout=6, markup=False)
+                    title=tr("Trigger skipped"), severity="warning", timeout=6, markup=False)
 
     def _enqueue(self, triggers: Iterable[schedule.Trigger]) -> list[schedule.Trigger]:
         """Gleichzeitig fällige Trigger vormerken. Wartet dieselbe Aktion (gleiche Parameter) schon, genügt das."""
         added = []
         for trigger in triggers:
             if any(t.command == trigger.command and t.params == trigger.params for t in self._trigger_queue):
-                self._skip_trigger(trigger, "Dieselbe Aktion wartet bereits in der Warteschlange.")
+                self._skip_trigger(trigger, tr("The same action is already waiting in the queue."))
             else:
                 self._trigger_queue.append(trigger)
                 added.append(trigger)
@@ -1406,7 +1453,8 @@ class CremeApp(App[int]):
     @work(group="trigger-exit", exit_on_error=False)
     async def _exit_flow(self, triggers: list[schedule.Trigger], return_code: int) -> None:
         try:
-            self.notify("Aktionen beim Beenden laufen noch. Ctrl+Q beendet sofort.", title="cremetui wird beendet",
+            self.notify(tr("Actions on quit are still running. Ctrl+Q quits immediately."),
+                        title=tr("cremetui is quitting"),
                         timeout=30)
             await schedule.run_queue(self._enqueue(triggers), self._run_at_exit)
         except Exception:  # noqa: BLE001 – beendet wird in jedem Fall
@@ -1472,7 +1520,7 @@ class CremeApp(App[int]):
         table.clear()
         for rec in reversed(self.history):
             table.add_row(
-                rec.started.strftime("%d.%m. %H:%M:%S"),
+                rec.started.strftime(tr("%m-%d %H:%M:%S")),
                 rec.title,
                 STATUS_LABEL.get(rec.status, rec.status),
                 f"{rec.duration:.1f}s",
@@ -1502,59 +1550,59 @@ class CremeApp(App[int]):
             self._fill_plugins_info(session)
 
     def _fill_plugins_info(self, session: SessionView) -> None:
-        md = ["## Geladene Plugins", ""]
+        md = [tr("## Loaded plugins"), ""]
         for loaded in self.registry.plugins.values():
             p = loaded.plugin
             parts = []
             if p.commands:
-                parts.append(f"{len(p.commands)} Befehle")
+                parts.append(tr("{count} commands", count=len(p.commands)))
             if p.themes:
-                parts.append(f"{len(p.themes)} Themes")
+                parts.append(tr("{count} themes", count=len(p.themes)))
             if p.settings:
-                parts.append("⚠ noch nicht eingerichtet (Ctrl+E)" if self.registry.needs_setup(p.id)
-                             else "eingerichtet")
+                parts.append(tr("⚠ not set up yet (Ctrl+E)") if self.registry.needs_setup(p.id)
+                             else tr("set up"))
             md.append(f"- **{p.icon} {p.name}** `{p.id}` v{p.version} – {p.description}  \n"
-                      f"  {', '.join(parts) or 'leer'} · Quelle: `{loaded.source}`")
+                      f"  {', '.join(parts) or tr('empty')} · {tr('Source')}: `{loaded.source}`")
         if self.registry.skipped:
-            md += ["", "**Deaktiviert:** " + ", ".join(f"`{s}`" for s in self.registry.skipped)]
+            md += ["", tr("**Disabled:** ") + ", ".join(f"`{s}`" for s in self.registry.skipped)]
         if self.registry.errors:
-            md += ["", "## ⚠ Probleme", ""]
+            md += ["", tr("## ⚠ Problems"), ""]
             md += [f"- `{e.source}`: {e.message}" for e in self.registry.errors]
-            md += ["", "_Details inkl. Traceback in creme.log._"]
+            md += ["", tr("_Details including traceback in creme.log._")]
         md += [
-            "", "## Pfade", "",
-            f"- Konfiguration: `{paths.config_file()}`",
-            f"- Plugin-Einstellungen: `{self.registry.store.path}`",
-            f"- Trigger: `{self.triggers.path}`",
-            f"- Eigene Plugins: `{paths.user_plugin_dir()}`",
-            f"- Logs & Verlauf: `{paths.log_dir()}`",
+            "", tr("## Paths"), "",
+            tr("- Configuration: `{path}`", path=paths.config_file()),
+            tr("- Plugin settings: `{path}`", path=self.registry.store.path),
+            tr("- Triggers: `{path}`", path=self.triggers.path),
+            tr("- Your own plugins: `{path}`", path=paths.user_plugin_dir()),
+            tr("- Logs & history: `{path}`", path=paths.log_dir()),
         ]
         session.query_one("#plugins-info", Markdown).update("\n".join(md))
 
     def action_help(self) -> None:
         md = [
-            "## Bedienung", "",
-            "| Taste | Aktion |", "|---|---|",
-            "| ↑ ↓ / Klick | Befehl auswählen (startet ihn noch nicht) |",
-            "| Enter / Doppelklick / ► Ausführen | Ausgewählten Befehl ausführen |",
-            "| Ctrl+P | Befehle suchen (Titel, Alias wie *nup*, ID) |",
-            "| Ctrl+E | Einstellungen des gewählten Plugins |",
-            "| Ctrl+P → „Darstellung“ | Zufalls-Theme beim Start, Varianten, Ausschlüsse |",
-            "| Ctrl+P → „Coding-Agents“ | Standard-Agent, Terminal, Zusatzargumente (für alle Plugins) |",
-            "| Tab „Trigger“ | Aktion nach Zeitplan oder beim Starten/Beenden ausführen (N = neu, F = alle) |",
-            "| Ctrl+P → „Benachrichtigungen“ | Meldung des Betriebssystems nach einer Aktion, pro Aktion |",
-            "| Ctrl+P → „KI-Funktionen“ | Optionale KI (nur lesend): Backends, Modelle, Fallback |",
-            "| Ctrl+T | Theme wechseln |",
-            "| Esc | Laufenden Befehl abbrechen / Dialog schliessen |",
-            "| Ctrl+L | Ausgabe leeren |",
-            "| Ctrl+N | Neue Session (parallel arbeiten, während ein Befehl läuft) |",
-            "| Ctrl+← / Ctrl+→ | Zur vorherigen / nächsten Session |",
-            "| Klick auf Tab / × | Session wechseln / schliessen (Tabs ab zwei Sessions) |",
-            "| Tab | Fokus wechseln (Baum → Tabs → Ausgabe) |",
-            "| F (im Tab Achievements) | Filter: erhaltene → alle → noch nicht erhaltene |",
-            "| Ctrl+P → „Achievements zurücksetzen“ | Alle Achievements und Zähler löschen (mit Rückfrage) |",
-            "| F1 | Diese Hilfe |",
-            "| Ctrl+Q | Beenden |",
+            tr("## Usage"), "",
+            tr("| Key | Action |"), "|---|---|",
+            tr("| ↑ ↓ / click | Select a command (does not start it yet) |"),
+            tr("| Enter / double-click / ► Run | Run the selected command |"),
+            tr("| Ctrl+P | Search commands (title, alias such as *nup*, ID) |"),
+            tr("| Ctrl+E | Settings of the selected plugin |"),
+            tr("| Ctrl+P → “Appearance” | Language, random theme on start, variants, exclusions |"),
+            tr("| Ctrl+P → “Coding agents” | Default agent, terminal, extra arguments (for all plugins) |"),
+            tr("| “Triggers” tab | Run an action on a schedule or when starting/quitting (N = new, F = all) |"),
+            tr("| Ctrl+P → “Notifications” | Operating system notification after an action, per action |"),
+            tr("| Ctrl+P → “AI functions” | Optional AI (read-only): backends, models, fallback |"),
+            tr("| Ctrl+T | Change theme |"),
+            tr("| Esc | Cancel the running command / close a dialog |"),
+            tr("| Ctrl+L | Clear output |"),
+            tr("| Ctrl+N | New session (work in parallel while a command is running) |"),
+            tr("| Ctrl+← / Ctrl+→ | Previous / next session |"),
+            tr("| Click on a tab / × | Switch / close a session (tabs appear from two sessions) |"),
+            tr("| Tab | Move the focus (commands → tabs → output) |"),
+            tr("| F (in the Achievements tab) | Filter: earned → all → not earned yet |"),
+            tr("| Ctrl+P → “Reset achievements” | Delete all achievements and counters (asks first) |"),
+            tr("| F1 | This help |"),
+            tr("| Ctrl+Q | Quit |"),
             "",
         ]
         for loaded in self.registry.plugins.values():
@@ -1562,14 +1610,14 @@ class CremeApp(App[int]):
             if not p.commands:
                 continue
             md += [f"## {p.icon} {p.name}", "", p.description, "",
-                   "| Befehl | Alias | Taste | Beschreibung |", "|---|---|---|---|"]
+                   tr("| Command | Alias | Key | Description |"), "|---|---|---|---|"]
             for c in p.commands:
                 key = self.registry.key_for(c.full_id)
                 md.append(f"| **{c.title}** | {', '.join(c.aliases)} | {key.upper() if key else ''} | {c.description} |")
             md.append("")
-        md += ["## Ausgabe & Logs", "",
-               f"Jeder Aufruf wird mit sämtlicher Ausgabe in `{paths.log_dir()}` protokolliert "
-               "(`creme.log` und `history.jsonl`). Im Tab **Verlauf** kannst du frühere Läufe erneut ansehen."]
+        md += [tr("## Output & logs"), "",
+               tr("Every run is logged with its complete output in `{path}` (`creme.log` and `history.jsonl`). The "
+                  "**History** tab lets you view earlier runs again.", path=paths.log_dir())]
         self.push_screen(HelpScreen("\n".join(md)))
         self._ach("help.open")
 
@@ -1610,16 +1658,19 @@ class CremeApp(App[int]):
         if new is not None and old is None:
             if not known:
                 return  # erstes Ermitteln nach Start oder Speichern: nichts zu melden
-            self.notify(f"KI wieder erreichbar: {new.name}.", title="KI", timeout=5)
+            self.notify(tr("AI reachable again: {name}.", name=new.name), title=tr("AI"), timeout=5)
         elif new is not None and old is not None:
             names = [b.id for b in self.ai.order()]
             if after in names and before in names and names.index(after) < names.index(before):
-                self.notify(f"KI wechselt auf {new.name} (statt {old.name}).", title="KI", timeout=5)
+                self.notify(tr("AI switches to {name} (instead of {previous}).", name=new.name, previous=old.name),
+                            title=tr("AI"), timeout=5)
             else:
-                self.notify(f"{old.name} nicht erreichbar – {new.name} übernimmt.", title="KI",
+                self.notify(tr("{name} not reachable – {successor} takes over.", name=old.name, successor=new.name),
+                            title=tr("AI"),
                             severity="warning", timeout=6)
         elif old is not None:
-            self.notify(f"{old.name} nicht erreichbar – KI offline.", title="KI", severity="warning", timeout=6)
+            self.notify(tr("{name} not reachable – AI offline.", name=old.name), title=tr("AI"), severity="warning",
+                        timeout=6)
         log.info("KI-Backend gewechselt: %s → %s", before, after)
 
     _ai_known = False  # aktives Backend schon einmal ermittelt (sonst ist ein „Wechsel“ nur der Start)
@@ -1634,7 +1685,7 @@ class CremeApp(App[int]):
     def _ai_session(self) -> SessionView | None:
         session = self.session
         if session.busy:
-            self.notify("In dieser Session läuft bereits etwas. Ctrl+N öffnet eine neue Session.",
+            self.notify(tr("Something is already running in this session. Ctrl+N opens a new session."),
                         severity="warning")
             return None
         return session
@@ -1642,7 +1693,7 @@ class CremeApp(App[int]):
     def action_ai_explain(self) -> None:
         rec = next((r for r in reversed(self.history) if r.status == "error"), None)
         if rec is None:
-            self.notify("Kein fehlgeschlagener Lauf im Verlauf.", severity="information")
+            self.notify(tr("No failed run in the history."), severity="information")
             return
         if (session := self._ai_session()) is not None:
             session.busy = True
@@ -1667,7 +1718,7 @@ class CremeApp(App[int]):
             raise
         prompt = ai.explain_prompt(rec.title, rec.command_id, cmd.description if cmd else "", rec.message,
                                    lines, tail)
-        await self._ai_answer(session, f"KI · Fehler erklären: {rec.title}", prompt, "explain")
+        await self._ai_answer(session, tr("AI · Explain error: {title}", title=rec.title), prompt, "explain")
 
     def _release(self, session: SessionView) -> None:
         session.busy = False
@@ -1676,7 +1727,7 @@ class CremeApp(App[int]):
 
     def action_ai_history(self) -> None:
         if not self.history:
-            self.notify("Der Verlauf ist noch leer.", severity="information")
+            self.notify(tr("The history is still empty."), severity="information")
             return
         if (session := self._ai_session()) is not None:
             session.busy = True
@@ -1684,9 +1735,9 @@ class CremeApp(App[int]):
 
     @work(exclusive=False, group="ai", exit_on_error=False)
     async def _ai_history(self, session: SessionView) -> None:
-        rows = [f"{r.started:%a %d.%m. %H:%M} | {r.title} ({r.command_id}) | {r.status} | {r.duration:.1f}s | "
+        rows = [f"{r.started:%a %Y-%m-%d %H:%M} | {r.title} ({r.command_id}) | {r.status} | {r.duration:.1f}s | "
                 f"{r.message[:100]}" for r in self.history[-80:]]
-        await self._ai_answer(session, "KI · Verlauf auswerten", ai.history_prompt(rows), "history")
+        await self._ai_answer(session, tr("AI · Analyse history"), ai.history_prompt(rows), "history")
 
     async def _ai_answer(self, session: SessionView, title: str, prompt: str, action: str) -> None:
         """Frage stellen, Antwort als reinen Text in die Ausgabe schreiben. Läuft im Worker."""
@@ -1694,7 +1745,7 @@ class CremeApp(App[int]):
         try:
             session.query_one(TabbedContent).active = "tab-output"
             out.add_rule(title, datetime.now())
-            self._set_status(session, "KI denkt nach …  (Esc bricht ab)", busy=True)
+            self._set_status(session, tr("AI is thinking …  (Esc cancels)"), busy=True)
             self.refresh_bindings()
             try:
                 answer = await self.ai.ask(prompt, system=ai.ADVISORY, action=action)
@@ -1702,23 +1753,24 @@ class CremeApp(App[int]):
             except CommandError as exc:
                 out.add_line(OutputLine("error", str(exc)))
                 if exc.hint:
-                    out.add_line(OutputLine("info", f"Tipp: {exc.hint}"))
-                self._set_status(session, f"✖ KI: {exc}")
+                    out.add_line(OutputLine("info", tr("Tip: {hint}", hint=exc.hint)))
+                self._set_status(session, tr("✖ AI: {exc}", exc=exc))
                 return
             for line in answer.text.splitlines():
                 out.add_line(OutputLine("out", line))
-            where = "lokal" if answer.local else "remote"
-            out.add_line(OutputLine("info", f"KI-Antwort von {answer.backend} · {answer.model} ({where}). "
-                                            "Nur ein Vorschlag, nichts wurde ausgeführt."))
+            where = tr("local") if answer.local else "remote"
+            out.add_line(OutputLine("info", tr("AI answer from {backend} · {model} ({where}). Just a suggestion, "
+                                               "nothing was executed.",
+                                               backend=answer.backend, model=answer.model, where=where)))
             self._note_ai(answer)
-            self._set_status(session, f"✦ {title.removeprefix('KI · ')}")
+            self._set_status(session, f"✦ {title.partition(' · ')[2] or title}")
         except asyncio.CancelledError:
-            out.add_line(OutputLine("warn", "Abgebrochen."))
-            self._set_status(session, "■ KI-Anfrage abgebrochen")
+            out.add_line(OutputLine("warn", tr("Cancelled.")))
+            self._set_status(session, tr("■ AI request cancelled"))
             raise
         except Exception:  # noqa: BLE001
             log.exception("KI-Anfrage fehlgeschlagen")
-            self.notify("Interner Fehler – Details in creme.log", severity="error")
+            self.notify(tr("Internal error – details in creme.log"), severity="error")
         finally:
             self._release(session)
 
@@ -1731,23 +1783,24 @@ class CremeApp(App[int]):
         try:
             out = session.query_one(OutputView)
             session.query_one(TabbedContent).active = "tab-output"
-            out.add_rule("KI · Backends prüfen", datetime.now())
+            out.add_rule(tr("AI · Check backends"), datetime.now())
             results = await self.ai.describe()
             if not results:
-                out.add_line(OutputLine("warn", "Kein Backend eingetragen (Einstellungen: KI-Funktionen)."))
+                out.add_line(OutputLine("warn", tr("No backend configured (Settings: AI functions).")))
             for backend, probe in results:
-                where = "lokal" if self.ai.is_local(backend) else "remote"
+                where = tr("local") if self.ai.is_local(backend) else "remote"
                 if probe.ok:
-                    models = ", ".join(probe.models[:8]) or "keine gemeldet"
+                    models = ", ".join(probe.models[:8]) or tr("none reported")
                     model = self.ai.configured_model(backend) or (probe.models[0] if probe.models else "?")
-                    out.add_line(OutputLine("success", f"{backend.name} ({where}): erreichbar · Modell {model}"))
-                    out.add_line(OutputLine("out", f"Gemeldete Modelle: {models}"))
+                    out.add_line(OutputLine("success", tr("{name} ({where}): reachable · model {model}",
+                                                          name=backend.name, where=where, model=model)))
+                    out.add_line(OutputLine("out", tr("Reported models: {models}", models=models)))
                 else:
                     out.add_line(OutputLine("warn", f"{backend.name} ({where}): {probe.error}"))
             self._q(TopBar).set_ai(await self.ai.status())
         except Exception:  # noqa: BLE001
             log.exception("KI-Backends nicht geprüft")
-            self.notify("Interner Fehler – Details in creme.log", severity="error")
+            self.notify(tr("Internal error – details in creme.log"), severity="error")
 
     def action_ai_command(self, wish: str) -> None:
         """Wunsch in Alltagssprache → Befehl samt Parametern vorschlagen (Bestätigung im Dialog)."""
@@ -1769,38 +1822,38 @@ class CremeApp(App[int]):
     @work(exclusive=True, group="ai-command", exit_on_error=False)
     async def _ai_command_flow(self, wish: str, session: SessionView) -> None:
         try:
-            self._set_status(session, "KI sucht den passenden Befehl …", busy=True)
+            self._set_status(session, tr("AI is looking for the right command …"), busy=True)
             try:
                 catalog, choices = await asyncio.to_thread(self._command_catalog)
                 answer = await self.ai.ask(ai.command_prompt(wish, catalog), system=ai.ADVISORY, action="command")
                 self._ach("ai.answer", action="command")
             except CommandError as exc:
-                self.notify(f"{exc}" + (f"\n{exc.hint}" if exc.hint else ""), title="KI", severity="error",
+                self.notify(f"{exc}" + (f"\n{exc.hint}" if exc.hint else ""), title=tr("AI"), severity="error",
                             timeout=8)
-                self._set_status(session, f"✖ KI: {exc}")
+                self._set_status(session, tr("✖ AI: {exc}", exc=exc))
                 return
             self._note_ai(answer)
             found, reason = ai.validate_suggestions(answer.text, self.registry.commands, choices)
-            self._set_status(session, "bereit")
+            self._set_status(session, tr("ready"))
             if not found:
-                self.notify(f"Kein passender Befehl gefunden ({reason}).", title="KI",
+                self.notify(tr("No matching command found ({reason}).", reason=reason), title=tr("AI"),
                             severity="warning", timeout=6)
                 return
             suggestion = found[0]
             if len(found) > 1:  # mehrdeutig: auswählen lassen (oder alles verwerfen)
                 index = await self.push_screen_wait(SuggestionDialog(
-                    "✦ Mehrere Befehle passen", f"„{wish}“ ist nicht eindeutig. Welcher Befehl ist gemeint?",
+                    tr("✦ Several commands match"), tr("“{wish}” is ambiguous. Which command do you mean?", wish=wish),
                     [self._suggestion_option(s) for s in found]))
                 if index is None:
                     self._ach("dialog.cancel", what="suggestions", command=None)
                     return
                 suggestion = found[index]
-            note = ("✦ Vorschlag der KI" + (f": {suggestion.reason}" if suggestion.reason else "")
-                    + ". Bitte prüfen.")
+            note = (tr("✦ AI suggestion") + (f": {suggestion.reason}" if suggestion.reason else "")
+                    + tr(". Please check."))
             self.request_run(suggestion.command, prefill=suggestion.params, note=note)
         except Exception:  # noqa: BLE001
             log.exception("KI-Befehlsvorschlag fehlgeschlagen")
-            self.notify("Interner Fehler – Details in creme.log", severity="error")
+            self.notify(tr("Internal error – details in creme.log"), severity="error")
 
     def _suggestion_option(self, s: ai.Suggestion) -> tuple[str, str]:
         """Eine Zeile der Auswahl: Plugin · Befehl, darunter Grund und vorgeschlagene Werte."""
@@ -1827,8 +1880,9 @@ class CremeApp(App[int]):
     async def _ai_quip(self, record: RunRecord, session: SessionView, state: str) -> None:
         mascot = session.mascot
         try:
-            system = (f"{mascot.persona}\n\nDu bist das Maskottchen in cremetui, einem Terminal-UI. Antworte mit "
-                      "genau einem kurzen Satz in deiner Rolle, ohne Markdown.")
+            system = (tr("{persona}\n\nYou are the mascot in cremetui, a terminal UI. Reply in English with exactly "
+                         "one short sentence in character, without Markdown.",
+                         persona=mascot.persona))
             answer = await self.ai.ask(ai.mascot_prompt(state, record.title, record.message), system=system,
                                        action="mascot", timeout=15)
         except CommandError as exc:
@@ -1861,9 +1915,10 @@ class CremeApp(App[int]):
         if not self._achievements_on:
             return
         for a in new[:3]:
-            self._achievement_toast(f"{a.title} – {a.text}", "★ Achievement erhalten")
+            self._achievement_toast(f"{a.title} – {a.text}", tr("★ Achievement earned"))
         if len(new) > 3:
-            self._achievement_toast(f"… und {len(new) - 3} weitere. Siehe Tab „Achievements“.", "★ Achievements")
+            self._achievement_toast(tr("… and {count} more. See the “Achievements” tab.", count=len(new) - 3),
+                                    tr("★ Achievements"))
         session = self._active_session()
         if session is None or session.busy:
             return
@@ -1957,19 +2012,19 @@ class CremeApp(App[int]):
     async def _reset_achievements_flow(self) -> None:
         try:
             n = len(self.trophies.unlocked)
-            question = (f"Alle {n} erhaltenen Achievements und sämtliche Zähler dafür werden gelöscht. "
-                        "Das lässt sich nicht rückgängig machen. Fortfahren?")
-            if not await self.push_screen_wait(ConfirmDialog("Achievements zurücksetzen?", question)):
+            question = (tr("All {n} earned achievements and all their counters will be deleted. This cannot be "
+                           "undone. Continue?", n=n))
+            if not await self.push_screen_wait(ConfirmDialog(tr("Reset achievements?"), question)):
                 return
             self.achievements.queue.clear()  # Ereignisse von vorher nicht mehr verbuchen
             self.trophies.reset()
             for session in self.sessions():
                 session.query_one(TrophyCase).refresh_view()
             log.info("Achievements zurückgesetzt (%d entfernt)", n)
-            self.notify("Alle Achievements zurückgesetzt. Auf ein Neues!", title="★ Achievements", timeout=5)
+            self.notify(tr("All achievements reset. Here's to a fresh start!"), title=tr("★ Achievements"), timeout=5)
         except Exception:  # noqa: BLE001
             log.exception("Achievements konnten nicht zurückgesetzt werden")
-            self.notify("Interner Fehler – Details in creme.log", severity="error")
+            self.notify(tr("Internal error – details in creme.log"), severity="error")
 
     def on_trophy_case_filter_requested(self, _message: TrophyCase.FilterRequested) -> None:
         self.trophies.cycle_filter()

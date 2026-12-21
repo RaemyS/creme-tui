@@ -32,6 +32,20 @@ wird übersprungen und gemeldet, die übrigen werden trotzdem aktualisiert. „N
 Ändern sich die Abhängigkeiten (`pyproject.toml`, `uv.lock`), weist cremetui darauf hin, dass
 `uv tool install --editable . --force` nötig ist.
 
+### Sprache
+
+Standard ist **Englisch**. Deutsch gibt es unter Ctrl+P → „Settings: Appearance“ → „Language / Sprache“; cremetui bietet
+danach einen Neustart an. Weitere Sprachen sind je eine JSON-Datei in `src/creme/locales`. Diese README nennt die
+deutschen Bezeichnungen.
+
+### Breaking Changes
+
+Ändert eine neue Version etwas, woran eigene Plugins angepasst werden müssen, liegt ihr eine Migrationsanleitung für
+Coding-Agents bei (`src/creme/guides/migrations`). Nach dem Start fragt cremetui dann, ob jetzt migriert werden soll, und
+zeigt zuoberst in der Befehlsliste **„Breaking Changes migrieren“**: Der Befehl öffnet einen Coding-Agent mit der
+Anleitung und den betroffenen Plugins. „Nein“ gilt auf eigene Gefahr und für diese Version, der Eintrag bleibt aber
+stehen, bis alle eigenen Plugins mit `core="<version>"` als angepasst markiert sind.
+
 ## Bedienung
 
 | Taste | Aktion |
@@ -189,7 +203,7 @@ Alles liegt unter `%APPDATA%\creme`. Mit der Umgebungsvariable `CREME_HOME` läs
 | `plugins\` | eigene Plugins (`*.py` oder Paket-Ordner) samt Leitfaden `AGENTS.md`; Unterordner ohne `__init__.py` sind **Sammlungen** (z.B. je ein Git-Repo), deren Plugins ebenfalls geladen werden |
 | `logs\creme.log` | App-Log inkl. **jeder Ausgabezeile** jedes Befehls (rotierend) |
 | `logs\history.jsonl` | Verlauf aller Aufrufe mit Parametern, Status, Dauer und Ausgabe |
-| `state.json` | zuletzt gewähltes Theme |
+| `state.json` | zuletzt gewähltes Theme, abgelehnte Migration |
 | `achievements.json` | erreichte Achievements und die Zähler dafür |
 
 ## Weiterentwickeln (auch mit KI)
@@ -212,6 +226,7 @@ plugin = Plugin(
     description="Beispiel-Plugin",
     icon="✿",
     settings=[Setting("gruss", "Gruss", "Begrüssungswort.", default="Hallo", required=True)],
+    core="2.0.0",                       # an diese cremetui-Version angepasst
 )
 
 @plugin.command(
@@ -229,6 +244,7 @@ async def greet(ctx: CommandContext) -> None:
         raise CommandError("Unerwartete Git-Version", hint="Git aktualisieren")
 ```
 
+- **Sprachen:** Texte englisch schreiben und `translations=` mitgeben, zur Laufzeit `plugin.t("…")` (Details im Leitfaden). Ohne Sprachpaket erscheinen die Texte, wie sie im Code stehen.
 - **Einstellungen:** `Setting(...)` mit `required=True` lösen die Erstkonfiguration aus. Der Befehl liest sie über `ctx.config`.
 - **Ausgabe:** `ctx.out / info / step / success / warn / error`. Alles erscheint in der UI, im Log und im Verlauf.
 - **Prozesse:** `await ctx.run([...], cwd=, check=, quiet=, ansi=, timeout=, env=)`. Mit Esc lassen sie sich abbrechen.

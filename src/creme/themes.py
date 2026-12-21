@@ -11,12 +11,14 @@ import random
 from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
+from creme import i18n
 from creme.api import ID_RE, Plugin, Setting, ThemeSpec
+from creme.i18n import tr
 
 if TYPE_CHECKING:
     from creme.registry import Registry
 
-VARIANT_LABEL = {"dark": "dunkel", "light": "hell"}
+VARIANT_LABEL = {"dark": tr("dark"), "light": tr("light")}
 
 
 def validate_families(specs: Iterable[ThemeSpec]) -> tuple[list[ThemeSpec], list[str]]:
@@ -25,11 +27,12 @@ def validate_families(specs: Iterable[ThemeSpec]) -> tuple[list[ThemeSpec], list
     problems: list[str] = []
     for spec in specs:
         if not spec.family:
-            problems.append(f"Theme {spec.name!r} gehört zu keiner Familie – "
-                            "Themes mit Plugin.add_theme_family(...) anlegen (hell + dunkel).")
+            problems.append(tr("Theme {name!r} belongs to no family – create themes with "
+                               "Plugin.add_theme_family(...) (light + dark).",
+                               name=spec.name))
             continue
         if not ID_RE.match(spec.family):
-            problems.append(f"Theme {spec.name!r}: ungültige Familien-ID {spec.family!r}.")
+            problems.append(tr("Theme {name!r}: invalid family ID {family!r}.", name=spec.name, family=spec.family))
             continue
         families.setdefault(spec.family, []).append(spec)
 
@@ -41,10 +44,11 @@ def validate_families(specs: Iterable[ThemeSpec]) -> tuple[list[ThemeSpec], list
         missing = [VARIANT_LABEL[v] for v, items in by_variant.items() if not items]
         doubled = [VARIANT_LABEL[v] for v, items in by_variant.items() if len(items) > 1]
         if missing:
-            problems.append(f"Theme {family!r} braucht eine helle und eine dunkle Variante – "
-                            f"es fehlt: {', '.join(missing)}.")
+            problems.append(tr("Theme {family!r} needs a light and a dark variant – missing: {variants}.",
+                               family=family, variants=', '.join(missing)))
         if doubled:
-            problems.append(f"Theme {family!r} hat mehrere Varianten für: {', '.join(doubled)}.")
+            problems.append(tr("Theme {family!r} has several variants for: {variants}.",
+                               family=family, variants=', '.join(doubled)))
         if not missing and not doubled:
             valid.extend(members)
     return valid, problems
@@ -79,8 +83,8 @@ def pick_random(
 
 APPEARANCE_ID = "creme"  # Schlüssel in settings.json
 
-VARIANT_CHOICES = [("both", "Hell und dunkel"), ("dark", "Nur dunkle Varianten"),
-                   ("light", "Nur helle Varianten")]
+VARIANT_CHOICES = [("both", tr("Light and dark")), ("dark", tr("Dark variants only")),
+                   ("light", tr("Light variants only"))]
 
 
 def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
@@ -93,27 +97,32 @@ def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
 
     return Plugin(
         APPEARANCE_ID,
-        "Darstellung",
-        "Theme-Auswahl und Anzeige von cremetui.",
+        tr("Appearance"),
+        tr("Language, theme selection and display of cremetui."),
         icon="◐",
         settings=[
-            Setting("random_theme", "Zufälliges Theme bei jedem Start",
-                    "Wählt beim Start zufällig eines der verfügbaren Themes.", kind="bool", default=False),
-            Setting("random_variants", "Varianten für den Zufall",
-                    "Welche Varianten in Frage kommen.", kind="choice", default="both",
+            Setting("language", "Language / Sprache", tr("Takes effect after a restart."), kind="choice",
+                    default=i18n.language(), choices=i18n.languages),
+            Setting("random_theme", tr("Random theme on every start"),
+                    tr("Picks one of the available themes at random on start."), kind="bool", default=False),
+            Setting("random_variants", tr("Variants for the random pick"),
+                    tr("Which variants are eligible."), kind="choice", default="both",
                     choices=VARIANT_CHOICES),
-            Setting("random_exclude", "Vom Zufall ausschliessen",
-                    "Markierte Themes werden nie zufällig gewählt (manuell bleiben sie wählbar).",
+            Setting("random_exclude", tr("Exclude from the random pick"),
+                    tr("Marked themes are never picked at random (you can still select them by hand)."),
                     kind="multi", default=[], choices=family_choices),
-            Setting("achievements", "Achievements anzeigen",
-                    "Meldungen, Maskottchen-Sprüche und Tab „Achievements“. Ausgeschaltet wird still "
-                    "weitergezählt, nichts geht verloren.", kind="bool", default=True),
+            Setting("achievements", tr("Show achievements"),
+                    tr("Messages, mascot quips and the “Achievements” tab. When off, counting continues silently "
+                       "and nothing is lost."), kind="bool", default=True),
         ],
     )
 
 
 def appearance_values(store_entry: dict[str, Any] | None) -> dict[str, Any]:
-    values: dict[str, Any] = {"random_theme": False, "random_variants": "both", "random_exclude": [],
+    values: dict[str, Any] = {"language": i18n.language(), "random_theme": False,
+                              "random_variants": "both", "random_exclude": [],
                               "achievements": True}
     values.update(store_entry or {})
+    if values["language"] not in dict(i18n.languages()):  # z.B. entferntes Sprachpaket
+        values["language"] = i18n.language()
     return values

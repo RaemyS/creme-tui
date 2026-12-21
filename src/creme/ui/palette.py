@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 from textual.command import DiscoveryHit, Hit, Hits, Provider
 from textual.content import Content
 
+from creme.i18n import tr
+
 if TYPE_CHECKING:
     from creme.app import CremeApp
 
@@ -50,8 +52,8 @@ class ThemesProvider(Provider):
         app: CremeApp = self.app  # type: ignore[assignment]
         for text, help_text, name in self._entries():
             yield DiscoveryHit(text, lambda n=name: app.apply_theme(n), help=help_text)
-        yield DiscoveryHit("Theme: Zufall & Ausschlüsse …", app.action_appearance,
-                           help="Einstellungen: Zufälliges Theme beim Start, Varianten, Ausschlüsse")
+        yield DiscoveryHit(tr("Theme: random & exclusions …"), app.action_appearance,
+                           help=tr("Settings: random theme on start, variants, exclusions"))
 
     async def search(self, query: str) -> Hits:
         app: CremeApp = self.app  # type: ignore[assignment]
@@ -61,31 +63,32 @@ class ThemesProvider(Provider):
             if score > 0:
                 yield Hit(score, matcher.highlight(text), lambda n=name: app.apply_theme(n),
                           text=text, help=help_text)
-        extra = "Theme: Zufall & Ausschlüsse …"
+        extra = tr("Theme: random & exclusions …")
         if (score := matcher.match(extra)) > 0:
             yield Hit(score * 0.9, matcher.highlight(extra), app.action_appearance, text=extra,
-                      help="Einstellungen: Zufälliges Theme beim Start, Varianten, Ausschlüsse")
+                      help=tr("Settings: random theme on start, variants, exclusions"))
 
 
 class SettingsProvider(Provider):
     def _entries(self):
         app: CremeApp = self.app  # type: ignore[assignment]
-        yield ("Einstellungen: ◐ Darstellung (Zufalls-Theme)",
-               "Zufälliges Theme bei jedem Start, Varianten (hell/dunkel), Themes ausschliessen", "creme")
-        yield ("Einstellungen: λ Coding-Agents",
-               "Standard-Agent, Terminal, Shell offen lassen, Zusatzargumente (gilt für alle Plugins)",
+        yield (tr("Settings: ◐ Appearance (language, random theme)"),
+               tr("Language, random theme on every start, variants (light/dark), exclude themes"), "creme")
+        yield (tr("Settings: λ Coding agents"),
+               tr("Default agent, terminal, keep the shell open, extra arguments (applies to all plugins)"),
                "creme.agents")
-        yield ("Einstellungen: ✦ KI-Funktionen",
-               "Optionale KI, nur lesend: Backends (strata, LM Studio, …), Fallback, Modell je Funktion",
+        yield (tr("Settings: ✦ AI functions"),
+               tr("Optional AI, read-only: backends (strata, LM Studio, …), fallback, model per function"),
                "creme.ai")
-        yield ("Einstellungen: ♪ Benachrichtigungen",
-               "Meldung des Betriebssystems nach einer Aktion: pro Aktion, bei Erfolg, Warnungen, Fehlern",
+        yield (tr("Settings: ♪ Notifications"),
+               tr("Operating system notification after an action: per action, on success, warnings, errors"),
                "creme.notifications")
         for loaded in app.registry.plugins.values():
             p = loaded.plugin
             if p.settings:
-                state = " (noch nicht eingerichtet)" if app.registry.needs_setup(p.id) else ""
-                yield f"Einstellungen: {p.icon} {p.name}{state}", ", ".join(s.label for s in p.settings), p.id
+                state = tr(" (not set up yet)") if app.registry.needs_setup(p.id) else ""
+                yield tr("Settings: {icon} {name}{state}", icon=p.icon, name=p.name,
+                         state=state), ", ".join(s.label for s in p.settings), p.id
 
     async def discover(self) -> Hits:
         app: CremeApp = self.app  # type: ignore[assignment]
@@ -115,7 +118,7 @@ class SettingsProvider(Provider):
             app.action_settings(plugin_id)
 
 
-AI_BADGE = "[bold $background on $accent] ✦ KI [/]"
+AI_BADGE = tr("[bold $background on $accent] ✦ AI [/]")
 """Abzeichen vor jeder echten KI-Funktion: so von Plugin-Befehlen (z.B. „KI-Apps“) unterscheidbar."""
 
 
@@ -142,19 +145,20 @@ class AiProvider(Provider):
 
     async def discover(self) -> Hits:
         for title, help_text, action in self._functions():
-            yield DiscoveryHit(ai_label(title), action, text=f"KI: {title}", help=help_text)
+            yield DiscoveryHit(ai_label(title), action, text=tr("AI: {title}", title=title), help=help_text)
 
     async def search(self, query: str) -> Hits:
         app: CremeApp = self.app  # type: ignore[assignment]
         wish = " ".join(query.split())
         if len(wish.split()) >= self.MIN_WORDS and app.ai.feature_on("command"):
-            text = f"KI: „{wish}“ als Befehl verstehen"
-            yield Hit(self.WISH_SCORE, ai_label(f"„{wish}“ als Befehl verstehen"),
+            text = tr("AI: understand “{wish}” as a command", wish=wish)
+            yield Hit(self.WISH_SCORE, ai_label(tr("Understand “{wish}” as a command", wish=wish)),
                       lambda w=wish: app.action_ai_command(w), text=text,
-                      help="Die KI schlägt einen passenden Befehl samt Parametern vor. Du prüfst und "
-                           "bestätigst im normalen Dialog.")
+                      help=tr("The AI suggests a matching command with parameters. You check and confirm it in the "
+                              "normal dialog."))
         matcher = self.matcher(query)
         for title, help_text, action in self._functions():
-            score = max(matcher.match(f"KI: {title}"), matcher.match(title))
+            score = max(matcher.match(tr("AI: {title}", title=title)), matcher.match(title))
             if score > 0:
-                yield Hit(score, ai_label(matcher.highlight(title)), action, text=f"KI: {title}", help=help_text)
+                yield Hit(score, ai_label(matcher.highlight(title)), action, text=tr("AI: {title}", title=title),
+                          help=help_text)

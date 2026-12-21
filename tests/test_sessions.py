@@ -111,7 +111,8 @@ async def test_commands_run_in_parallel_in_different_sessions(slow_app):
                 break
         assert first.outcome == "ok"                         # im Hintergrund fertig → ✔ im Tab
         assert "1 ✔ Lange warten" == str(_tab(app, 1).query_one(".session-label").render())
-        assert any("Session 1: Lange warten" in n.message for n in app._notifications)
+        await wait_until(pilot, lambda: any("Session 1: Lange warten" in n.message for n in app._notifications),
+                         what="Meldung zu Session 1")
         assert [r.title for r in app.history] == ["Schnell", "Lange warten"]
         await pilot.click(_tab(app, 1).query_one(".session-label"))
         await pilot.pause()

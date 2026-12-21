@@ -1,6 +1,7 @@
 """Gemeinsame Fixtures. Jeder Test läuft in einem eigenen CREME_HOME (echte Daten bleiben unberührt)."""
 
 import json
+import os
 import shutil
 import subprocess
 from datetime import datetime
@@ -8,6 +9,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+# Die Tests prüfen die Oberfläche auf Deutsch und damit zugleich das Sprachpaket. Texte entstehen schon beim
+# Import, deshalb vor dem ersten `import creme`. Englisch: tests/test_i18n.py.
+os.environ["CREME_LANGUAGE"] = "de"
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +105,7 @@ def make_app(monkeypatch, creme_home, sample_plugins):
     """
     shutil.copy(Path(__file__).parent / "fixtures" / "demo.py", creme_home / "plugins" / "demo.py")
     import creme.app
+    import creme.migration
     import creme.ui.splash as splash
     import creme.ui.widgets as widgets
     from creme.app import CremeApp
@@ -118,6 +124,8 @@ def make_app(monkeypatch, creme_home, sample_plugins):
     # Feste Versionsnummer: Sonst wären nach jeder neuen Version alle Snapshots mit der Nummer rot.
     monkeypatch.setattr(creme.app, "__version__", "1.0.0")
     monkeypatch.setattr(splash, "__version__", "1.0.0")
+    # Vor der ersten Migration: Sonst fragte die App wegen der Test-Plugins nach (gezielt: test_migration.py)
+    monkeypatch.setattr(creme.migration, "CURRENT", "1.0.0")
 
     def _make(**config):
         # Update-Prüfung aus: Tests fetchen nie das echte cremetui-Repo (gezielt: test_updater.py)

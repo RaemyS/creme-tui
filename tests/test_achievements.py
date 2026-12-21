@@ -91,11 +91,11 @@ def test_check_catalog_reports_duplicates_and_bad_icons():
 
 
 def test_symbol_validation():
-    with pytest.raises(ValueError, match="doppelt"):
+    with pytest.raises(ValueError, match="twice"):
         symbol("question", *["........"] * 8)
     with pytest.raises(ValueError, match="8×8"):
         symbol("neu_zu_klein", "...")
-    with pytest.raises(ValueError, match="unbekannte"):
+    with pytest.raises(ValueError, match="unknown"):
         symbol("neu_farbe", *["ZZZZZZZZ"] * 8)
     assert set(SHAPES) == {"medal", "tile", "shield"}
     assert badge("tile", "fun", "question").key == "tile/fun/question"

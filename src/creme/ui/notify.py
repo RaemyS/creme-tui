@@ -20,34 +20,35 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Input, Label, Static
 
 from creme.api import Plugin
+from creme.i18n import tr
 from creme.notifications import EVENTS, OFF, Rule
 
 TITLE_WIDTH = 28
-COLUMNS = (("Aktion", TITLE_WIDTH), ("Erfolg", 6), ("Warnungen", 9), ("Fehler", 6), ("Alles", 5), ("Plugin", 6),
-           ("Anzeige", 8))
+COLUMNS = ((tr("Action"), TITLE_WIDTH), *((label, max(width, len(label))) for label, width in (
+    (tr("Success"), 6), (tr("Warnings"), 9), (tr("Errors"), 6), (tr("Any"), 5), ("Plugin", 6), (tr("Display"), 8))))
 COL_ALL, COL_PLUGIN, COL_STICKY = 4, 5, 6
 ALL = frozenset(EVENTS)
-HINT = "Plugin = eigene Meldungen der Aktion · kurz = verschwindet von selbst"
-EVENT_LABEL = {"ok": "Erfolg", "warn": "Warnungen", "error": "Fehler"}
+HINT = tr("Plugin = the action's own notifications · short = disappears by itself")
+EVENT_LABEL = {"ok": tr("Success"), "warn": tr("Warnings"), "error": tr("Errors")}
 
 
 def describe_rule(rule: Rule) -> str:
     """Worüber gemeldet wird, z.B. ``Erfolg, Fehler, eigene Meldungen``."""
-    parts = ["Alles"] if rule.on == ALL else [EVENT_LABEL[e] for e in EVENTS if e in rule.on]
+    parts = [tr("Everything")] if rule.on == ALL else [EVENT_LABEL[e] for e in EVENTS if e in rule.on]
     if rule.plugin:
-        parts.append("eigene Meldungen")
-    return ", ".join(parts) or "aus"
+        parts.append(tr("own notifications"))
+    return ", ".join(parts) or tr("off")
 
 
 class NotifyPanel(Vertical):
     """Eingeschaltete Benachrichtigungen, dazu immer der links gewählte Befehl. Bearbeitet wird im Dialog."""
 
     BINDINGS = [
-        Binding("e", "ask", "Einstellen"),
-        Binding("a", "ask(True)", "Alle einstellen"),
+        Binding("e", "ask", tr("Set up")),
+        Binding("a", "ask(True)", tr("Set up all")),
     ]
 
-    COLUMNS = ("Aktion", "Meldet bei", "Anzeige")
+    COLUMNS = (tr("Action"), tr("Notifies on"), tr("Display"))
 
     class Requested(Message):
         """Einstellungen öffnen, gefiltert auf ``command_id`` (``None`` = alle)."""
@@ -63,8 +64,8 @@ class NotifyPanel(Vertical):
     def compose(self) -> ComposeResult:
         yield Static(id="notifications-head")
         with Horizontal(id="notifications-buttons"):
-            yield Button("Einstellen", id="notifications-edit", variant="primary", compact=True)
-            yield Button("Alle einstellen", id="notifications-all", compact=True)
+            yield Button(tr("Set up"), id="notifications-edit", variant="primary", compact=True)
+            yield Button(tr("Set up all"), id="notifications-all", compact=True)
         yield DataTable(id="notifications-table", cursor_type="row", zebra_stripes=True)
 
     def show(self, entries: list[tuple[str, str, Rule]], chosen: str | None) -> None:
@@ -76,7 +77,7 @@ class NotifyPanel(Vertical):
         rows = []
         for _id, title, rule in entries:
             style = "" if rule.active else "dim"
-            shown = ("bleibend" if rule.sticky else "kurz") if rule.active else "–"
+            shown = (tr("stays") if rule.sticky else tr("short")) if rule.active else "–"
             rows.append((Text(title, style), Text(describe_rule(rule), style), Text(shown, style)))
         # Breiten selbst bestimmen, siehe TriggerPanel.show
         table.clear(columns=True)
@@ -88,9 +89,9 @@ class NotifyPanel(Vertical):
         if ids:
             table.move_cursor(row=ids.index(keep) if keep in ids else min(cursor, len(ids) - 1))
         count = sum(rule.active for _id, _title, rule in entries)
-        head = f"Eingeschaltete Benachrichtigungen ({count})"
+        head = tr("Switched-on notifications ({count})", count=count)
         self.query_one("#notifications-head", Static).update(Text.assemble(
-            (head, "bold"), "\n", ("Nur Anzeige. Enter öffnet die Einstellungen der markierten Aktion.", "dim")))
+            (head, "bold"), "\n", (tr("Display only. Enter opens the settings of the selected action."), "dim")))
         self.query_one("#notifications-edit", Button).disabled = not ids
 
     @property
@@ -114,7 +115,7 @@ class NotifyPanel(Vertical):
 
 
 class NotifyTable(DataTable):
-    BINDINGS = [Binding("space", "select_cursor", "Umschalten", show=False)]
+    BINDINGS = [Binding("space", "select_cursor", tr("Toggle"), show=False)]
 
     def on_click(self, event: events.Click) -> None:
         """Ein Klick auf ein Häkchen schaltet sofort um.
@@ -135,9 +136,9 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
     """
 
     BINDINGS = [
-        Binding("escape", "cancel", "Abbrechen"),
-        Binding("ctrl+s", "save", "Speichern", priority=True),
-        Binding("t", "try_out", "Testen"),
+        Binding("escape", "cancel", tr("Cancel")),
+        Binding("ctrl+s", "save", tr("Save"), priority=True),
+        Binding("t", "try_out", tr("Test")),
         Binding("f", "focus_filter", "Filter"),
     ]
 
@@ -180,19 +181,19 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog settings"):
-            yield Label("♪ Benachrichtigungen – Einstellungen", classes="dialog-title")
-            yield Static("Meldung des Betriebssystems, wenn eine Aktion fertig ist. Pfeiltasten bewegen, "
-                         "Leertaste, Enter oder Klick schaltet um. Die Zeile eines Plugins gilt für alle "
-                         "seine Aktionen.", classes="dialog-text")
+            yield Label(tr("♪ Notifications – settings"), classes="dialog-title")
+            yield Static(tr("Operating system notification when an action has finished. Arrow keys move; Space, "
+                            "Enter or a click toggles. A plugin's row applies to all of its actions."),
+                         classes="dialog-text")
             yield Input(self.filter_text, id="notify-filter", compact=True,
-                        placeholder="Filter (F): Aktion, Plugin oder ID")
+                        placeholder=tr("Filter (F): action, plugin or ID"))
             yield NotifyTable(id="notify-table", cursor_type="cell")
             yield Static(HINT, id="notify-hint", classes="field-hint")
             with Horizontal(classes="dialog-buttons"):
-                yield Button("Testen (T)", id="test")
-                yield Button("Alle aus", id="all-off")
-                yield Button("Speichern (Ctrl+S)", variant="primary", id="save")
-                yield Button("Abbrechen", id="cancel")
+                yield Button(tr("Test (T)"), id="test")
+                yield Button(tr("All off"), id="all-off")
+                yield Button(tr("Save (Ctrl+S)"), variant="primary", id="save")
+                yield Button(tr("Cancel"), id="cancel")
 
     def on_mount(self) -> None:
         table = self.query_one(NotifyTable)
@@ -213,8 +214,8 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
         if self.rows:
             table.move_cursor(row=start, column=1)
         filtered = bool(self.filter_text.strip())
-        self.query_one("#all-off", Button).label = "Angezeigte aus" if filtered else "Alle aus"
-        self.query_one("#notify-hint", Static).update(HINT if self.rows else "Keine Aktion passt zum Filter.")
+        self.query_one("#all-off", Button).label = tr("Shown ones off") if filtered else tr("All off")
+        self.query_one("#notify-hint", Static).update(HINT if self.rows else tr("No action matches the filter."))
 
     def on_input_changed(self, event: Input.Changed) -> None:
         event.stop()
@@ -249,7 +250,7 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
         label = Text(title, "bold" if head else "", no_wrap=True)
         label.truncate(TITLE_WIDTH, overflow="ellipsis")
         sticky = {r.sticky for r in rules}
-        shown = "gemischt" if len(sticky) > 1 else ("bleibend" if sticky == {True} else "kurz")
+        shown = tr("mixed") if len(sticky) > 1 else (tr("stays") if sticky == {True} else tr("short"))
         active = any(r.active for r in rules)
         return [label, *(mark([e in r.on for r in rules]) for e in EVENTS), mark([r.on == ALL for r in rules]),
                 mark([self.rules[i].plugin for i in ids if i in self.notifies]),
@@ -292,7 +293,7 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
             return
         _text, ids, head = self.rows[event.coordinate.row]
         what = "" if head else self.notifies.get(ids[0], "")
-        self.query_one("#notify-hint", Static).update(Text(f"Plugin meldet: {what}" if what else HINT))
+        self.query_one("#notify-hint", Static).update(Text(tr("Plugin reports: {what}", what=what) if what else HINT))
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "save":
@@ -314,12 +315,12 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
             return
         sticky = all(self.rules[i].sticky for i in self.rows[self.query_one(NotifyTable).cursor_row][1])
         hint = self.query_one("#notify-hint", Static)
-        hint.update("Testmeldung wird gesendet …")
+        hint.update(tr("Sending test notification …"))
         error = await self.send_test(sticky)
-        form = "bleibend" if sticky else "kurz"
+        form = tr("stays") if sticky else tr("short")
         # Text statt Markup: Fehlermeldungen des Systems können eckige Klammern enthalten
-        hint.update(Text(f"✖ Nicht angezeigt: {error}" if error else
-                         f"✔ Testmeldung gesendet ({form}). Nichts zu sehen? „Bitte nicht stören“ prüfen."))
+        hint.update(Text(tr("✖ Not shown: {error}", error=error) if error else
+                         tr("✔ Test notification sent ({form}). Nothing to see? Check “Do not disturb”.", form=form)))
 
     def action_save(self) -> None:
         self.dismiss(dict(self.rules))

@@ -29,6 +29,7 @@ from textual.timer import Timer
 from textual.widgets import Static
 
 from creme import __version__
+from creme.i18n import tr, trn
 
 if TYPE_CHECKING:
     from creme.registry import Registry
@@ -44,16 +45,16 @@ LOGO = [  # „creme“ in der Akzentfarbe, „tui“ (ab TUI_COL) in der Hauptf
 ]
 TUI_COL = 43
 LOGO_WIDTH = max(len(r) for r in LOGO)
-TAGLINE = "Dein Toolset fürs Terminal"
+TAGLINE = tr("Your toolset for the terminal")
 BAR_WIDTH = 40
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 STAGES = [  # (ab Fortschritt, Meldung)
-    (0.0, "Plugins laden …"),
-    (0.2, "Themes registrieren …"),
-    (0.4, "Maskottchen wecken …"),
-    (0.6, "Befehle sortieren …"),
-    (0.8, "Kaffee aufsetzen …"),
-    (1.0, "Bereit."),
+    (0.0, tr("Loading plugins …")),
+    (0.2, tr("Registering themes …")),
+    (0.4, tr("Waking the mascot …")),
+    (0.6, tr("Sorting commands …")),
+    (0.8, tr("Brewing coffee …")),
+    (1.0, tr("Ready.")),
 ]
 
 # Schritte pro Phase (bei STEP = 0.04 s)
@@ -73,23 +74,23 @@ def post_lines(registry: Registry | None, theme_label: str = "") -> list[PostLin
     lines = [
         PostLine("head", f"cremetui BIOS v{__version__}"),
         PostLine("info", f"Python {platform.python_version()} · {platform.system() or sys.platform}"),
-        PostLine("info", "Kaffeemaschine", "vorgeheizt"),
-        PostLine("info", "Plugins suchen …"),
+        PostLine("info", tr("Coffee machine"), "vorgeheizt"),
+        PostLine("info", tr("Looking for plugins …")),
     ]
     if registry is not None:
         for loaded in sorted(registry.plugins.values(), key=lambda lp: lp.plugin.id):
             p = loaded.plugin
             parts = []
             if p.commands:
-                parts.append(f"{len(p.commands)} Befehl{'e' if len(p.commands) != 1 else ''}")
+                parts.append(trn("{n} command", "{n} commands", len(p.commands)))
             if p.themes:
-                parts.append(f"{len(p.themes)} Themes")
+                parts.append(tr("{count} themes", count=len(p.themes)))
             lines.append(PostLine("ok", p.id, " · ".join([p.name, *parts])))
-        lines += [PostLine("off", pid, "deaktiviert") for pid in sorted(registry.skipped)]
+        lines += [PostLine("off", pid, tr("disabled")) for pid in sorted(registry.skipped)]
         lines += [PostLine("fail", err.source, err.message) for err in registry.errors]
     if theme_label:
-        lines.append(PostLine("info", "Theme", theme_label))
-    lines.append(PostLine("start", "Starte cremetui …"))
+        lines.append(PostLine("info", tr("Theme"), theme_label))
+    lines.append(PostLine("start", tr("Starting cremetui …")))
     return lines
 
 
@@ -218,7 +219,7 @@ class BootScreen(Screen[None]):
     def post_text(self, step: int) -> Text:
         c = self._palette()
         text = Text()
-        tags = {"ok": ("  OK  ", c["success"]), "off": (" AUS  ", c["warning"]), "fail": ("FEHLER", c["error"])}
+        tags = {"ok": ("  OK  ", c["success"]), "off": (f"{tr('OFF'):^6}", c["warning"]), "fail": (f"{tr('FAILED'):^6}", c["error"])}
         visible = [ln for ln, start in zip(self.lines, self.line_steps) if start <= step]
         for i, line in enumerate(visible):
             if i:

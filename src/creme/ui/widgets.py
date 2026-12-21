@@ -23,6 +23,7 @@ from textual.widgets import OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
 from creme.api import Command, Mascot
+from creme.i18n import tr
 from creme.runner import OutputLine, RunRecord
 from creme.ui.clicks import ClickCounter
 
@@ -75,7 +76,7 @@ class TopBar(Horizontal):
     def __init__(self, animations: bool = True) -> None:
         super().__init__(id="topbar")
         self.animations = animations
-        self._status = "bereit"
+        self._status = tr("ready")
         self._busy = False
         self._tick = 0
         self._shimmer = -1
@@ -87,7 +88,7 @@ class TopBar(Horizontal):
         yield Static(id="status")
         ai = Static(id="ai-status")
         ai.display = False
-        ai.tooltip = "KI-Backend · Klick: Einstellungen"
+        ai.tooltip = tr("AI backend · click: settings")
         yield ai
         yield Static(id="clock")
 
@@ -96,10 +97,10 @@ class TopBar(Horizontal):
         if status is None or not status.enabled:
             self._ai = None
         elif status.online:
-            where = "lokal" if status.local else "remote"
+            where = tr("local") if status.local else "remote"
             self._ai = (f"✦ {status.backend} · {status.model} ({where})", "success")
         else:
-            self._ai = ("✦ KI offline", "warning")
+            self._ai = (tr("✦ AI offline"), "warning")
         self._render_ai()
 
     @property
@@ -161,11 +162,12 @@ class TopBar(Horizontal):
             text = Text(self._status, theme_style(self, "foreground", dim=True))
         self.query_one("#status", Static).update(text)
 
-    WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+    WEEKDAYS = (tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"), tr("Sun"))
 
     def _render_clock(self) -> None:
         now = datetime.now()
-        text = Text(f"{self.WEEKDAYS[now.weekday()]} {now:%d.%m.%Y}  ", theme_style(self, "foreground", dim=True))
+        text = Text(f"{self.WEEKDAYS[now.weekday()]} {now.strftime(tr('%Y-%m-%d'))}  ",
+                    theme_style(self, "foreground", dim=True))
         text.append(f"{now:%H:%M} ", theme_style(self, "foreground"))
         if text != self._clock_text or text.spans != self._clock_text.spans:  # sonst jede Sekunde neues Layout
             self._clock_text = text
@@ -406,25 +408,33 @@ class CommandMenu(OptionList):
     AI_HEADER_ID = "plugin:creme.ai"
 
     def populate(self, registry: Registry, update: Command | None = None,
-                 ai: list[tuple[str, str]] | None = None) -> None:
+                 ai: list[tuple[str, str]] | None = None, migrate: Command | None = None) -> None:
         """``update``: verfügbares Update, erscheint hervorgehoben zuoberst (und wird ausgewählt).
 
-        Ausnahme zur Farbregel oben: Dieser Eintrag ist in der Warnfarbe des Themes gefärbt,
+        ``migrate``: offene Migration, ebenfalls zuoberst, aber nie von selbst ausgewählt.
+
+        Ausnahme zur Farbregel oben: Diese Einträge sind in der Warnfarbe des Themes gefärbt,
         die App baut die Liste bei einem Theme-Wechsel deshalb neu auf.
         """
         keep = self.selected_id
         options: list[Option] = []
         if update is not None:
-            options.append(Option(Text("⬆  UPDATE VERFÜGBAR"), id="plugin:creme", disabled=True))
+            options.append(Option(Text(tr("⬆  UPDATE AVAILABLE")), id="plugin:creme", disabled=True))
             options.append(Option(Text(f"   {update.title}", theme_style(self, "warning", bold=True)),
                                   id=update.full_id))
             keep = update.full_id
+        if migrate is not None:
+            if options:
+                options.append(Option("", disabled=True))
+            options.append(Option(Text(tr("⇪  BREAKING CHANGES")), id="plugin:migrate", disabled=True))
+            options.append(Option(Text(f"   {migrate.title}", theme_style(self, "warning", bold=True)),
+                                  id=migrate.full_id))
         if ai:  # KI-Funktionen (nur wenn eingeschaltet): eigenes Abzeichen, klar getrennt von Plugins
             if options:
                 options.append(Option("", disabled=True))
             accent, ground = theme_style(self, "accent").color, theme_style(self, "background").color
-            header = Text(" ✦ KI ", Style(bgcolor=accent, color=ground, bold=True))
-            header.append("  KI-FUNKTIONEN")
+            header = Text(tr(" ✦ AI "), Style(bgcolor=accent, color=ground, bold=True))
+            header.append(tr("  AI FUNCTIONS"))
             options.append(Option(header, id=self.AI_HEADER_ID, disabled=True))
             options += [Option(Text("   " + title), id=item_id) for item_id, title in ai]
         # Plugins alphabetisch nach Anzeigename, Befehle in der Reihenfolge des Plugins
@@ -443,8 +453,9 @@ class CommandMenu(OptionList):
                 options.append(Option(self._command_row(cmd.full_id), id=cmd.full_id))
         self.set_options(options)
         if not self.select_command(keep or ""):
-            # Start auf dem ersten Plugin-Befehl, nicht auf dem KI-Abschnitt (der steht nur zuoberst)
-            first = next((i for i, o in enumerate(options) if not o.disabled and not (o.id or "").startswith("ai:")),
+            # Start auf dem ersten Plugin-Befehl, nicht auf Migration oder KI-Abschnitt (die stehen nur zuoberst)
+            first = next((i for i, o in enumerate(options)
+                          if not o.disabled and not (o.id or "").startswith(("ai:", "creme."))),
                          next((i for i, o in enumerate(options) if not o.disabled), None))
             if first is not None:
                 self.highlighted = first
@@ -523,7 +534,7 @@ class OutputView(RichLog):
 
     def show_record(self, record: RunRecord) -> None:
         self.clear_all()
-        self.add_rule(f"Verlauf: {record.title}", record.started)
+        self.add_rule(tr("History: {title}", title=record.title), record.started)
         for line in record.lines:
             self.add_line(line)
 

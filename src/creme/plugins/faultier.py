@@ -7,6 +7,7 @@ also 24×11 Zellen). Jeder Animations-Frame ist eine kleine Abwandlung des Grund
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from textual.theme import Theme
 
@@ -14,10 +15,12 @@ from creme.api import Mascot, Plugin, Special, pixel_art
 
 plugin = Plugin(
     id="faultier",
-    name="Faultier-Themes",
-    description="Moosgrün, Fellbraun und Creme – mit einem sehr entspannten Maskottchen.",
+    name="Sloth themes",
+    description="Moss green, fur brown and cream – with a very relaxed mascot.",
     icon="❦",
     version="2.0.0",
+    core="2.0.0",
+    translations=Path(__file__).parent / "locales" / "faultier",
 )
 
 # --------------------------------------------------------------------------- Sprite
@@ -286,30 +289,30 @@ MASCOT = Mascot(
     },
     interval={"idle": 0.6, "working": 0.45, "success": 0.35, "error": 0.6, "sleep": 1.1},
     quips={
-        "idle": ["Bereit. Ganz entspannt.", "Was darf's sein?", "Ctrl+P – ich hör zu.",
-                 "Langsam ist auch eine Geschwindigkeit."],
-        "working": ["Ich mach ja schon…", "Gemächlich, aber gründlich.", "Ast für Ast…"],
-        "success": ["Erledigt!", "Geschafft – Zeit für ein Nickerchen.", "Läuft. Langsam, aber läuft."],
-        "error": ["Autsch. Details in der Ausgabe.", "Da hat's mich fast vom Ast gehauen.",
-                  "Hoppla – siehe Ausgabe."],
-        "sleep": ["zzz…", "Nur kurz die Augen zu…"],
-        "achievement": ['„{title}“ … wow. Langsam beeindruckt.', 'Eine Trophäe! Zeit für ein Nickerchen.',
-                        'Ich klatsche … gleich … gaaanz bald.', 'Verdient. Ganz ohne Hektik.'],
+        "idle": ["Ready. Totally relaxed.", "What will it be?", "Ctrl+P – I'm listening.",
+                 "Slow is a speed, too."],
+        "working": ["I'm on it already…", "Leisurely, but thorough.", "Branch by branch…"],
+        "success": ["All done!", "Made it – time for a nap.", "It works. Slowly, but it works."],
+        "error": ["Ouch. Details in the output.", "That nearly knocked me off my branch.",
+                  "Whoops – see the output."],
+        "sleep": ["zzz…", "Just closing my eyes for a moment…"],
+        "achievement": ["“{title}” … wow. Slowly impressed.", "A trophy! Time for a nap.",
+                        "I'll clap … soon … veeery soon.", "Well deserved. Without any rush."],
     },
     # selten: genüsslich einen Mojito schlürfen
-    special=Special(MOJITO, quip="Ahh … ein Mojito. Gaaanz langsam.", interval=0.45, repeats=1),
+    special=Special(MOJITO, quip="Ahh … a mojito. Veeery slowly.", interval=0.45, repeats=1),
     # nur mit eingeschalteten KI-Funktionen: Sprüche passend zum Lauf (feste quips bleiben Fallback)
-    persona=("Du bist ein gemütliches Faultier, das an einem Ast im Terminal hängt. Du bist freundlich, "
-             "tiefenentspannt und ein wenig verschlafen, nie hektisch, nie zynisch. Du dehnst gern Wörter "
-             "(„gaaanz“), magst Nickerchen, Blätter und Mojitos. Bei Fehlern tröstest du gelassen, bei "
-             "Erfolgen freust du dich langsam."),
+    persona=("You are a cosy sloth hanging from a branch in the terminal. You are friendly, deeply relaxed and a "
+             "little sleepy, never hectic, never cynical. You like to stretch words (“veeery”), and you like naps, "
+             "leaves and mojitos. When there are errors you comfort calmly, when there are successes you are "
+             "slowly delighted."),
 )
 
 # --------------------------------------------------------------------------- Themes
 
 plugin.add_theme_family(
     "faultier",
-    "Faultier",
+    "Sloth",
     dark=Theme(
         name="faultier",        # Name bleibt stabil (gespeicherte Theme-Wahl)
         primary="#9CCB7A",      # Moos
@@ -338,7 +341,7 @@ plugin.add_theme_family(
         error="#BF4336",
         dark=False,
     ),
-    dark_description="Waldnacht mit Moos und Creme.",
-    light_description="Sonniger Morgen am Ast – hoher Kontrast.",
+    dark_description="Forest night with moss and cream.",
+    light_description="Sunny morning on the branch – high contrast.",
     mascot=MASCOT,
 )

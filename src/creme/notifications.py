@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
+from creme.i18n import tr
 from creme.logs import get_logger
 from creme.runner import RunRecord
 
@@ -100,8 +101,8 @@ def outcome(record: RunRecord) -> str | None:
 
 def message_for(record: RunRecord, kind: str, plugin_name: str) -> tuple[str, str]:
     """(Titel, Text) der Benachrichtigung."""
-    mark, word = {"ok": ("✔", "Erledigt"), "warn": ("▲", "Fertig mit Warnungen"),
-                  "error": ("✖", "Fehler")}[kind]
+    mark, word = {"ok": ("✔", tr("Done")), "warn": ("▲", tr("Finished with warnings")),
+                  "error": ("✖", tr("Error"))}[kind]
     detail = ""
     if record.status == "error":
         detail = record.message
@@ -129,8 +130,8 @@ def _clean(text: str) -> str:
 def toast_xml(title: str, body: str, sticky: bool) -> str:
     lines = "".join(f"<text>{escape(part)}</text>" for part in (title, body))
     # „reminder“ bleibt nur stehen, wenn die Meldung einen Knopf hat
-    actions = ('<actions><action activationType="system" arguments="dismiss" content="Schliessen"/></actions>'
-               if sticky else "")
+    actions = (f'<actions><action activationType="system" arguments="dismiss" content="{escape(tr("Close"))}"/>'
+               "</actions>" if sticky else "")
     attrs = 'scenario="reminder"' if sticky else 'duration="short"'
     return f'<toast {attrs}><visual><binding template="ToastGeneric">{lines}</binding></visual>{actions}</toast>'
 
@@ -179,8 +180,8 @@ def build_windows(title: str, body: str, sticky: bool) -> tuple[list[str], dict[
 def build_linux(title: str, body: str, kind: str, sticky: bool) -> list[str]:
     exe = shutil.which("notify-send")
     if exe is None:
-        raise NotifyError("notify-send fehlt. Unter Debian/Ubuntu das Paket libnotify-bin installieren, "
-                          "sonst libnotify.")
+        raise NotifyError(tr("notify-send is missing. On Debian/Ubuntu install the package libnotify-bin, "
+                             "otherwise libnotify."))
     icon = {"ok": "dialog-information", "warn": "dialog-warning", "error": "dialog-error"}[kind]
     mode = (["--urgency=critical", "--expire-time=0"] if sticky
             else ["--urgency=normal", f"--expire-time={SHORT_MS}", "--hint=int:transient:1"])
@@ -207,17 +208,17 @@ def send(title: str, body: str, kind: str = "ok", sticky: bool = False) -> None:
     elif sys.platform.startswith("linux"):
         args = build_linux(title, body, kind, sticky)
     else:
-        raise NotifyError("Benachrichtigungen gibt es nur unter Windows und Linux.")
+        raise NotifyError(tr("Notifications are only available on Windows and Linux."))
     try:
         code, stderr = _run(args, env)
     except subprocess.TimeoutExpired as exc:
-        raise NotifyError("Das System hat nicht rechtzeitig geantwortet.") from exc
+        raise NotifyError(tr("The system did not respond in time.")) from exc
     except OSError as exc:
-        raise NotifyError(f"{Path(args[0]).name} konnte nicht gestartet werden: {exc}") from exc
+        raise NotifyError(tr("{name} could not be started: {exc}", name=Path(args[0]).name, exc=exc)) from exc
     if code == EXIT_DISABLED and sys.platform == "win32":
-        raise NotifyError("In Windows ausgeschaltet (Einstellungen → System → Benachrichtigungen).")
+        raise NotifyError(tr("Switched off in Windows (Settings → System → Notifications)."))
     if code != 0:
-        raise NotifyError((stderr.splitlines() or [f"Exit-Code {code}"])[0])
+        raise NotifyError((stderr.splitlines() or [tr("Exit code {code}", code=code)])[0])
 
 
 def try_send(title: str, body: str, kind: str = "ok", sticky: bool = False) -> str | None:

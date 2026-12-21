@@ -27,9 +27,12 @@ import subprocess
 import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+from creme import i18n
+from creme.i18n import tr
 
 if TYPE_CHECKING:
     from textual.theme import Theme
@@ -121,14 +124,15 @@ class Param:
                 value = [str(i) for i in items]
                 unknown = [v for v in value if allowed is not None and v not in allowed]
                 if unknown:
-                    raise ValueError(f"„{self.label}“: unbekannte Auswahl {', '.join(unknown)}.")
+                    raise ValueError(tr("“{label}”: unknown choice {values}.",
+                                        label=self.label, values=', '.join(unknown)))
                 if self.required and not value:
-                    raise ValueError(f"„{self.label}“ braucht mindestens eine Auswahl.")
+                    raise ValueError(tr("“{label}” needs at least one choice.", label=self.label))
                 return value
             if raw in (None, ""):
                 return None  # Aufrufer setzt ggf. den Standardwert ein
             if allowed is not None and str(raw) not in allowed:
-                raise ValueError(f"„{self.label}“: ungültige Auswahl {raw!r}.")
+                raise ValueError(tr("“{label}”: invalid choice {raw!r}.", label=self.label, raw=raw))
             return str(raw)
         text = "" if raw is None else str(raw).strip()
         if not text:
@@ -139,8 +143,8 @@ class Param:
             if self.kind == "float":
                 return float(text.replace(",", "."))
         except ValueError:
-            kind = "ganze Zahl" if self.kind == "int" else "Zahl"
-            raise ValueError(f"„{self.label}“ muss eine {kind} sein.") from None
+            kind = tr("a whole number") if self.kind == "int" else tr("a number")
+            raise ValueError(tr("“{label}” must be {kind}.", label=self.label, kind=kind)) from None
         return text
 
 
@@ -193,50 +197,50 @@ class Setting:
             value = None if raw in (None, "") else str(raw)
             if value is None:
                 if self.required:
-                    raise ValueError(f"„{self.label}“: bitte eine Option wählen.")
+                    raise ValueError(tr("“{label}”: please choose an option.", label=self.label))
                 return None
             if value not in allowed:
-                raise ValueError(f"„{self.label}“: ungültige Auswahl {value!r}.")
+                raise ValueError(tr("“{label}”: invalid choice {value!r}.", label=self.label, value=value))
         elif self.kind == "multi":
             allowed = {v for v, _ in self.resolve_choices()}
             items = list(raw) if isinstance(raw, (list, tuple, set)) else ([] if not raw else [raw])
             value = [str(i) for i in items]
             unknown = [v for v in value if v not in allowed]
             if unknown:
-                raise ValueError(f"„{self.label}“: unbekannte Auswahl {', '.join(unknown)}.")
+                raise ValueError(tr("“{label}”: unknown choice {values}.", label=self.label, values=', '.join(unknown)))
             if self.required and not value:
-                raise ValueError(f"„{self.label}“ braucht mindestens eine Auswahl.")
+                raise ValueError(tr("“{label}” needs at least one choice.", label=self.label))
         elif self.kind == "list":
             items = raw if isinstance(raw, (list, tuple)) else str(raw or "").splitlines()
             value = [str(i).strip() for i in items if str(i).strip()]
             if self.required and not value:
-                raise ValueError(f"„{self.label}“ braucht mindestens einen Eintrag.")
+                raise ValueError(tr("“{label}” needs at least one entry.", label=self.label))
         else:
             text = "" if raw is None else str(raw).strip()
             if not text:
                 if self.required:
-                    raise ValueError(f"„{self.label}“ ist erforderlich.")
+                    raise ValueError(tr("“{label}” is required.", label=self.label))
                 return None
             if self.kind == "int":
                 try:
                     value = int(text)
                 except ValueError:
-                    raise ValueError(f"„{self.label}“ muss eine ganze Zahl sein.") from None
+                    raise ValueError(tr("“{label}” must be a whole number.", label=self.label)) from None
             elif self.kind == "float":
                 try:
                     value = float(text.replace(",", "."))
                 except ValueError:
-                    raise ValueError(f"„{self.label}“ muss eine Zahl sein.") from None
+                    raise ValueError(tr("“{label}” must be a number.", label=self.label)) from None
             elif self.kind == "path":
                 value = str(Path(text.strip('"')).expanduser())
                 if self.must_exist and not Path(value).exists():
-                    raise ValueError(f"„{self.label}“: Pfad existiert nicht: {value}")
+                    raise ValueError(tr("“{label}”: path does not exist: {value}", label=self.label, value=value))
             else:
                 value = text
         if self.validate is not None:
             problem = self.validate(value)
             if problem:
-                raise ValueError(f"„{self.label}“: {problem}")
+                raise ValueError(tr("“{label}”: {problem}", label=self.label, problem=problem))
         return value
 
 
@@ -337,7 +341,7 @@ def pixel_art(rows: Sequence[str], palette: dict[str, str], transparent: str = "
         rows.append(transparent * width)
     unknown = {c for r in rows for c in r if c != transparent and c not in palette}
     if unknown:
-        raise ValueError(f"Farben fehlen in der Palette: {''.join(sorted(unknown))}")
+        raise ValueError(tr("Colours missing from the palette: {colours}", colours=''.join(sorted(unknown))))
 
     lines: list[str] = []
     for top, bottom in zip(rows[0::2], rows[1::2]):
@@ -402,19 +406,34 @@ class Plugin:
         version: str = "0.1.0",
         default_config: dict[str, Any] | None = None,
         settings: Sequence[Setting] = (),
+        core: str = "",
+        translations: Path | dict[str, dict[str, str]] | None = None,
     ) -> None:
+        """``core`` (additiv ergänzt): cremetui-Version, an die das Plugin zuletzt angepasst wurde, z.B.
+        ``"2.0.0"``. Gibt es für neuere Versionen Migrationsanleitungen, bietet cremetui die Migration an.
+
+        ``translations`` (additiv ergänzt, optional): Sprachpakete des Plugins, entweder ein Ordner mit
+        ``<sprache>.json`` oder direkt ``{"de": {"English text": "Deutscher Text"}}``. Alle festen Texte
+        (Name, Titel, Beschreibungen, Labels, Sprüche …) übersetzt cremetui beim Laden, Texte zur
+        Laufzeit laufen über :meth:`t`. Ohne Übersetzung erscheint der Text, wie er im Code steht.
+        """
         if not ID_RE.match(id):
-            raise ValueError(f"Ungültige Plugin-ID {id!r} (erlaubt: a-z, 0-9, _ und -)")
+            raise ValueError(tr("Invalid plugin ID {id!r} (allowed: a-z, 0-9, _ and -)", id=id))
         self.id = id
         self.name = name
         self.description = description
         self.icon = icon
         self.version = version
+        self.core = core
+        self.translations = translations
+        self._catalog: dict[str, str] | None = None
+        self._localized = False
+        self._texts: list[str] = []
         self.default_config = default_config or {}
         self.settings: tuple[Setting, ...] = tuple(settings)
         keys = [st.key for st in self.settings]
         if len(keys) != len(set(keys)):
-            raise ValueError(f"Doppelte Einstellungs-Schlüssel in Plugin {id!r}")
+            raise ValueError(tr("Duplicate setting keys in plugin {id!r}", id=id))
         self.commands: list[Command] = []
         self.themes: list[ThemeSpec] = []
 
@@ -435,13 +454,13 @@ class Plugin:
         ``notifies`` beschreibt, was der Befehl über ``ctx.notify`` meldet (Pflicht, wenn er es nutzt).
         """
         if not ID_RE.match(id):
-            raise ValueError(f"Ungültige Befehls-ID {id!r} in Plugin {self.id!r}")
+            raise ValueError(tr("Invalid command ID {id!r} in plugin {plugin!r}", id=id, plugin=self.id))
         if any(c.id == id for c in self.commands):
-            raise ValueError(f"Befehl {id!r} ist in Plugin {self.id!r} doppelt definiert")
+            raise ValueError(tr("Command {id!r} is defined twice in plugin {plugin!r}", id=id, plugin=self.id))
 
         def decorator(fn: Handler) -> Handler:
             if not inspect.iscoroutinefunction(fn):
-                raise TypeError(f"Befehl {self.id}.{id} muss eine async-Funktion sein")
+                raise TypeError(tr("Command {plugin}.{command} must be an async function", plugin=self.id, command=id))
             self.commands.append(
                 Command(id, title, description, fn, tuple(params), tuple(aliases), hotkey, confirm, self,
                         notifies)
@@ -449,6 +468,69 @@ class Plugin:
             return fn
 
         return decorator
+
+    # ---- Sprache
+    def catalog(self, language: str) -> dict[str, str]:
+        """Sprachpaket des Plugins für eine Sprache (leer, wenn es keines gibt). Wirft nie."""
+        if isinstance(self.translations, dict):
+            return dict(self.translations.get(language) or {})
+        return i18n.load_catalog(Path(self.translations), language) if self.translations else {}
+
+    def t(self, text: str, /, **values: Any) -> str:
+        """Text in der eingestellten Sprache (additiv ergänzt). Platzhalter: ``plugin.t("{n} files", n=3)``."""
+        if self._catalog is None:
+            self._catalog = self.catalog(i18n.language())
+        return i18n.fill(text, self._catalog.get(text, text), values)
+
+    def localize(self) -> None:
+        """Übersetzt alle festen Texte an Ort und Stelle. Ruft der Kern beim Laden auf, wirkt nur einmal."""
+        if not self._localized:
+            self._localized = True
+            self._texts = self.fixed_texts()
+            self.map_texts(self.t)
+
+    def fixed_texts(self) -> list[str]:
+        """Alle festen Texte, wie sie im Code stehen (auch nach :meth:`localize`)."""
+        if self._texts:
+            return list(self._texts)
+        found: dict[str, None] = {}
+        self.map_texts(lambda text: found.setdefault(text, None) or text)
+        return list(found)
+
+    def map_texts(self, fn: Callable[[str], str]) -> None:
+        """Schickt jeden festen, sichtbaren Text durch ``fn`` (leere ausgenommen) und übernimmt das Ergebnis."""
+        def one(text: Any) -> Any:
+            return fn(text) if isinstance(text, str) and text else text
+
+        def choices(raw: Any) -> Any:
+            return raw if raw is None or callable(raw) else [(value, one(label)) for value, label in raw]
+
+        self.name, self.description = one(self.name), one(self.description)
+        self.settings = tuple(replace(st, label=one(st.label), description=one(st.description),
+                                      group=one(st.group), choices=choices(st.choices)) for st in self.settings)
+        for cmd in self.commands:
+            cmd.title, cmd.description = one(cmd.title), one(cmd.description)
+            cmd.confirm, cmd.notifies = one(cmd.confirm), one(cmd.notifies)
+            cmd.params = tuple(replace(p, label=one(p.label), description=one(p.description),
+                                       placeholder=one(p.placeholder), choices=choices(p.choices))
+                               for p in cmd.params)
+        mascots: dict[int, Mascot] = {}
+        for spec in self.themes:
+            label = one(spec.family_label)
+            if label and spec.label.startswith(spec.family_label):  # „Name (dunkel)“ aus add_theme_family
+                spec.label = label + spec.label[len(spec.family_label):]
+            else:
+                spec.label = one(spec.label)
+            spec.family_label, spec.description = label, one(spec.description)
+            if spec.mascot is not None:
+                mascots[id(spec.mascot)] = spec.mascot
+        for mascot in mascots.values():
+            mascot.quips = {state: [one(q) for q in quips] for state, quips in mascot.quips.items()}
+            mascot.frame_quips = {state: {i: one(q) for i, q in quips.items()}
+                                  for state, quips in mascot.frame_quips.items()}
+            mascot.persona = one(mascot.persona)
+            if mascot.special is not None:
+                mascot.special.quip = one(mascot.special.quip)
 
     @property
     def defaults(self) -> dict[str, Any]:
@@ -484,8 +566,8 @@ class Plugin:
     ) -> None:
         """Ein Theme mit dunkler und heller Variante registrieren (Pflicht für jedes Theme)."""
         if not ID_RE.match(family):
-            raise ValueError(f"Ungültige Theme-Familien-ID {family!r}")
-        for theme, variant, text in ((dark, "dunkel", dark_description), (light, "hell", light_description)):
+            raise ValueError(tr("Invalid theme family ID {family!r}", family=family))
+        for theme, variant, text in ((dark, tr("dark"), dark_description), (light, tr("light"), light_description)):
             self.themes.append(ThemeSpec(theme, f"{label} ({variant})", text or description, mascot,
                                          family=family, family_label=label))
 
@@ -619,8 +701,8 @@ def installed_agents() -> list[AgentInfo]:
     return find_agents()
 
 
-def agent_param(name: str = "agent", label: str = "Coding-Agent",
-                description: str = "Nur installierte Agents werden angezeigt.", *,
+def agent_param(name: str = "agent", label: str = tr("Coding agent"),
+                description: str = tr("Only installed agents are shown."), *,
                 resume: bool = False, prompt: bool = False) -> Param:
     """Fertiger Auswahl-Parameter mit den installierten Agents (additiv ergänzt).
 
@@ -633,7 +715,7 @@ def agent_param(name: str = "agent", label: str = "Coding-Agent",
         found = [a for a in installed_agents() if a.can_resume or not resume]
         if prompt:
             found.sort(key=lambda a: not a.can_prompt)
-            return [(a.id, a.name if a.can_prompt else f"{a.name} (Prompt über Zwischenablage)") for a in found]
+            return [(a.id, a.name if a.can_prompt else tr("{name} (prompt via clipboard)", name=a.name)) for a in found]
         return [(a.id, a.name) for a in found]
 
     def default(_config: dict[str, Any]) -> str | None:
@@ -675,6 +757,12 @@ class CommandContext:
         self._restart = restart
         self._notifier = notifier
 
+    # ---- Sprache
+    def t(self, text: str, /, **values: Any) -> str:
+        """Text in der eingestellten Sprache, kurz für ``plugin.t`` (additiv ergänzt)."""
+        plugin = self.command.plugin
+        return plugin.t(text, **values) if plugin else i18n.fill(text, text, values)
+
     # ---- KI (nur lesend)
     def ai_available(self) -> bool:
         """Darf dieses Plugin die KI fragen? (additiv ergänzt, optional, prüft keine Erreichbarkeit)
@@ -703,16 +791,16 @@ class CommandContext:
         eine Attrappe, die Anfragen stehen in ``CommandResult.ai_prompts``.
         """
         if self._ai is None:
-            raise CommandError("KI ist hier nicht verfügbar.", hint="Nur in der laufenden cremetui-App möglich.")
-        self.step("KI fragen …")
+            raise CommandError(tr("AI is not available here."), hint=tr("Only possible in the running cremetui app."))
+        self.step(tr("Asking the AI …"))
         answer = await self._ai.ask(str(prompt), system=system, max_tokens=max_tokens, local_only=local_only)
         return answer
 
     # ---- Coding-Agents
     def _launcher(self) -> AgentLauncher:
         if self._agents is None:
-            raise CommandError("Coding-Agents lassen sich hier nicht starten.",
-                               hint="Nur in der laufenden cremetui-App möglich.")
+            raise CommandError(tr("Coding agents cannot be started here."),
+                               hint=tr("Only possible in the running cremetui app."))
         return self._agents
 
     def find_agent(self, agent_id: str | None = None, *, resume: bool = False) -> AgentInfo:
@@ -745,16 +833,17 @@ class CommandContext:
         info = launcher.resolve(agent_id, resume=resume)
         folder = Path(cwd)
         if not folder.is_dir():
-            raise CommandError(f"Ordner nicht gefunden: {folder}")
-        self.step(f"{info.name} starten{' (letzte Session)' if resume else ''}")
+            raise CommandError(tr("Folder not found: {folder}", folder=folder))
+        self.step(tr("Starting {name} (last session)", name=info.name) if resume
+                  else tr("Starting {name}", name=info.name))
         result = launcher.launch(info, folder, prompt=prompt, resume=resume, title=title)
-        self.success(f"{info.name} läuft in einem neuen Terminal: {folder}")
+        self.success(tr("{name} is running in a new terminal: {folder}", name=info.name, folder=folder))
         if prompt and not result.prompt_passed:
             if await self.copy_to_clipboard(prompt):
-                self.warn(f"{info.name} nimmt keinen Start-Prompt an. Er liegt in der Zwischenablage: "
-                          "im Agent einfügen (Ctrl+V).")
+                self.warn(tr("{name} does not accept a start prompt. It is in the clipboard: paste it in the agent "
+                             "(Ctrl+V).", name=info.name))
             else:
-                self.warn(f"{info.name} nimmt keinen Start-Prompt an. Bitte von Hand eingeben:")
+                self.warn(tr("{name} does not accept a start prompt. Please enter it by hand:", name=info.name))
                 self.out(prompt)
         return result
 
@@ -771,12 +860,12 @@ class CommandContext:
         ``creme.testing.run_command`` liefert es den Wert des Parameters ``updates``.
         """
         if self._updates is None:
-            return UpdateStatus(reason="Update-Prüfung ist hier nicht verfügbar.",
-                                hint="Nur in der laufenden cremetui-App möglich.")
+            return UpdateStatus(reason=tr("The update check is not available here."),
+                                hint=tr("Only possible in the running cremetui app."))
         try:
             return await self._updates()
         except Exception as exc:  # noqa: BLE001 – Update-Prüfung ist nie ein Grund für einen Absturz
-            return UpdateStatus(reason=f"Update-Prüfung fehlgeschlagen: {exc}", hint="Details in creme.log.")
+            return UpdateStatus(reason=tr("Update check failed: {exc}", exc=exc), hint=tr("Details in creme.log."))
 
     # ---- Neustart
     def request_restart(self) -> None:
@@ -788,7 +877,8 @@ class CommandContext:
         ``CommandResult.restart``.
         """
         if self._restart is None:
-            raise CommandError("Neustart ist hier nicht möglich.", hint="Nur in der laufenden cremetui-App möglich.")
+            raise CommandError(tr("Restarting is not possible here."),
+                               hint=tr("Only possible in the running cremetui app."))
         self._restart()
 
     # ---- Benachrichtigung des Betriebssystems
@@ -804,10 +894,10 @@ class CommandContext:
         die Meldungen in ``CommandResult.notifications``.
         """
         if not self.command.notifies:
-            raise CommandError(f"Befehl „{self.command.title}“ ist nicht für Benachrichtigungen angemeldet.",
-                               hint="Im Plugin @plugin.command(..., notifies=\"Was gemeldet wird\") ergänzen.")
+            raise CommandError(tr("Command “{title}” is not registered for notifications.", title=self.command.title),
+                               hint=tr('Add @plugin.command(..., notifies="What is reported") in the plugin.'))
         if kind not in ("info", "warn", "error"):
-            raise CommandError(f"Unbekannte Art der Benachrichtigung: {kind!r}", hint="info, warn oder error.")
+            raise CommandError(tr("Unknown kind of notification: {kind!r}", kind=kind), hint=tr("info, warn or error."))
         if self._notifier is None:
             return False
         try:
@@ -872,7 +962,7 @@ class CommandContext:
         exe = shutil.which(args[0])
         if exe is None:
             raise CommandError(
-                f"Programm nicht gefunden: {args[0]}", hint="Ist es installiert und im PATH?"
+                tr("Program not found: {program}", program=args[0]), hint=tr("Is it installed and in PATH?")
             )
         if not quiet:
             self._sink("cmd", " ".join(_quote(a) for a in args))
@@ -895,7 +985,7 @@ class CommandContext:
                 **kwargs,
             )
         except OSError as exc:
-            raise CommandError(f"{args[0]} konnte nicht gestartet werden: {exc}") from exc
+            raise CommandError(tr("{program} could not be started: {exc}", program=args[0], exc=exc)) from exc
 
         out_lines: list[str] = []
         err_lines: list[str] = []
@@ -926,7 +1016,8 @@ class CommandContext:
             except (TimeoutError, asyncio.CancelledError):
                 pass
             if isinstance(exc, TimeoutError):
-                raise CommandError(f"Zeitüberschreitung nach {timeout:.0f}s: {args[0]}") from None
+                raise CommandError(tr("Timed out after {timeout:.0f}s: {program}", timeout=timeout,
+                                      program=args[0])) from None
             raise
 
         result = ProcessResult(
@@ -934,7 +1025,8 @@ class CommandContext:
             time.monotonic() - start,
         )
         if check and not result.ok:
-            raise CommandError(f"„{' '.join(args[:3])}“ fehlgeschlagen (Exit-Code {result.returncode})")
+            raise CommandError(tr("“{command}” failed (exit code {code})",
+                                  command=' '.join(args[:3]), code=result.returncode))
         return result
 
 
@@ -960,4 +1052,4 @@ def open_path(target: str | Path) -> None:
         else:
             subprocess.Popen(["xdg-open", target])
     except OSError as exc:
-        raise CommandError(f"Konnte nicht geöffnet werden: {target} ({exc})") from exc
+        raise CommandError(tr("Could not be opened: {target} ({exc})", target=target, exc=exc)) from exc

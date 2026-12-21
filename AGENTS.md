@@ -16,7 +16,9 @@ Bei Zielkonflikten gilt diese Reihenfolge:
 2. **Bedienbarkeit & Übersicht**: Jeder Befehl ist auffindbar, beschrieben und verständlich.
 3. **Optik & Animation**: Erwünscht, aber nie auf Kosten von 1. und 2.
 
-UI-Texte sind **Deutsch mit Schweizer Schreibweise** (`ss` statt `ß`: „schliessen“, „grösser“).
+UI-Texte stehen im Code auf **Englisch** und kommen über Sprachpakete in andere Sprachen (Abschnitt 7c). Deutsch
+in **Schweizer Schreibweise** (`ss` statt `ß`: „schliessen“, „grösser“). Kommentare, Log-Meldungen, Commits und
+diese Datei bleiben deutsch.
 
 ## 2. Architektur
 
@@ -36,6 +38,9 @@ src/creme/
   schedule.py     Trigger: Cron, triggers.json, Sperre für mehrere Fenster (UI: ui/triggers.py, Ablauf: app.py)
   testing.py      check_plugin / check_registry (Vertragsprüfung), run_command (Tests ohne UI)
   registry.py     Plugin-Erkennung: eingebaut, Entry-Points "creme.plugins", Benutzer-Ordner
+  i18n.py         Sprachen: tr()/trn(), Sprachpakete locales/<code>.json (englischer Text → Übersetzung)
+  migration.py    Breaking Changes: offene Anleitungen finden, Befehl „Breaking Changes migrieren“ (Abschnitt 7d)
+  guides/         user_plugins.md (Leitfaden im Plugin-Ordner), migrations/<version>.md (Migrationsanleitungen)
   runner.py       Ausführung, Fehler-Abfang, Logging jeder Ausgabezeile, Verlauf
   settings.py     settings.json (Plugin-Einstellungen, atomar geschrieben)
   config.py       config.toml (App-Einstellungen: Theme, Animationen, deaktivierte Plugins, Hotkeys)
@@ -44,7 +49,8 @@ src/creme/
   ui/             Widgets, Dialoge, Command-Palette-Provider, Tab „Achievements“ (trophies.py)
   achievements/   Achievement-System: engine.py (Ereignisse, Regeln, Speicherung), icons.py
                   (Pixelbilder), catalog.py (alle Achievements). Siehe Abschnitt 7a.
-  plugins/        eingebaute Plugins (jedes Modul mit `plugin = Plugin(...)` wird geladen)
+  plugins/        eingebaute Plugins (jedes Modul mit `plugin = Plugin(...)` wird geladen),
+                  Sprachpakete in plugins/locales/<id>/<code>.json
 tests/            pytest-Suite inkl. UI-Pilot-Tests und SVG-Snapshots
 ```
 
@@ -129,6 +135,11 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
     ausführen, öffnet das Plugin einen Coding-Agent mit `ctx.launch_agent(…, prompt=…)` (Vorbild:
     `plugins/werkstatt.py`, „Problem analysieren“ in `plugins/system.py`). Dort sieht und
     bestätigt der Nutzer jeden Schritt. Das hat sich bewährt und bleibt der einzige Weg.
+14. **Sprachen:** Alle sichtbaren Texte englisch schreiben und `translations=` mit `de.json` mitliefern. Feste
+    Texte (Titel, Beschreibungen, Labels, Sprüche …) übersetzt der Kern beim Laden, Texte zur Laufzeit laufen
+    über `plugin.t("Folder is missing: {folder}", folder=folder)` bzw. `ctx.t(…)`, nie als f-String. Der Test
+    `missing_translations(plugin, "de") == []` (aus `creme.testing`) prüft die Vollständigkeit.
+    **Kern-Version:** `core="X.Y.Z"` nennt die cremetui-Version, an die das Plugin angepasst ist (Abschnitt 7d).
 
 ## 4. Vorgehen: neues Funktions-Plugin
 
@@ -142,10 +153,13 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
 
    ```python
    """<Name> – <ein Satz zum Zweck>."""
+   from pathlib import Path
+
    from creme.api import CommandContext, CommandError, Param, Plugin, Setting
 
    plugin = Plugin(id="<id>", name="<Name>", description="<Zweck>", icon="<1 schmales Zeichen>",
-                   version="1.0.0", settings=[...])
+                   version="1.0.0", settings=[...], core="<aktuelle cremetui-Version>",
+                   translations=Path(__file__).parent / "locales" / "<id>")  # de.json: {"English": "Deutsch"}
 
    @plugin.command("<cmd>", "<Titel>", "<Beschreibung inkl. Nebenwirkungen>.", aliases=[...], params=[...])
    async def cmd(ctx: CommandContext) -> None:
@@ -231,6 +245,9 @@ Eine Änderung ist erst fertig, wenn **alles** davon erfüllt ist:
     **jeden** `CommandError`-Pfad und die Validierung jeder Einstellung.
   - Seiteneffekte nach aussen (`open_path`, `subprocess.Popen`, Netzwerk) mit `monkeypatch` ersetzen,
     oder temporäre Ressourcen verwenden (siehe Fixture `repos` in `tests/conftest.py`).
+- **Sprache der Tests:** `tests/conftest.py` setzt `CREME_LANGUAGE=de`. Die Tests prüfen also die deutsche
+  Oberfläche und damit zugleich das Sprachpaket. `tests/test_i18n.py` meldet fehlende und überzählige
+  Übersetzungen, abweichende Platzhalter und deutsche Reste in der englischen Oberfläche.
 - **UI-Änderung:** Pilot-Test in `tests/test_app.py` bzw. `tests/test_ui_details.py`. Fixture `make_app`
   verwenden (deterministisch: keine Animationen, feste Uhr, feste Sprüche).
 - **Snapshots** (`tests/test_snapshots.py`): Bei *gewollten* optischen Änderungen
@@ -244,6 +261,8 @@ Eine Änderung ist erst fertig, wenn **alles** davon erfüllt ist:
   Nur **additiv** erweitern: neue optionale Parameter mit Default, keine Umbenennungen, keine
   geänderten Signaturen. Wenn etwas unvermeidbar bricht, alte Form weiter unterstützen und das
   in `api.py` dokumentieren.
+- Bei **jeder** Änderung am Kern prüfen, ob sie für Plugins, Einstellungen oder Daten ein Breaking Change ist.
+  Wenn ja: Migrationsanleitung mitliefern (Abschnitt 7d).
 - Neue Plugin-Fähigkeiten in `creme.testing.check_plugin` mitprüfen und den Leitfaden
   aktualisieren (diese Datei sowie `src/creme/guides/user_plugins.md`).
 - Einstellungen mit vielen Feldern in Tabs gliedern: `Setting(..., group="Name")`. Hat ein Plugin
@@ -308,7 +327,7 @@ Gilt für Arbeiten am **Kern**, nicht für Plugins und Themes (die haben ihre ei
 1. **Abwägen**, ob sich eine neue Version lohnt, und wenn ja, welche:
    - **Patch** (1.0.x): Fehlerbehebungen und kleine Korrekturen ohne neue Funktion.
    - **Minor** (1.x.0): neue Funktionen, spürbar andere Bedienung, additive Erweiterungen von `creme.api`.
-   - **Major** (x.0.0): Brüche, z.B. bei `creme.api`, Einstellungen oder Daten, oder ein grosser Umbau.
+   - **Major** (x.0.0), immer mit Migrationsanleitung (Abschnitt 7d): Brüche, z.B. bei `creme.api`, Einstellungen oder Daten, oder ein grosser Umbau.
    - Keine neue Version: Änderungen ohne Wirkung für den Nutzer (Doku, Tests, interne Aufräumarbeiten).
 2. **Zuerst den Nutzer fragen**, ob in diesem Rutsch noch weitere Änderungen mitkommen, und dabei die
    passende Stufe vorschlagen. Kommt noch mehr, mit dem Erhöhen warten.
@@ -318,6 +337,33 @@ Gilt für Arbeiten am **Kern**, nicht für Plugins und Themes (die haben ihre ei
    Branch pushen (`git push origin main vX.Y.Z`; `--atomic` kann Azure DevOps nicht).
 5. Ein Commit, der **nur die Version erhöht**, braucht keinen Testlauf (Ausnahme zu Abschnitt 6). Die
    Änderungen davor müssen wie immer geprüft sein.
+
+## 7c. Sprachen
+
+- Kern: `tr("Text with {name}", name=…)`, Ein-/Mehrzahl `trn("{n} file", "{n} files", n)` aus `creme.i18n`. Der
+  englische Text ist der Schlüssel, deshalb fester Text und **keine f-Strings**. Deutsch in `locales/de.json`
+  nachtragen (sortiert). Im Achievement-Katalog übersetzt `ach()` selbst.
+- Die Sprache steht unter „Einstellungen: Darstellung“ (Standard: Englisch) und gilt nach einem Neustart, weil viele
+  Texte schon beim Import entstehen. `CREME_LANGUAGE` hat Vorrang.
+- Nie auf übersetzte Texte prüfen (`if status == "bereit"`), sondern auf IDs oder Werte. Datumsformate sind auch Texte
+  (`tr("%Y-%m-%d")`).
+- Neue Sprache: `locales/<code>.json` mit `"@language"` (Name der Sprache) anlegen, dazu optional
+  `plugins/locales/<id>/<code>.json`.
+
+## 7d. Breaking Changes & Migrationsanleitungen
+
+- **Bei jeder Änderung daran denken:** Bricht etwas für Plugins, die nicht in diesem Repo liegen (API, Verhalten,
+  Meldungen, auf die Tests prüfen, Ordner, Datenformate)? Zuerst nach einem rückwärtskompatiblen Weg suchen.
+- Geht es nicht ohne Bruch: `src/creme/guides/migrations/<version>.md` mitliefern, mit der Version, in der er erscheint
+  (in der Regel ein Major). Die Anleitung ist **englisch und für Coding-Agents** geschrieben: was sich ändert, was
+  gleich bleibt, Schritte pro Plugin mit Vorher/Nachher, Prüfung, zum Schluss `core="<version>"` setzen. Vorlage: `2.0.0.md`.
+- **Abgehakt wird im Plugin**, mit `Plugin(core="<version>")`. Offen ist eine Anleitung, solange ein eigenes Plugin
+  eine ältere oder keine Angabe hat. Einen lokalen Versionsverlauf braucht es deshalb nicht: Frisch installierte
+  Clients haben nichts Altes, und migrierte Plugin-Repos bringen den Haken auf andere Geräte mit.
+- Ist etwas offen, steht „Breaking Changes migrieren“ zuoberst in der Befehlsliste (öffnet einen Coding-Agent), und
+  nach dem Start fragt ein Dialog. Ein „Nein“ gilt für diese Version (`migration_declined` in `state.json`).
+- Eingebaute Plugins gleich mitmigrieren und ihr `core` erhöhen (`tests/test_migration.py` wacht darüber).
+- Ändert sich nur etwas für den Nutzer (Bedienung, Daten), gehört die Umstellung in den Kern, nicht in eine Anleitung.
 
 ## 8. Befehle
 

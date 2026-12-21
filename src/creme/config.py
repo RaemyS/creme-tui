@@ -9,41 +9,42 @@ from pathlib import Path
 from typing import Any
 
 from creme import paths
+from creme.i18n import tr
 from creme.logs import get_logger
 
 log = get_logger("config")
 
-TEMPLATE = """\
-# cremetui – Konfiguration
-# Änderungen werden beim nächsten Start übernommen.
+TEMPLATE = tr("""\
+# cremetui – configuration
+# Changes take effect on the next start.
 
-# Aktives Theme (siehe Befehl "Theme wechseln", Ctrl+T)
+# Active theme (see command "Change theme", Ctrl+T)
 theme = "faultier"
 
-# Kleine Animationen (Maskottchen, Logo). false = ruhige Oberfläche.
+# Small animations (mascot, logo). false = calm interface.
 animations = true
 
-# Animierter Startbildschirm (ca. 6 s, jede Taste überspringt). Standard: wie "animations".
+# Animated start screen (about 6 s, any key skips it). Default: same as "animations".
 # splash = false
 
-# Beim Start im Hintergrund prüfen, ob origin/main neuer ist (nur bei Installation aus git).
-# Dann erscheint oben in der Befehlsliste „cremetui aktualisieren“.
+# Check in the background on start whether origin/main is newer (only when installed from git).
+# If so, “Update cremetui” appears at the top of the command list.
 [update]
 check = true
 
 [plugins]
-# Plugin-IDs, die nicht geladen werden sollen, z.B. ["system"]
+# Plugin IDs that should not be loaded, e.g. ["system"]
 disabled = []
 
-# Tastenkürzel überschreiben: "<plugin>.<befehl>" = "<taste>"  (leer = keins)
+# Override keyboard shortcuts: "<plugin>.<command>" = "<key>"  (empty = none)
 [hotkeys]
 # "obsidian.pull" = "f5"
 
-# Plugin-Einstellungen bitte über cremetui selbst setzen (Ctrl+E bzw. Erstkonfiguration).
-# Sie liegen in settings.json. Optional können hier Werte vorbelegt werden:
+# Please change plugin settings in cremetui itself (Ctrl+E or the first-run setup).
+# They are stored in settings.json. Optionally, values can be preset here:
 # [plugins.obsidian]
 # repo_path = 'C:\\Projects\\git\\Obsidian\\Notes'
-"""
+""")
 
 
 @dataclass
@@ -97,10 +98,10 @@ def load_config(path: Path | None = None) -> Config:
             log.info("Standard-Konfiguration angelegt: %s", path)
         except OSError as exc:
             log.warning("Konfiguration konnte nicht angelegt werden: %s", exc)
-            return Config(path=path, error=f"Konfiguration nicht anlegbar: {exc}")
+            return Config(path=path, error=tr("Configuration cannot be created: {exc}", exc=exc))
     try:
         with open(path, "rb") as fh:
             return Config(tomllib.load(fh), path)
     except (OSError, tomllib.TOMLDecodeError) as exc:
         log.error("Konfiguration fehlerhaft (%s): %s", path, exc)
-        return Config(path=path, error=f"config.toml fehlerhaft – Defaults aktiv: {exc}")
+        return Config(path=path, error=tr("config.toml is faulty – using defaults: {exc}", exc=exc))

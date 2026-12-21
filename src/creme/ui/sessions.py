@@ -21,6 +21,7 @@ from textual.reactive import reactive
 from textual.widgets import Button, DataTable, Markdown, Static, Tab, TabbedContent, TabPane
 
 from creme.api import Mascot
+from creme.i18n import tr
 from creme.schedule import Trigger
 from creme.ui.notify import NotifyPanel
 from creme.ui.triggers import TriggerPanel
@@ -42,7 +43,7 @@ class RunButton(Button):
     can_focus = False
 
     def __init__(self) -> None:
-        super().__init__("► Ausführen", id="run-button", variant="success")
+        super().__init__(tr("► Run"), id="run-button", variant="success")
 
 
 class SessionView(Horizontal):
@@ -60,13 +61,13 @@ class SessionView(Horizontal):
         self.closing = False
         self.trigger: Trigger | None = None  # zuletzt hier gelaufen; gleiche Aktion → gleiche Session
         self.title = ""                  # zuletzt gestarteter Befehl
-        self.status = "bereit"           # Statuszeile, wenn diese Session aktiv ist
+        self.status = tr("ready")         # Statuszeile, wenn diese Session aktiv ist
         self.status_busy = False
         self.outcome: str | None = None  # Ergebnis, das im Hintergrund fertig wurde (noch ungesehen)
 
     def compose(self) -> ComposeResult:
         with Vertical(id="sidebar"):
-            yield Static("BEFEHLE", classes="section-title")
+            yield Static(tr("COMMANDS"), classes="section-title")
             yield CommandMenu()
             yield MascotView(self.mascot, animations=self.animations)
         with Vertical(id="main"):
@@ -74,17 +75,17 @@ class SessionView(Horizontal):
                 yield Static(id="detail")
                 yield RunButton()
             with TabbedContent(id="tabs"):
-                with TabPane("Ausgabe", id="tab-output"):
+                with TabPane(tr("Output"), id="tab-output"):
                     yield OutputView()
-                with TabPane("Verlauf", id="tab-history"):
+                with TabPane(tr("History"), id="tab-history"):
                     yield DataTable(id="history", cursor_type="row", zebra_stripes=True)
-                with TabPane("Trigger", id="tab-triggers"):
+                with TabPane(tr("Triggers"), id="tab-triggers"):
                     yield TriggerPanel()
-                with TabPane("Meldungen", id="tab-notifications"):
+                with TabPane(tr("Notifications"), id="tab-notifications"):
                     yield NotifyPanel()
-                with TabPane("Plugins", id="tab-plugins"):
+                with TabPane(tr("Plugins"), id="tab-plugins"):
                     yield Markdown(id="plugins-info")
-                with TabPane("Achievements", id="tab-trophies"):
+                with TabPane(tr("Achievements"), id="tab-trophies"):
                     yield TrophyCase()
 
     def follow_tab_widths(self) -> None:
@@ -108,11 +109,11 @@ class SessionView(Horizontal):
     def _sync_run_button(self) -> None:
         for button in self.query(RunButton):  # leer, solange die Session auf- oder abgebaut wird
             button.disabled = self.busy or not self.runnable
-            button.label = "… läuft" if self.busy else "► Ausführen"
+            button.label = tr("… running") if self.busy else tr("► Run")
 
     def label(self, position: int, tick: int = 0) -> str:
         """Tab-Beschriftung, z.B. ``2 ⠹ Notes holen`` oder ``1 ✔ Status``."""
-        title = self.title or "Neue Session"
+        title = self.title or tr("New session")
         if len(title) > TITLE_WIDTH:
             title = title[: TITLE_WIDTH - 1] + "…"
         if self.busy:

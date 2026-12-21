@@ -17,6 +17,7 @@ from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Input, Label, RadioButton, RadioSet, Static
 
+from creme.i18n import tr
 from creme.schedule import CRON, EXIT, PRESETS, START, Cron, Trigger, describe_cron, format_time, normalize
 
 PREVIEW_RUNS = 3
@@ -26,15 +27,15 @@ class TriggerPanel(Vertical):
     """Trigger des gewählten Befehls, mit ``F`` die Trigger aller Befehle."""
 
     BINDINGS = [
-        Binding("n", "ask('new')", "Neuer Trigger"),
-        Binding("e", "ask('edit')", "Bearbeiten"),
-        Binding("space", "ask('toggle')", "Ein/Aus"),
-        Binding("r", "ask('run')", "Jetzt ausführen", show=False),
-        Binding("delete", "ask('delete')", "Löschen"),
-        Binding("f", "show_all", "Alle/Gewählte"),
+        Binding("n", "ask('new')", tr("New trigger")),
+        Binding("e", "ask('edit')", tr("Edit")),
+        Binding("space", "ask('toggle')", tr("On/off")),
+        Binding("r", "ask('run')", tr("Run now"), show=False),
+        Binding("delete", "ask('delete')", tr("Delete")),
+        Binding("f", "show_all", tr("All/selected")),
     ]
 
-    COLUMNS = ("Aktiv", "Aktion", "Auslöser", "Nächster Lauf")
+    COLUMNS = (tr("Active"), tr("Action"), tr("Trigger"), tr("Next run"))
 
     class Requested(Message):
         """Nutzer möchte etwas tun: ``new``, ``edit``, ``toggle``, ``run`` oder ``delete``."""
@@ -52,8 +53,8 @@ class TriggerPanel(Vertical):
     def compose(self) -> ComposeResult:
         yield Static(id="trigger-head")
         with Horizontal(id="trigger-buttons"):
-            for what, label in (("new", "+ Neu"), ("edit", "Bearbeiten"), ("toggle", "Ein/Aus"),
-                                ("run", "Jetzt"), ("delete", "Löschen"), ("all", "Alle")):
+            for what, label in (("new", tr("+ New")), ("edit", tr("Edit")), ("toggle", tr("On/off")),
+                                ("run", tr("Now")), ("delete", tr("Delete")), ("all", tr("All"))):
                 yield Button(label, id=f"trigger-{what}", compact=True,
                              variant="primary" if what == "new" else "default")
         yield DataTable(id="trigger-table", cursor_type="row", zebra_stripes=True)
@@ -79,15 +80,16 @@ class TriggerPanel(Vertical):
         if ids:
             table.move_cursor(row=ids.index(keep) if keep in ids else min(cursor, len(ids) - 1))
         if self.all_commands:
-            head = f"Alle Trigger ({total})"
+            head = tr("All triggers ({total})", total=total)
         elif command_title:
-            head = f"Trigger für „{command_title}“ ({len(triggers)} von insgesamt {total})"
+            head = tr("Triggers for “{command_title}” ({count} of {total} in total)",
+                      command_title=command_title, count=len(triggers), total=total)
         else:
-            head = f"Links eine Aktion wählen, um Trigger anzulegen (insgesamt {total})"
-        hint = note or "Zeitpläne laufen, solange cremetui offen ist."
+            head = tr("Select an action on the left to create triggers ({total} in total)", total=total)
+        hint = note or tr("Schedules run as long as cremetui is open.")
         self.query_one("#trigger-head", Static).update(Text.assemble((head, "bold"), "\n", (hint, "dim")))
         self.query_one("#trigger-new", Button).disabled = command_title is None
-        self.query_one("#trigger-all", Button).label = "Gewählte" if self.all_commands else "Alle"
+        self.query_one("#trigger-all", Button).label = tr("Selected") if self.all_commands else tr("All")
         for what in ("edit", "toggle", "run", "delete"):
             self.query_one(f"#trigger-{what}", Button).disabled = not triggers
 
@@ -123,8 +125,8 @@ class TriggerDialog(ModalScreen[Trigger | None]):
     """Wann soll der Befehl laufen? Vorlage wählen oder Cron-Ausdruck eingeben."""
 
     BINDINGS = [
-        Binding("escape", "cancel", "Abbrechen"),
-        Binding("ctrl+s", "save", "Speichern", priority=True),
+        Binding("escape", "cancel", tr("Cancel")),
+        Binding("ctrl+s", "save", tr("Save"), priority=True),
     ]
 
     CUSTOM = "custom"
@@ -138,9 +140,9 @@ class TriggerDialog(ModalScreen[Trigger | None]):
         self.has_params = has_params
         # (Wert, Text): Wert ist ein Cron-Ausdruck, START, EXIT oder CUSTOM
         self.options = [(cron, label) for label, cron in PRESETS] + [
-            (self.CUSTOM, "Eigener Zeitplan (Cron)"),
-            (START, "Beim Starten von cremetui"),
-            (EXIT, "Beim Beenden von cremetui"),
+            (self.CUSTOM, tr("Custom schedule (cron)")),
+            (START, tr("When cremetui starts")),
+            (EXIT, tr("When cremetui quits")),
         ]
 
     def _option_for(self, kind: str, cron: str) -> str:
@@ -151,23 +153,23 @@ class TriggerDialog(ModalScreen[Trigger | None]):
     def compose(self) -> ComposeResult:
         chosen = self._option_for(self.trigger.kind, self.trigger.cron)
         with Vertical(classes="dialog settings"):
-            yield Label(f"Trigger · {self.title_text}", classes="dialog-title")
+            yield Label(tr("Trigger · {title}", title=self.title_text), classes="dialog-title")
             with VerticalScroll(classes="settings-fields"):
-                yield Label("Wann ausführen?", classes="field-label")
+                yield Label(tr("When should it run?"), classes="field-label")
                 yield RadioSet(*(RadioButton(label, value=value == chosen) for value, label in self.options),
                                id="trigger-when")
-                yield Label("Cron-Ausdruck", classes="field-label")
+                yield Label(tr("Cron expression"), classes="field-label")
                 yield Input(self.trigger.cron, id="trigger-cron", placeholder="z.B. */30 8-17 * * 1-5",
                             disabled=self.trigger.kind != CRON)
-                yield Static("Minute Stunde Tag Monat Wochentag (0 oder 7 = Sonntag). Beispiel: "
-                             "„*/30 8-17 * * 1-5“ = werktags von 8 bis 17:30 Uhr halbstündlich.",
+                yield Static(tr("Minute hour day month weekday (0 or 7 = Sunday). Example: “*/30 8-17 * * 1-5” = "
+                                "every half hour from 8:00 to 17:30 on weekdays."),
                              classes="field-hint")
                 yield Static(id="trigger-preview", classes="field-hint")
                 yield Static(id="trigger-error", classes="field-error")
             with Horizontal(classes="dialog-buttons"):
-                yield Button("Weiter zu den Parametern" if self.has_params else "Speichern (Ctrl+S)",
+                yield Button(tr("Continue to the parameters") if self.has_params else tr("Save (Ctrl+S)"),
                              variant="primary", id="save")
-                yield Button("Abbrechen", id="cancel")
+                yield Button(tr("Cancel"), id="cancel")
 
     def on_mount(self) -> None:
         self._preview()
@@ -189,15 +191,15 @@ class TriggerDialog(ModalScreen[Trigger | None]):
         try:
             trigger = self._current()
             if trigger.kind == START:
-                text = "Läuft jedes Mal, wenn cremetui gestartet ist (auch nach einem Neustart)."
+                text = tr("Runs every time cremetui has started (also after a restart).")
             elif trigger.kind == EXIT:
-                text = ("cremetui wartet mit dem Beenden, bis die Aktion fertig ist. Nochmals Ctrl+Q beendet "
-                        "sofort. Wird nur das Terminalfenster geschlossen, läuft sie nicht.")
+                text = (tr("cremetui waits for the action to finish before quitting. Ctrl+Q again quits "
+                           "immediately. If only the terminal window is closed, the action does not run."))
             else:
                 cron, when, runs = Cron.parse(trigger.cron), self.now(), []
                 while len(runs) < PREVIEW_RUNS and (when := cron.next_after(when)) is not None:
                     runs.append(format_time(when))
-                text = f"{describe_cron(trigger.cron)} · nächste Läufe: {', '.join(runs)}"
+                text = tr("{schedule} · next runs: {runs}", schedule=describe_cron(trigger.cron), runs=', '.join(runs))
         except ValueError as exc:
             error = str(exc)
         self.query_one("#trigger-preview", Static).update(Text(text))

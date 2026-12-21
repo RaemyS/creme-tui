@@ -27,6 +27,7 @@ from typing import Any
 from creme import paths
 from creme.api import Command, Plugin, ThemeSpec
 from creme.config import Config
+from creme.i18n import tr
 from creme.logs import get_logger
 from creme.settings import SettingsStore
 from creme.themes import validate_families
@@ -40,6 +41,7 @@ class LoadError:
     source: str
     message: str
     details: str = ""
+    path: Path | None = None  # Datei bzw. Ordner eines eigenen Plugins
 
 
 @dataclass
@@ -48,6 +50,8 @@ class LoadedPlugin:
     source: str
     config: dict[str, Any]  # wirksame Werte: Defaults < config.toml < settings.json
     toml: dict[str, Any] = field(default_factory=dict)
+    path: Path | None = None  # Datei bzw. Ordner eines eigenen Plugins
+    external: bool = False    # nicht mit cremetui ausgeliefert (eigenes Plugin oder Paket)
 
 
 @dataclass
@@ -84,33 +88,36 @@ class Registry:
         loaded = self.plugins.get(command.plugin.id)
         return loaded.config if loaded else dict(command.plugin.defaults)
 
-    def add(self, plugin: Plugin, source: str, config: Config) -> None:
+    def add(self, plugin: Plugin, source: str, config: Config, path: Path | None = None,
+            external: bool = False) -> None:
         if plugin.id in config.disabled_plugins:
             self.skipped.append(plugin.id)
             log.info("Plugin %s deaktiviert (config)", plugin.id)
             return
         if plugin.id in self.plugins:
             raise ValueError(
-                f"Plugin-ID {plugin.id!r} bereits geladen aus {self.plugins[plugin.id].source}"
+                tr("Plugin ID {id!r} already loaded from {source}",
+                   id=plugin.id, source=self.plugins[plugin.id].source)
             )
         theme_names = [t.name for t in plugin.themes]
         clash = [n for n in theme_names if n in self.themes]
         if clash:
-            raise ValueError(f"Theme-Name(n) bereits vergeben: {', '.join(clash)}")
+            raise ValueError(tr("Theme name(s) already taken: {names}", names=', '.join(clash)))
 
+        plugin.localize()
         # Nur vollständige Theme-Familien (hell + dunkel) werden registriert. Unvollständige
         # werden gemeldet, die übrigen Bestandteile des Plugins bleiben nutzbar.
         valid_themes, theme_problems = validate_families(plugin.themes)
         known_families = {s.family for s in self.themes.values()}
         for family in {s.family for s in valid_themes} & known_families:
-            theme_problems.append(f"Theme-Familie {family!r} ist bereits von einem anderen Plugin belegt.")
+            theme_problems.append(tr("Theme family {family!r} is already taken by another plugin.", family=family))
             valid_themes = [s for s in valid_themes if s.family != family]
         for message in theme_problems:
             log.error("Plugin %s (%s): %s", plugin.id, source, message)
             self.errors.append(LoadError(f"{source} (Theme)", message))
 
         toml = config.plugin_config(plugin.id, {})
-        self.plugins[plugin.id] = LoadedPlugin(plugin, source, self._effective(plugin, toml), toml)
+        self.plugins[plugin.id] = LoadedPlugin(plugin, source, self._effective(plugin, toml), toml, path, external)
         for cmd in plugin.commands:
             self.commands[cmd.full_id] = cmd
         for spec in valid_themes:
@@ -128,13 +135,13 @@ class Registry:
                 continue
             if key in self.hotkeys:
                 self.errors.append(
-                    LoadError(full_id, f"Taste {key} schon belegt durch {self.hotkeys[key]}")
+                    LoadError(full_id, tr("Key {key} is already used by {command}", key=key, command=self.hotkeys[key]))
                 )
                 continue
             self.hotkeys[key] = full_id
         for full_id in overrides:
             if full_id not in self.commands:
-                self.errors.append(LoadError("config [hotkeys]", f"Unbekannter Befehl {full_id}"))
+                self.errors.append(LoadError("config [hotkeys]", tr("Unknown command {full_id}", full_id=full_id)))
 
     def key_for(self, full_id: str) -> str | None:
         return next((k for k, v in self.hotkeys.items() if v == full_id), None)
@@ -151,19 +158,20 @@ def _plugins_from_module(module: ModuleType | Any) -> list[Plugin]:
     if isinstance(many, (list, tuple)):
         found.extend(p for p in many if isinstance(p, Plugin))
     if not found:
-        raise ValueError("Modul stellt keine Variable 'plugin' (creme.api.Plugin) bereit")
+        raise ValueError(tr("Module provides no variable 'plugin' (creme.api.Plugin)"))
     return found
 
 
-def _load_into(registry: Registry, source: str, loader: Any, config: Config) -> None:
+def _load_into(registry: Registry, source: str, loader: Any, config: Config, path: Path | None = None,
+               external: bool = False) -> None:
     try:
         module = loader()
         for plugin in _plugins_from_module(module):
-            registry.add(plugin, source, config)
+            registry.add(plugin, source, config, path, external)
     except Exception as exc:  # noqa: BLE001 – Plugins dürfen den Start nie verhindern
         details = traceback.format_exc()
         log.error("Plugin aus %s nicht geladen: %s\n%s", source, exc, details)
-        registry.errors.append(LoadError(source, f"{type(exc).__name__}: {exc}", details))
+        registry.errors.append(LoadError(source, f"{type(exc).__name__}: {exc}", details, path))
 
 
 def _import_file(path: Path, collection: Path | None = None) -> ModuleType:
@@ -175,7 +183,7 @@ def _import_file(path: Path, collection: Path | None = None) -> ModuleType:
         name, target, submodule_search_locations=[str(path)] if path.is_dir() else None
     )
     if spec is None or spec.loader is None:
-        raise ImportError(f"Kann {path} nicht importieren")
+        raise ImportError(tr("Cannot import {path}", path=path))
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     try:
@@ -197,7 +205,8 @@ def discover(config: Config, user_dir: Path | None = None, store: SettingsStore 
         if info.name.startswith("_"):
             continue
         mod_name = f"{builtin.__name__}.{info.name}"
-        _load_into(registry, f"eingebaut:{info.name}", lambda m=mod_name: importlib.import_module(m), config)
+        _load_into(registry, tr("built-in:{name}", name=info.name), lambda m=mod_name: importlib.import_module(m),
+                   config)
 
     try:
         eps = entry_points(group=ENTRY_POINT_GROUP)
@@ -205,11 +214,12 @@ def discover(config: Config, user_dir: Path | None = None, store: SettingsStore 
         registry.errors.append(LoadError("entry points", str(exc)))
         eps = []
     for ep in eps:
-        _load_into(registry, f"paket:{ep.value}", ep.load, config)
+        _load_into(registry, tr("package:{value}", value=ep.value), ep.load, config, external=True)
 
     for collection, path in paths.user_plugin_entries(user_dir or paths.user_plugin_dir()):
         where = f"{collection.name}/{path.name}" if collection is not None else path.name
-        _load_into(registry, f"benutzer:{where}", lambda p=path, c=collection: _import_file(p, c), config)
+        _load_into(registry, tr("user:{where}", where=where), lambda p=path, c=collection: _import_file(p, c), config,
+                   path, external=True)
 
     registry.resolve_hotkeys(config.hotkeys)
     return registry

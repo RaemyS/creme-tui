@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from creme import paths
+from creme.i18n import tr
 from creme.logs import get_logger
 
 log = get_logger("settings")
@@ -31,7 +32,7 @@ class SettingsStore:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
-                raise ValueError("Wurzel ist kein Objekt")
+                raise ValueError(tr("The root is not an object"))
             self._data = {k: v for k, v in data.items() if isinstance(v, dict)}
         except (OSError, ValueError) as exc:
             backup = self.path.with_suffix(".json.bak")
@@ -40,7 +41,8 @@ class SettingsStore:
             except OSError:
                 backup = None  # type: ignore[assignment]
             self._data = {}
-            self.error = f"settings.json unlesbar ({exc}) – gesichert als {backup}" if backup else str(exc)
+            self.error = tr("settings.json unreadable ({exc}) – backed up as {backup}", exc=exc,
+                            backup=backup) if backup else str(exc)
             log.error(self.error)
 
     def get(self, plugin_id: str) -> dict[str, Any] | None:

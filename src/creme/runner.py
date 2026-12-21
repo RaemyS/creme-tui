@@ -14,6 +14,7 @@ from typing import Any
 
 from creme.api import (AgentLauncher, AiAccess, Clipboard, Command, CommandContext, CommandError, Level,
                        Notifier, UpdateChecker)
+from creme.i18n import tr
 from creme.logs import MAX_HISTORY_LINES, append_history, get_logger
 
 log = get_logger("run")
@@ -109,23 +110,23 @@ async def execute(
     try:
         await command.handler(ctx)
         record.status = "ok"
-        record.message = "Erfolgreich"
+        record.message = tr("Successful")
     except CommandError as exc:
         record.status = "error"
         record.message = str(exc)
         sink("error", str(exc))
         if exc.hint:
-            sink("info", f"Tipp: {exc.hint}")
+            sink("info", tr("Tip: {hint}", hint=exc.hint))
     except asyncio.CancelledError:
         record.status = "cancelled"
-        record.message = "Abgebrochen"
-        sink("warn", "Abgebrochen.")
+        record.message = tr("Cancelled")
+        sink("warn", tr("Cancelled."))
     except Exception as exc:  # noqa: BLE001
         record.status = "error"
-        record.message = f"Plugin-Fehler: {type(exc).__name__}: {exc}"
+        record.message = tr("Plugin error: {name}: {exc}", name=type(exc).__name__, exc=exc)
         log.error("[%s] Unerwarteter Fehler\n%s", record.id, traceback.format_exc())
         sink("error", record.message)
-        sink("info", "Den vollständigen Traceback findest du im Log (creme.log).")
+        sink("info", tr("You find the full traceback in the log (creme.log)."))
     finally:
         record.duration = time.monotonic() - start
         log.info("[%s] ENDE %s status=%s %.2fs", record.id, command.full_id, record.status, record.duration)

@@ -86,12 +86,12 @@ SYMBOLS: dict[str, tuple[str, ...]] = {}
 def symbol(name: str, *rows: str) -> None:
     """Registriert ein 8×8-Symbol (``.`` = durchsichtig)."""
     if name in SYMBOLS:
-        raise ValueError(f"Symbol {name!r} doppelt")
+        raise ValueError(f"Symbol {name!r} is defined twice")
     if len(rows) != SYMBOL or any(len(r) != SYMBOL for r in rows):
-        raise ValueError(f"Symbol {name!r} muss {SYMBOL}×{SYMBOL} sein")
+        raise ValueError(f"Symbol {name!r} must be {SYMBOL}×{SYMBOL}")
     unknown = {c for r in rows for c in r if c != "." and c not in INK}
     if unknown:
-        raise ValueError(f"Symbol {name!r}: unbekannte Farben {''.join(sorted(unknown))}")
+        raise ValueError(f"Symbol {name!r}: unknown colours {''.join(sorted(unknown))}")
     SYMBOLS[name] = rows
 
 

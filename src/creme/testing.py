@@ -23,14 +23,19 @@ Alle Plugins (inkl. eigener) prüfen: ``creme check``.
 
 from __future__ import annotations
 
+import ast
 import inspect
 import keyword
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from string import Formatter
 from typing import Any
 
+from creme import i18n
 from creme.api import ID_RE, AgentLaunch, AiAnswer, CommandError, Plugin, UpdateStatus
+from creme.i18n import tr
 from creme.runner import OutputLine, RunRecord, execute
 
 PARAM_KINDS = {"str", "int", "float", "bool", "choice", "multi"}
@@ -60,6 +65,43 @@ def theme_contrast(theme: Any) -> float | None:
     return (hi + 0.05) / (lo + 0.05)
 
 
+def _placeholders(text: str) -> set[str] | None:
+    """Namen der Platzhalter ``{name}``. ``None``: keine gültige Vorlage (z.B. einzelne Klammer)."""
+    try:
+        return {name for _, name, _, _ in Formatter().parse(text) if name is not None}
+    except ValueError:
+        return None
+
+
+def _runtime_texts(plugin: Plugin) -> list[str]:
+    """Texte aus ``plugin.t("…")``/``ctx.t("…")`` in den Dateien, in denen die Befehle stehen."""
+    found: dict[str, None] = {}
+    for file in sorted({cmd.handler.__code__.co_filename for cmd in plugin.commands
+                        if hasattr(cmd.handler, "__code__")}):
+        try:
+            tree = ast.parse(Path(file).read_text(encoding="utf-8"))
+        except (OSError, ValueError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "t"
+                    and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+                found[node.args[0].value] = None
+    return list(found)
+
+
+def missing_translations(plugin: Plugin, language: str) -> list[str]:
+    """Texte des Plugins ohne Eintrag im Sprachpaket ``language`` (sie erscheinen dann auf Englisch).
+
+    Geprüft werden alle festen Texte und die wörtlichen Texte in ``plugin.t(…)``/``ctx.t(…)``. Texte aus dem
+    Kern (z.B. von ``agent_param()``) zählen nicht. Gleiches in beiden Sprachen ebenfalls eintragen.
+    """
+    catalog = plugin.catalog(language)
+    core = i18n.load_catalog(i18n.FOLDER, language)
+    from_core = {*core, *core.values()} - set(plugin.catalog(language))
+    static = [t for t in plugin.fixed_texts() if t not in from_core]
+    return [t for t in dict.fromkeys([*static, *_runtime_texts(plugin)]) if t not in catalog]
+
+
 def check_plugin(plugin: Plugin) -> list[str]:
     """Prüft ein Plugin gegen den Vertrag der Kern-API. Leere Liste = alles in Ordnung."""
     problems: list[str] = []
@@ -69,29 +111,46 @@ def check_plugin(plugin: Plugin) -> list[str]:
         problems.append(f"{p} {msg}")
 
     if not isinstance(plugin, Plugin):
-        return [f"{p} ist keine creme.api.Plugin-Instanz"]
+        return [tr("{plugin} is not a creme.api.Plugin instance", plugin=p)]
     if not ID_RE.match(plugin.id):
-        bad("ungültige Plugin-ID")
+        bad(tr("invalid plugin ID"))
     if not plugin.name.strip():
-        bad("Name fehlt")
+        bad(tr("name is missing"))
     if not plugin.description.strip():
-        bad("Beschreibung fehlt")
+        bad(tr("description is missing"))
     if not plugin.commands and not plugin.themes:
-        bad("stellt weder Befehle noch Themes bereit")
+        bad(tr("provides neither commands nor themes"))
+    if not isinstance(plugin.core, str) or (plugin.core and not re.fullmatch(r"\d+\.\d+\.\d+", plugin.core)):
+        bad(tr("core must be a version such as \"2.0.0\""))
+
+    # ---- Sprachpakete: gleiche Platzhalter wie im Original, sonst erscheint der englische Text
+    if plugin.translations is not None:
+        known = (list(plugin.translations) if isinstance(plugin.translations, dict)
+                 else [p.stem for p in Path(plugin.translations).glob("*.json")])
+        if not known:
+            bad(tr("translations contains no language packs (<language>.json)"))
+        for language in known:
+            catalog = plugin.catalog(language)
+            if not catalog:
+                bad(tr("Language pack {language!r} is empty or unreadable", language=language))
+            for text, translated in catalog.items():
+                wanted = _placeholders(text)
+                if wanted and wanted != _placeholders(translated):
+                    bad(tr("Language pack {language!r}: placeholders differ in {text!r}", language=language, text=text))
 
     # ---- Einstellungen
     defaults = plugin.defaults
     for st in plugin.settings:
-        where = f"Einstellung {st.key!r}"
+        where = tr("Setting {key!r}", key=st.key)
         if not st.key.isidentifier() or keyword.iskeyword(st.key):
-            bad(f"{where}: Schlüssel muss ein gültiger Bezeichner sein")
+            bad(tr("{where}: the key must be a valid identifier", where=where))
         if st.kind not in SETTING_KINDS:
-            bad(f"{where}: unbekannter Typ {st.kind!r}")
+            bad(tr("{where}: unknown type {kind!r}", where=where, kind=st.kind))
             continue
         if not st.label.strip():
-            bad(f"{where}: Label fehlt")
+            bad(tr("{where}: label is missing", where=where))
         if st.kind in ("choice", "multi") and st.choices is None:
-            bad(f"{where}: Typ {st.kind!r} braucht choices")
+            bad(tr("{where}: type {kind!r} needs choices", where=where, kind=st.kind))
             continue
         if st.kind in ("choice", "multi") and callable(st.choices):
             continue  # Auswahl steht erst zur Laufzeit fest → Default nicht prüfbar
@@ -100,61 +159,65 @@ def check_plugin(plugin: Plugin) -> list[str]:
             try:
                 st.parse(st.default if st.kind in ("bool", "list", "multi") else st.to_text(st.default))
             except ValueError as exc:
-                bad(f"{where}: Standardwert ungültig – {exc}")
+                bad(tr("{where}: invalid default value – {exc}", where=where, exc=exc))
         if st.validate is not None and not callable(st.validate):
-            bad(f"{where}: validate ist nicht aufrufbar")
+            bad(tr("{where}: validate is not callable", where=where))
         if not isinstance(st.group, str):
-            bad(f"{where}: group muss ein Text sein (Name des Tabs)")
+            bad(tr("{where}: group must be a text (name of the tab)", where=where))
 
     # ---- Befehle
     seen_aliases: set[str] = set()
     for cmd in plugin.commands:
-        where = f"Befehl {cmd.id!r}"
+        where = tr("Command {id!r}", id=cmd.id)
         if not ID_RE.match(cmd.id):
-            bad(f"{where}: ungültige ID")
+            bad(tr("{where}: invalid ID", where=where))
         if not cmd.title.strip():
-            bad(f"{where}: Titel fehlt")
+            bad(tr("{where}: title is missing", where=where))
         if len(cmd.description.strip()) < 10:
-            bad(f"{where}: Beschreibung fehlt oder ist zu knapp")
+            bad(tr("{where}: description is missing or too short", where=where))
         if not inspect.iscoroutinefunction(cmd.handler):
-            bad(f"{where}: Handler ist keine async-Funktion")
+            bad(tr("{where}: handler is not an async function", where=where))
         elif len(inspect.signature(cmd.handler).parameters) != 1:
-            bad(f"{where}: Handler muss genau einen Parameter (ctx) haben")
+            bad(tr("{where}: handler must have exactly one parameter (ctx)", where=where))
         if not isinstance(cmd.notifies, str) or (cmd.notifies and not cmd.notifies.strip()):
-            bad(f"{where}: notifies muss kurz beschreiben, was gemeldet wird (Text)")
+            bad(tr("{where}: notifies must briefly describe what is reported (text)", where=where))
         if cmd.plugin is not plugin:
-            bad(f"{where}: gehört nicht zu diesem Plugin")
+            bad(tr("{where}: does not belong to this plugin", where=where))
         for alias in cmd.aliases:
             if alias in seen_aliases:
-                bad(f"{where}: Alias {alias!r} doppelt")
+                bad(tr("{where}: duplicate alias {alias!r}", where=where, alias=alias))
             seen_aliases.add(alias)
         names = [prm.name for prm in cmd.params]
         if len(names) != len(set(names)):
-            bad(f"{where}: doppelte Parameternamen")
+            bad(tr("{where}: duplicate parameter names", where=where))
         for prm in cmd.params:
             if not prm.name.isidentifier():
-                bad(f"{where}: Parametername {prm.name!r} ungültig")
+                bad(tr("{where}: invalid parameter name {name!r}", where=where, name=prm.name))
             if prm.kind not in PARAM_KINDS:
-                bad(f"{where}: Parameter {prm.name!r} hat unbekannten Typ {prm.kind!r}")
+                bad(tr("{where}: parameter {name!r} has unknown type {kind!r}",
+                       where=where, name=prm.name, kind=prm.kind))
             if prm.kind in ("choice", "multi"):
                 if prm.choices is None:
-                    bad(f"{where}: Parameter {prm.name!r} vom Typ {prm.kind!r} braucht choices")
+                    bad(tr("{where}: parameter {name!r} of type {kind!r} needs choices",
+                           where=where, name=prm.name, kind=prm.kind))
                 elif not callable(prm.choices):  # Funktionen erst zur Laufzeit prüfbar
                     try:
                         value = prm.default_value(defaults)
                         if value is not None:
                             prm.parse(value, prm.resolve_choices(defaults))
                     except Exception as exc:  # noqa: BLE001
-                        bad(f"{where}: Default von Parameter {prm.name!r} fehlerhaft – {exc}")
+                        bad(tr("{where}: faulty default of parameter {name!r} – {exc}",
+                               where=where, name=prm.name, exc=exc))
                 continue
             if prm.choices is not None:
-                bad(f"{where}: Parameter {prm.name!r}: choices nur bei Typ 'choice' oder 'multi'")
+                bad(tr("{where}: parameter {name!r}: choices only with type 'choice' or 'multi'",
+                       where=where, name=prm.name))
             try:
                 value = prm.default_value(defaults)
                 if value is not None and prm.kind != "bool":
                     prm.parse(value)
             except Exception as exc:  # noqa: BLE001
-                bad(f"{where}: Default von Parameter {prm.name!r} fehlerhaft – {exc}")
+                bad(tr("{where}: faulty default of parameter {name!r} – {exc}", where=where, name=prm.name, exc=exc))
 
     # ---- Themes: Pflicht ist je Familie genau eine dunkle und eine helle Variante
     from creme.themes import validate_families
@@ -171,76 +234,86 @@ def _check_theme(spec: Any) -> list[str]:
     problems: list[str] = []
     where = f"Theme {spec.name!r}"
     if not spec.label.strip():
-        problems.append(f"{where}: Label fehlt")
+        problems.append(tr("{where}: label is missing", where=where))
     try:
         spec.theme.to_color_system()
     except Exception as exc:  # noqa: BLE001
-        problems.append(f"{where}: Farben ungültig – {exc}")
+        problems.append(tr("{where}: invalid colours – {exc}", where=where, exc=exc))
     else:
         ratio = theme_contrast(spec.theme)
         if ratio is not None and ratio < MIN_CONTRAST:
-            problems.append(f"{where}: Kontrast Schrift/Hintergrund nur {ratio:.1f}:1 "
-                            f"(mindestens {MIN_CONTRAST}:1 für gute Lesbarkeit)")
+            problems.append(tr("{where}: text/background contrast only {ratio:.1f}:1 (at least {minimum}:1 for "
+                               "good readability)",
+                               where=where, ratio=ratio, minimum=MIN_CONTRAST))
     mascot = spec.mascot
     if mascot is None:
         return problems
     if not mascot.frames.get("idle"):
-        problems.append(f"{where}: Maskottchen braucht mindestens Frames für 'idle'")
+        problems.append(tr("{where}: mascot needs at least frames for 'idle'", where=where))
     for state, frames in mascot.frames.items():
         if state not in MASCOT_STATES:
-            problems.append(f"{where}: unbekannter Maskottchen-Zustand {state!r}")
+            problems.append(tr("{where}: unknown mascot state {state!r}", where=where, state=state))
         heights = set()
         for i, frame in enumerate(frames):
             try:
                 content = Content.from_markup(frame)
             except Exception as exc:  # noqa: BLE001
-                problems.append(f"{where}: Frame {state}[{i}] hat ungültiges Markup – {exc}")
+                problems.append(tr("{where}: frame {state}[{i}] has invalid markup – {exc}",
+                                   where=where, state=state, i=i, exc=exc))
                 continue
             lines = content.plain.split("\n")
             heights.add(len(lines))
             width = max(Content(l).cell_length for l in lines)
             if width > MAX_MASCOT_WIDTH:
-                problems.append(f"{where}: Frame {state}[{i}] ist {width} Zellen breit (max {MAX_MASCOT_WIDTH})")
+                problems.append(tr("{where}: frame {state}[{i}] is {width} cells wide (max {maximum})",
+                                   where=where, state=state, i=i, width=width, maximum=MAX_MASCOT_WIDTH))
         if len(heights) > 1:
-            problems.append(f"{where}: Frames von {state!r} sind unterschiedlich hoch (Flackern)")
+            problems.append(tr("{where}: frames of {state!r} have different heights (flicker)",
+                               where=where, state=state))
     special = getattr(mascot, "special", None)
     if special is None:
-        problems.append(f"{where}: Maskottchen braucht einen seltenen Spezialauftritt (Mascot.special)")
+        problems.append(tr("{where}: mascot needs a rare special appearance (Mascot.special)", where=where))
     else:
         idle_heights = {Content.from_markup(f).plain.count("\n") for f in mascot.frames.get("idle", [])}
         if not special.frames:
-            problems.append(f"{where}: Spezialauftritt hat keine Frames")
+            problems.append(tr("{where}: special appearance has no frames", where=where))
         for i, frame in enumerate(special.frames):
             try:
                 content = Content.from_markup(frame)
             except Exception as exc:  # noqa: BLE001
-                problems.append(f"{where}: Frame special[{i}] hat ungültiges Markup – {exc}")
+                problems.append(tr("{where}: frame special[{i}] has invalid markup – {exc}", where=where, i=i, exc=exc))
                 continue
             width = max(Content(l).cell_length for l in content.plain.split("\n"))
             if width > MAX_MASCOT_WIDTH:
-                problems.append(f"{where}: Frame special[{i}] ist {width} Zellen breit (max {MAX_MASCOT_WIDTH})")
+                problems.append(tr("{where}: frame special[{i}] is {width} cells wide (max {maximum})",
+                                   where=where, i=i, width=width, maximum=MAX_MASCOT_WIDTH))
             if idle_heights and content.plain.count("\n") not in idle_heights:
-                problems.append(f"{where}: Frame special[{i}] ist anders hoch als idle (Flackern)")
+                problems.append(tr("{where}: frame special[{i}] has a different height than idle (flicker)",
+                                   where=where, i=i))
         if not 0 < special.chance <= 0.25:
-            problems.append(f"{where}: Spezialauftritt soll selten sein (chance 0 < x ≤ 0.25, ist {special.chance})")
+            problems.append(tr("{where}: special appearance should be rare (chance 0 < x ≤ 0.25, is {chance})",
+                               where=where, chance=special.chance))
         if special.interval < 0.05:
-            problems.append(f"{where}: Intervall des Spezialauftritts zu klein ({special.interval}s)")
+            problems.append(tr("{where}: interval of the special appearance is too small ({interval}s)",
+                               where=where, interval=special.interval))
     for state, mapping in mascot.frame_quips.items():
         count = len(mascot.frames.get(state, []))
         bad_idx = [i for i in mapping if not 0 <= i < count]
         if state not in mascot.frames or bad_idx:
-            problems.append(f"{where}: frame_quips für {state!r} verweist auf fehlende Frames {bad_idx}")
+            problems.append(tr("{where}: frame_quips for {state!r} refers to missing frames {frames}",
+                               where=where, state=state, frames=bad_idx))
     for state, value in mascot.interval.items():
         if value < 0.05:
-            problems.append(f"{where}: Intervall für {state!r} zu klein ({value}s)")
+            problems.append(tr("{where}: interval for {state!r} is too small ({value}s)",
+                               where=where, state=state, value=value))
     problems.extend(_check_achievement_quips(where, mascot.quips.get("achievement")))
     persona = getattr(mascot, "persona", None)
     if persona is not None:
         if not isinstance(persona, str) or not persona.strip():
-            problems.append(f"{where}: Persona des Maskottchens ist leer (weglassen oder beschreiben)")
+            problems.append(tr("{where}: the mascot's persona is empty (omit it or describe it)", where=where))
         elif len(persona) > MAX_PERSONA:
-            problems.append(f"{where}: Persona des Maskottchens ist zu lang ({len(persona)} Zeichen, "
-                            f"max {MAX_PERSONA})")
+            problems.append(tr("{where}: the mascot's persona is too long ({count} characters, max {maximum})",
+                               where=where, count=len(persona), maximum=MAX_PERSONA))
     return problems
 
 
@@ -250,30 +323,34 @@ def _check_achievement_quips(where: str, quips: Any) -> list[str]:
 
     quips = [q for q in (quips or []) if isinstance(q, str) and q.strip()]
     if len(quips) < MIN_ACHIEVEMENT_QUIPS:
-        return [f"{where}: Maskottchen braucht mindestens {MIN_ACHIEVEMENT_QUIPS} Sprüche für "
-                f"Achievements (quips[\"achievement\"], Platzhalter {{title}} erlaubt), hat {len(quips)}"]
+        return [tr('{where}: mascot needs at least {minimum} quips for achievements (quips["achievement"], '
+                   "placeholder {{title}} allowed), has {count}",
+                   where=where, minimum=MIN_ACHIEVEMENT_QUIPS, count=len(quips))]
     problems = []
     for q in quips:
         rest = q.replace("{title}", "")
         if "{" in rest or "}" in rest:
-            problems.append(f"{where}: Achievement-Spruch {q!r} – nur der Platzhalter {{title}} ist erlaubt")
+            problems.append(tr("{where}: achievement quip {quip!r} – only the placeholder {{title}} is allowed",
+                               where=where, quip=q))
         try:
-            Content.from_markup(q.replace("{title}", "Titel"))
+            Content.from_markup(q.replace("{title}", tr("Title")))
         except Exception as exc:  # noqa: BLE001
-            problems.append(f"{where}: Achievement-Spruch {q!r} hat ungültiges Markup – {exc}")
+            problems.append(tr("{where}: achievement quip {quip!r} has invalid markup – {exc}",
+                               where=where, quip=q, exc=exc))
     return problems
 
 
 def check_registry(registry: Any) -> list[str]:
     """Prüft alle geladenen Plugins plus Kollisionen über Plugin-Grenzen hinweg."""
-    problems = [f"Ladefehler {e.source}: {e.message}" for e in registry.errors]
+    problems = [tr("Load error {source}: {message}", source=e.source, message=e.message) for e in registry.errors]
     aliases: dict[str, str] = {}
     for loaded in registry.plugins.values():
         problems.extend(check_plugin(loaded.plugin))
         for cmd in loaded.plugin.commands:
             for alias in cmd.aliases:
                 if alias in aliases and aliases[alias] != cmd.full_id:
-                    problems.append(f"Alias {alias!r} doppelt: {aliases[alias]} und {cmd.full_id}")
+                    problems.append(tr("Duplicate alias {alias!r}: {other} and {full_id}",
+                                       alias=alias, other=aliases[alias], full_id=cmd.full_id))
                 aliases[alias] = cmd.full_id
     return problems
 
@@ -348,7 +425,8 @@ async def run_command(
     """
     cmd = next((c for c in plugin.commands if c.id == command_id), None)
     if cmd is None:
-        raise KeyError(f"{plugin.id} hat keinen Befehl {command_id!r}")
+        raise KeyError(tr("{id} has no command {command_id!r}", id=plugin.id, command_id=command_id))
+    plugin.localize()
     config = {**plugin.defaults, **(settings or {})}
     copied: list[str] = []
 
@@ -368,7 +446,7 @@ async def run_command(
 
     def fake_build(exe: str, args: list[str], cwd: Path, title: str, **_kw: Any) -> tuple[list[str], dict]:
         if not terminal:
-            raise CommandError("Kein Terminal gefunden.", hint="Einstellungen: Coding-Agents prüfen.")
+            raise CommandError(tr("No terminal found."), hint=tr("Check Settings: Coding agents."))
         return [terminal, exe, *args], {"cwd": str(cwd)}
 
     class RecordingLauncher(AgentLauncher):
@@ -389,11 +467,11 @@ async def run_command(
         async def ask(self, prompt: str, *, system: str = "", max_tokens: int | None = None,
                       local_only: bool = False) -> AiAnswer:
             if ai is None:
-                raise CommandError("KI-Funktionen sind ausgeschaltet.",
-                                   hint="Ctrl+P → „Einstellungen: KI-Funktionen“ → aktivieren.")
+                raise CommandError(tr("AI functions are switched off."),
+                                   hint=tr("Ctrl+P → “Settings: AI functions” → enable."))
             prompts.append(prompt)
             text = ai(prompt) if callable(ai) else str(ai)
-            return AiAnswer(text, "Test-KI", "fake", True)
+            return AiAnswer(text, tr("Test AI"), "fake", True)
 
     restarts: list[bool] = []
     sent: list[SentNotification] = []

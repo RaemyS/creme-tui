@@ -13,6 +13,7 @@ from textual.widgets import (Button, Checkbox, Input, Label, Markdown, OptionLis
 from textual.widgets.option_list import Option
 
 from creme.api import Command, Param, Plugin, Setting
+from creme.i18n import tr
 
 
 def resolve_param_choices(
@@ -32,7 +33,7 @@ def resolve_param_choices(
             choices[p.name] = p.resolve_choices(config)
         except Exception as exc:  # noqa: BLE001 – Plugin-Code darf den Dialog nie verhindern
             choices[p.name] = []
-            errors[p.name] = f"Auswahl konnte nicht geladen werden: {exc}"
+            errors[p.name] = tr("Choices could not be loaded: {exc}", exc=exc)
     return choices, errors
 
 
@@ -54,10 +55,10 @@ def filter_options(options: list[tuple[str, str]], query: str) -> list[int]:
 class ChoiceFilter(Input):
     """Filterfeld über einer langen Auswahl. ↓ oder Enter springt in die Liste."""
 
-    BINDINGS = [Binding("down", "to_list", "Zur Liste", show=False)]
+    BINDINGS = [Binding("down", "to_list", tr("To the list"), show=False)]
 
     def __init__(self, param: str) -> None:
-        super().__init__(placeholder="Filtern … (↓ oder Enter: zur Liste)", id=f"f-{param}",
+        super().__init__(placeholder=tr("Filter … (↓ or Enter: to the list)"), id=f"f-{param}",
                          classes="choice-filter")
         self.param = param
 
@@ -69,8 +70,8 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
     """Fragt die Parameter eines Befehls ab. Enter im letzten Feld oder Ctrl+S = Ausführen, Esc = Abbrechen."""
 
     BINDINGS = [
-        Binding("escape", "cancel", "Abbrechen"),
-        Binding("ctrl+s", "submit", "Ausführen", priority=True),
+        Binding("escape", "cancel", tr("Cancel")),
+        Binding("ctrl+s", "submit", tr("Run"), priority=True),
     ]
 
     def __init__(
@@ -82,7 +83,7 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         prefill: dict[str, Any] | None = None,
         note: str | None = None,
         title: str | None = None,
-        submit_label: str = "Ausführen ⏎",
+        submit_label: str = tr("Run ⏎"),
     ) -> None:
         super().__init__(classes="dialog-screen")
         self.command = command
@@ -112,7 +113,7 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
                     yield from self._field(p, self.prefill.get(p.name, p.default_value(self.config)))
             with Horizontal(classes="dialog-buttons"):
                 yield Button(self.submit_label, variant="primary", id="ok")
-                yield Button("Abbrechen", id="cancel")
+                yield Button(tr("Cancel"), id="cancel")
 
     def _field(self, p: Param, default: Any) -> ComposeResult:
         if p.kind == "bool":
@@ -141,10 +142,10 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
             if p.name in self.choice_errors:
                 yield Static(self.choice_errors[p.name], classes="field-error")
             elif not options:
-                yield Static("Keine Auswahl verfügbar.", classes="field-hint")
+                yield Static(tr("No choices available."), classes="field-hint")
         else:
             # Leeres Feld = Standardwert (wie ein weggelassenes Argument in der Shell)
-            hint = p.placeholder or (f"Standard: {default}" if default not in (None, "") else "")
+            hint = p.placeholder or (tr("Default: {default}", default=default) if default not in (None, "") else "")
             yield Label(p.label + (" *" if p.required else ""), classes="field-label")
             yield Input(
                 self._prefill_text(p.name),
@@ -202,9 +203,9 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         if not query.strip():
             count.update("")
         elif hits:
-            count.update(f"{len(hits)} von {len(options)} Einträgen")
+            count.update(tr("{count} of {total} entries", count=len(hits), total=len(options)))
         else:
-            count.update("Keine Treffer.")
+            count.update(tr("No matches."))
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if isinstance(event.input, ChoiceFilter):
@@ -238,7 +239,7 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
                 if value is None:
                     value = p.default_value(self.config)
                     if value is None and p.required:
-                        raise ValueError(f"„{p.label}“ ist erforderlich.")
+                        raise ValueError(tr("“{label}” is required.", label=p.label))
                 values[p.name] = value
                 error.update("")
             except ValueError as exc:
@@ -276,22 +277,24 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
 
 class ConfirmDialog(ModalScreen[bool]):
     BINDINGS = [
-        Binding("escape,n", "answer(False)", "Nein"),
-        Binding("j,y", "answer(True)", "Ja"),
+        Binding("escape,n", "answer(False)", tr("No")),
+        Binding("j,y", "answer(True)", tr("Yes")),
     ]
 
-    def __init__(self, title: str, message: str) -> None:
+    def __init__(self, title: str, message: str, yes: str = tr("Yes, continue (Y)"),
+                 no: str = tr("Cancel (N)")) -> None:
         super().__init__(classes="dialog-screen")
         self.title_text = title
         self.message = message
+        self.labels = yes, no
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog dialog-warning"):
             yield Label(f"▲ {self.title_text}", classes="dialog-title")
             yield Static(self.message, classes="dialog-text")
             with Horizontal(classes="dialog-buttons"):
-                yield Button("Ja, fortfahren (J)", variant="warning", id="yes")
-                yield Button("Abbrechen (N)", id="no")
+                yield Button(self.labels[0], variant="warning", id="yes")
+                yield Button(self.labels[1], id="no")
 
     def on_mount(self) -> None:
         self.query_one("#no", Button).focus()  # sicherer Default
@@ -310,7 +313,7 @@ class SuggestionDialog(ModalScreen[int | None]):
     Danach folgt der normale Dialog des Befehls – auch hier wird nichts direkt ausgeführt.
     """
 
-    BINDINGS = [Binding("escape", "dismiss_all", "Verwerfen")]
+    BINDINGS = [Binding("escape", "dismiss_all", tr("Discard"))]
 
     def __init__(self, title: str, message: str, options: list[tuple[str, str]]) -> None:
         super().__init__(classes="dialog-screen")
@@ -328,8 +331,8 @@ class SuggestionDialog(ModalScreen[int | None]):
                                       id=f"c-{i}") for i, (head, why) in enumerate(self.options)),
                              id="suggestions")
             with Horizontal(classes="dialog-buttons"):
-                yield Button("Auswählen ⏎", variant="primary", id="pick")
-                yield Button("Alle verwerfen (Esc)", id="discard")
+                yield Button(tr("Select ⏎"), variant="primary", id="pick")
+                yield Button(tr("Discard all (Esc)"), id="discard")
 
     def on_mount(self) -> None:
         options = self.query_one("#suggestions", OptionList)
@@ -352,7 +355,7 @@ class SuggestionDialog(ModalScreen[int | None]):
 
 
 class HelpScreen(ModalScreen[None]):
-    BINDINGS = [Binding("escape,f1,q", "dismiss", "Schliessen")]
+    BINDINGS = [Binding("escape,f1,q", "dismiss", tr("Close"))]
 
     def __init__(self, markdown: str) -> None:
         super().__init__(classes="dialog-screen")
@@ -360,7 +363,7 @@ class HelpScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog help"):
-            yield Label("Hilfe · Esc schliesst", classes="dialog-title")
+            yield Label(tr("Help · Esc closes"), classes="dialog-title")
             with VerticalScroll():
                 yield Markdown(self.markdown)
 
@@ -369,8 +372,8 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
     """Einstellungen eines Plugins bearbeiten. Ctrl+S speichert, Esc bricht ab."""
 
     BINDINGS = [
-        Binding("escape", "cancel", "Abbrechen"),
-        Binding("ctrl+s", "save", "Speichern", priority=True),
+        Binding("escape", "cancel", tr("Cancel")),
+        Binding("ctrl+s", "save", tr("Save"), priority=True),
     ]
 
     def __init__(self, plugin: Plugin, values: dict[str, Any], first_run: bool = False) -> None:
@@ -382,11 +385,13 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
     def compose(self) -> ComposeResult:
         with Vertical(classes="dialog settings"):
             if self.first_run:
-                yield Label(f"{self.plugin.icon} {self.plugin.name} – Erstkonfiguration", classes="dialog-title")
-                yield Static("Bevor es losgeht, braucht dieses Plugin ein paar Angaben. "
-                             "Du kannst sie später jederzeit mit [b]Ctrl+E[/] ändern.", classes="dialog-text")
+                yield Label(tr("{icon} {name} – first-run setup", icon=self.plugin.icon, name=self.plugin.name),
+                            classes="dialog-title")
+                yield Static(tr("Before you start, this plugin needs a few details. You can change them any time "
+                                "with [b]Ctrl+E[/]."), classes="dialog-text")
             else:
-                yield Label(f"{self.plugin.icon} {self.plugin.name} – Einstellungen", classes="dialog-title")
+                yield Label(tr("{icon} {name} – settings", icon=self.plugin.icon, name=self.plugin.name),
+                            classes="dialog-title")
             groups = self.groups()
             if len(groups) > 1:
                 with TabbedContent(id="settings-tabs"):
@@ -400,11 +405,11 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
                     for st in self.plugin.settings:
                         yield from self._field(st, self.values.get(st.key, st.default))
             with Horizontal(classes="dialog-buttons"):
-                yield Button("Standardwerte", id="defaults")
-                yield Button("Speichern (Ctrl+S)", variant="primary", id="save")
-                yield Button("Abbrechen", id="cancel")
+                yield Button(tr("Defaults"), id="defaults")
+                yield Button(tr("Save (Ctrl+S)"), variant="primary", id="save")
+                yield Button(tr("Cancel"), id="cancel")
 
-    GENERAL = "Allgemein"
+    GENERAL = tr("General")
 
     def groups(self) -> list[tuple[str, list[Setting]]]:
         """Einstellungen je Tab (``Setting.group``), in der Reihenfolge des ersten Auftretens."""
@@ -434,7 +439,7 @@ class SettingsDialog(ModalScreen[dict[str, Any] | None]):
                 yield widget
             else:
                 yield Input(st.to_text(value), id=f"s-{st.key}",
-                            placeholder=f"Standard: {st.to_text(st.default)}" if st.default else "")
+                            placeholder=tr("Default: {default}", default=st.to_text(st.default)) if st.default else "")
         if st.description:
             yield Static(st.description, classes="field-hint")
         yield Static("", id=f"se-{st.key}", classes="field-error")

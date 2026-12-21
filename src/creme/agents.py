@@ -26,6 +26,7 @@ from typing import Any
 
 from creme import paths
 from creme.api import AgentInfo, AgentLaunch, CommandError, Plugin, Setting
+from creme.i18n import tr
 
 # --------------------------------------------------------------------------- Katalog
 
@@ -88,18 +89,18 @@ def agent_args(agent: Agent, extra: Iterable[str] = (), *, prompt: str | None = 
 
 # --------------------------------------------------------------------------- Terminal
 
-WINDOWS_TERMINALS = [("wt", "Windows Terminal (neuer Tab)"), ("console", "Neues Konsolenfenster")]
+WINDOWS_TERMINALS = [("wt", tr("Windows Terminal (new tab)")), ("console", tr("New console window"))]
 LINUX_TERMINALS = [
-    ("tmux", "tmux (neues Fenster in der laufenden Session)"),
+    ("tmux", tr("tmux (new window in the running session)")),
     ("wezterm", "WezTerm"), ("kitty", "kitty"), ("ghostty", "Ghostty"), ("gnome-terminal", "GNOME Terminal"),
     ("konsole", "Konsole"), ("alacritty", "Alacritty"), ("xfce4-terminal", "Xfce Terminal"),
-    ("x-terminal-emulator", "Standard-Terminal (x-terminal-emulator)"),
+    ("x-terminal-emulator", tr("Default terminal (x-terminal-emulator)")),
 ]
 
 
 def terminal_choices() -> list[tuple[str, str]]:
     own = WINDOWS_TERMINALS if sys.platform == "win32" else LINUX_TERMINALS
-    return [("auto", "Automatisch"), *own]
+    return [("auto", tr("Automatic")), *own]
 
 
 def linux_terminal_args(term: str, cwd: Path, argv: list[str], title: str) -> list[str]:
@@ -152,9 +153,8 @@ def build_launch(
         inner = [shell, "-NoLogo", *(["-NoExit"] if keep_shell else []), "-Command", command]
         use_wt = terminal in ("auto", "wt") and which("wt")
         if terminal == "wt" and not use_wt:
-            raise CommandError("Windows Terminal (wt.exe) nicht gefunden.",
-                               hint="Installieren oder unter „Einstellungen: Coding-Agents“ ein anderes "
-                                    "Terminal wählen.")
+            raise CommandError(tr("Windows Terminal (wt.exe) not found."),
+                               hint=tr("Install it or choose another terminal under “Settings: Coding agents”."))
         if use_wt:
             # wt trennt Befehle an ';' → maskieren
             safe = [a.replace(";", r"\;") for a in inner]
@@ -164,8 +164,8 @@ def build_launch(
 
     term = pick_linux_terminal(terminal, env, which)
     if term is None:
-        raise CommandError("Kein Terminal gefunden.",
-                           hint="Unter „Einstellungen: Coding-Agents“ ein Terminal wählen oder $TERMINAL setzen.")
+        raise CommandError(tr("No terminal found."),
+                           hint=tr("Choose a terminal under “Settings: Coding agents” or set $TERMINAL."))
     login = env.get("SHELL") or "/bin/sh"
     command = shlex.join([exe, *args])
     if keep_shell:
@@ -180,7 +180,7 @@ def popen(args: list[str], options: dict[str, Any]) -> None:
         subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, **options)
     except OSError as exc:
-        raise CommandError(f"{Path(args[0]).name} konnte nicht gestartet werden: {exc}") from exc
+        raise CommandError(tr("{name} could not be started: {exc}", name=Path(args[0]).name, exc=exc)) from exc
 
 
 # --------------------------------------------------------------------------- Einstellungen
@@ -205,11 +205,12 @@ def agent_args_ok(value: list[str]) -> str | None:
     for line in value:
         name, sep, rest = line.partition(":")
         if not sep or name.strip() not in known:
-            return f"Zeile „{line}“: Format „agent: argumente“, agent einer von {', '.join(sorted(known))}"
+            return tr("Line “{line}”: format “agent: arguments”, agent being one of {known}",
+                      line=line, known=', '.join(sorted(known)))
         try:
             shlex.split(rest)
         except ValueError as exc:
-            return f"Zeile „{line}“: {exc}"
+            return tr("Line “{line}”: {exc}", line=line, exc=exc)
     return None
 
 
@@ -221,20 +222,20 @@ def agent_settings() -> Plugin:
     """Pseudo-Plugin mit den gemeinsamen Agent-Einstellungen (nur für den Einstellungs-Dialog)."""
     return Plugin(
         AGENTS_ID.replace(".", "-"),
-        "Coding-Agents",
-        "Gemeinsame Einstellungen für alle Befehle, die einen Coding-Agent starten.",
+        tr("Coding agents"),
+        tr("Shared settings for all commands that start a coding agent."),
         icon="λ",
         settings=[
-            Setting("default_agent", "Standard-Agent", "Vorauswahl in den Dialogen. Leer = erster gefundener.",
+            Setting("default_agent", tr("Default agent"), tr("Preselected in the dialogs. Empty = first one found."),
                     kind="choice", choices=_default_agent_choices),
-            Setting("terminal", "Terminal", "Wo der Agent startet. Automatisch: Windows Terminal; unter "
-                    "Linux $TERMINAL, tmux (falls aktiv) oder das erste gefundene Terminal.",
+            Setting("terminal", tr("Terminal"), tr("Where the agent starts. Automatic: Windows Terminal; on Linux "
+                                               "$TERMINAL, tmux (if active) or the first terminal found."),
                     kind="choice", default="auto", choices=terminal_choices),
-            Setting("keep_shell", "Shell offen lassen",
-                    "Nach dem Beenden des Agents bleibt das Terminal mit einer Shell im Ordner offen.",
+            Setting("keep_shell", tr("Keep the shell open"),
+                    tr("After the agent quits, the terminal stays open with a shell in the folder."),
                     kind="bool", default=True),
-            Setting("agent_args", "Zusatzargumente je Agent",
-                    "Eine Zeile pro Agent, z.B. „claude: --model opus“.",
+            Setting("agent_args", tr("Extra arguments per agent"),
+                    tr("One line per agent, e.g. “claude: --model opus”."),
                     kind="list", default=[], validate=agent_args_ok),
         ],
     )
@@ -298,18 +299,18 @@ class AgentLauncher:
     def resolve(self, agent_id: str | None, *, resume: bool = False) -> AgentInfo:
         installed = {a.id: a for a in self.installed()}
         if not installed:
-            raise CommandError("Kein Coding-Agent gefunden.",
-                               hint="z.B. Claude Code, Codex, OpenCode oder Pi installieren (muss im PATH sein).")
+            raise CommandError(tr("No coding agent found."),
+                               hint=tr("Install e.g. Claude Code, Codex, OpenCode or Pi (must be in PATH)."))
         if not agent_id:
             preferred = self._values().get("default_agent")
             agent_id = preferred if preferred in installed else next(iter(installed))
         info = installed.get(agent_id)
         if info is None:
-            raise CommandError(f"Agent nicht installiert: {agent_id}",
-                               hint=f"Gefunden: {', '.join(a.name for a in installed.values())}.")
+            raise CommandError(tr("Agent not installed: {agent_id}", agent_id=agent_id),
+                               hint=tr("Found: {agents}.", agents=', '.join(a.name for a in installed.values())))
         if resume and not info.can_resume:
-            raise CommandError(f"{info.name} kann keine Session fortsetzen.",
-                               hint="Den Agent ohne Fortsetzen starten.")
+            raise CommandError(tr("{name} cannot resume a session.", name=info.name),
+                               hint=tr("Start the agent without resuming."))
         return info
 
     def launch(self, info: AgentInfo, cwd: Path, *, prompt: str | None = None, resume: bool = False,

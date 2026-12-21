@@ -88,7 +88,7 @@ def test_user_guide_installed_and_respected(creme_home):
     assert guide.read_text(encoding="utf-8").startswith(paths.GUIDE_MARKER)
     guide.write_text("<!-- creme-guide v0 -->\nalt", encoding="utf-8")
     paths.install_user_guide()
-    assert "Rahmenbedingungen" in guide.read_text(encoding="utf-8")   # veraltet → ersetzt
+    assert "## Rules" in guide.read_text(encoding="utf-8")   # veraltet → ersetzt
     guide.write_text("meine eigenen Notizen", encoding="utf-8")
     paths.install_user_guide()
     assert guide.read_text(encoding="utf-8") == "meine eigenen Notizen"  # vom Nutzer → bleibt

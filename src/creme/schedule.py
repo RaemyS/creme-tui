@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from creme import paths
+from creme.i18n import tr
 from creme.logs import get_logger
 
 log = get_logger("schedule")
@@ -43,8 +44,8 @@ MACROS = {"@hourly": "0 * * * *", "@daily": "0 0 * * *", "@midnight": "0 0 * * *
 _MONTHS = {n: i for i, n in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
 _DAYS = {n: i for i, n in enumerate(("sun", "mon", "tue", "wed", "thu", "fri", "sat"))}
-_FIELDS = (("Minute", 0, 59, {}), ("Stunde", 0, 23, {}), ("Tag", 1, 31, {}), ("Monat", 1, 12, _MONTHS),
-           ("Wochentag", 0, 7, _DAYS))
+_FIELDS = ((tr("Minute"), 0, 59, {}), (tr("Hour"), 0, 23, {}), (tr("Day"), 1, 31, {}), (tr("Month"), 1, 12, _MONTHS),
+           (tr("Weekday"), 0, 7, _DAYS))
 MAX_DAYS = 366 * 8 + 1  # 29. Februar: höchstens acht Jahre bis zum nächsten (z.B. um 2100)
 
 
@@ -53,17 +54,18 @@ def _parse_field(text: str, name: str, low: int, high: int, names: dict[str, int
         value = names.get(part.lower())
         if value is None:
             if not re.fullmatch(r"[0-9]{1,2}", part):
-                raise ValueError(f"{name}: „{part}“ ist ungültig.")
+                raise ValueError(tr("{name}: “{part}” is invalid.", name=name, part=part))
             value = int(part)
         if not low <= value <= high:
-            raise ValueError(f"{name}: {value} liegt nicht zwischen {low} und {high}.")
+            raise ValueError(tr("{name}: {value} is not between {low} and {high}.",
+                                name=name, value=value, low=low, high=high))
         return value
 
     values: set[int] = set()
     for item in text.split(","):
         base, slash, step_text = item.partition("/")
         if slash and (not re.fullmatch(r"[0-9]{1,2}", step_text) or int(step_text) == 0):
-            raise ValueError(f"{name}: Schrittweite „{step_text}“ ist ungültig.")
+            raise ValueError(tr("{name}: step “{step}” is invalid.", name=name, step=step_text))
         step = int(step_text) if slash else 1
         if base == "*":
             first, last = low, high
@@ -71,7 +73,7 @@ def _parse_field(text: str, name: str, low: int, high: int, names: dict[str, int
             left, _, right = base.partition("-")
             first, last = number(left), number(right)
             if first > last:
-                raise ValueError(f"{name}: Bereich „{base}“ ist verkehrt herum.")
+                raise ValueError(tr("{name}: range “{base}” is the wrong way round.", name=name, base=base))
         else:
             first = number(base)
             last = high if slash else first
@@ -97,18 +99,18 @@ class Cron:
         """Wirft ``ValueError`` mit Klartext-Meldung."""
         text = normalize(text)
         if not text:
-            raise ValueError("Zeitplan fehlt.")
+            raise ValueError(tr("Schedule is missing."))
         if text.startswith("@") and text.lower() not in MACROS:
-            raise ValueError(f"„{text}“ ist unbekannt. Möglich: {', '.join(MACROS)}.")
+            raise ValueError(tr("“{text}” is unknown. Possible: {macros}.", text=text, macros=', '.join(MACROS)))
         parts = MACROS.get(text.lower(), text).split(" ")
         if len(parts) != 5:
-            raise ValueError(f"Fünf Felder nötig (Minute Stunde Tag Monat Wochentag), hat {len(parts)}.")
+            raise ValueError(tr("Five fields needed (minute hour day month weekday), got {count}.", count=len(parts)))
         minutes, hours, days, months, weekdays = (
             _parse_field(part, *spec) for part, spec in zip(parts, _FIELDS))
         cron = cls(text, minutes, hours, days, months, frozenset(d % 7 for d in weekdays),
                    parts[2].startswith("*"), parts[4].startswith("*"))
         if cron.next_after(datetime(2024, 1, 1)) is None:
-            raise ValueError("Dieser Zeitpunkt kommt nie vor.")
+            raise ValueError(tr("This point in time never occurs."))
         return cron
 
     def _day_matches(self, day: datetime) -> bool:
@@ -141,16 +143,16 @@ def normalize(text: str) -> str:
 
 # (Text, Cron) – Vorlagen im Dialog
 PRESETS: tuple[tuple[str, str], ...] = (
-    ("Alle 5 Minuten", "*/5 * * * *"),
-    ("Viertelstündlich", "*/15 * * * *"),
-    ("Halbstündlich", "*/30 * * * *"),
-    ("Stündlich", "0 * * * *"),
-    ("Täglich um 08:00", "0 8 * * *"),
-    ("Werktags um 08:00", "0 8 * * 1-5"),
-    ("Montags um 08:00", "0 8 * * 1"),
-    ("Monatlich am 1. um 08:00", "0 8 1 * *"),
+    (tr("Every 5 minutes"), "*/5 * * * *"),
+    (tr("Every quarter of an hour"), "*/15 * * * *"),
+    (tr("Every half hour"), "*/30 * * * *"),
+    (tr("Hourly"), "0 * * * *"),
+    (tr("Daily at 08:00"), "0 8 * * *"),
+    (tr("Weekdays at 08:00"), "0 8 * * 1-5"),
+    (tr("Mondays at 08:00"), "0 8 * * 1"),
+    (tr("Monthly on the 1st at 08:00"), "0 8 1 * *"),
 )
-WEEKDAYS = ("So", "Mo", "Di", "Mi", "Do", "Fr", "Sa")
+WEEKDAYS = (tr("Sun"), tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"))
 
 
 def describe_cron(text: str) -> str:
@@ -162,21 +164,21 @@ def describe_cron(text: str) -> str:
     if match := re.fullmatch(r"\*/(\d+) \* \* \* \*", text):
         # „alle n Minuten“ stimmt nur, wenn die Stunde aufgeht (*/25 springt am Stundenende)
         if 60 % int(match[1]) == 0:
-            return f"Alle {match[1]} Minuten"
+            return tr("Every {minutes} minutes", minutes=match[1])
     if match := re.fullmatch(r"(\d+) \* \* \* \*", text):
-        return f"Stündlich zur Minute {int(match[1])}"
+        return tr("Hourly at minute {minute}", minute=int(match[1]))
     if match := re.fullmatch(r"(\d+) (\d+) \* \* (\*|1-5|[0-7](?:,[0-7])*)", text):
-        at = f"um {int(match[2]):02}:{int(match[1]):02}"
+        at = tr("at {hour:02}:{minute:02}", hour=int(match[2]), minute=int(match[1]))
         if match[3] == "*":
-            return f"Täglich {at}"
+            return tr("Daily {at}", at=at)
         if match[3] == "1-5":
-            return f"Werktags {at}"
+            return tr("Weekdays {at}", at=at)
         return f"{', '.join(WEEKDAYS[int(d) % 7] for d in match[3].split(','))} {at}"
     return f"Cron: {text}"
 
 
 def format_time(when: datetime) -> str:
-    return f"{WEEKDAYS[(when.weekday() + 1) % 7]} {when:%d.%m.%Y %H:%M}"
+    return f"{WEEKDAYS[(when.weekday() + 1) % 7]} {when.strftime(tr('%Y-%m-%d %H:%M'))}"
 
 
 # --------------------------------------------------------------------------- Trigger
@@ -194,9 +196,9 @@ class Trigger:
 
     def describe(self) -> str:
         if self.kind == START:
-            return "Beim Starten von cremetui"
+            return tr("When cremetui starts")
         if self.kind == EXIT:
-            return "Beim Beenden von cremetui"
+            return tr("When cremetui quits")
         return describe_cron(self.cron)
 
     def next_run(self, now: datetime) -> datetime | None:
@@ -213,7 +215,7 @@ def _from_json(raw: Any) -> Trigger | None:
                           dict(params) if isinstance(params, dict) else {}, raw.get("enabled") is not False,
                           str(raw["id"]))
         if trigger.kind not in KINDS:
-            raise ValueError(f"Art {trigger.kind!r}")
+            raise ValueError(f"kind {trigger.kind!r}")
         if trigger.kind == CRON:
             Cron.parse(trigger.cron)
         return trigger
@@ -244,7 +246,7 @@ class TriggerStore:
             try:
                 items = json.loads(self.path.read_text(encoding="utf-8"))["triggers"]
                 if not isinstance(items, list):
-                    raise ValueError("„triggers“ ist keine Liste")
+                    raise ValueError(tr("“triggers” is not a list"))
             except OSError as exc:  # z.B. kurz gesperrt: beim nächsten Mal wieder versuchen
                 log.warning("triggers.json gerade nicht lesbar: %s", exc)
                 return list(self._triggers)
@@ -261,9 +263,9 @@ class TriggerStore:
         backup = self.path.with_suffix(".json.bak")
         try:
             self.path.replace(backup)
-            self.error = f"triggers.json unlesbar ({exc}) – gesichert als {backup}"
+            self.error = tr("triggers.json unreadable ({exc}) – backed up as {backup}", exc=exc, backup=backup)
         except OSError:
-            self.error = f"triggers.json unlesbar ({exc})"
+            self.error = tr("triggers.json unreadable ({exc})", exc=exc)
         self._stamp, self._triggers, self._invalid = None, [], []
         log.error(self.error)
 

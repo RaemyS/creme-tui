@@ -1,111 +1,123 @@
-<!-- creme-guide v1 – wird von cremetui verwaltet und bei Updates ersetzt. Eigene Notizen in eine andere Datei. -->
-# Eigene cremetui-Plugins – Leitfaden für KI-Modelle
+<!-- creme-guide v2 – managed by cremetui and replaced on updates. Keep your own notes in another file. -->
+# Your own cremetui plugins – guide for AI models
 
-Dieser Ordner enthält **private Plugins** für cremetui. Jede `*.py`-Datei (oder jeder Ordner mit
-`__init__.py`) wird beim Start geladen. Dateien, die mit `_` oder `.` beginnen, werden ignoriert.
+This folder contains **private plugins** for cremetui. Every `*.py` file (or folder with an `__init__.py`) is loaded
+on start. Files starting with `_` or `.` are ignored.
 
-**Sammlungen:** Jeder Unterordner *ohne* `__init__.py` ist eine Sammlung, typischerweise ein
-eigenes Git-Repo (z.B. `common\` für alle Geräte, `personal-desktop\` nur für diesen PC). Ihre
-Plugins werden genauso geladen, zusammen ergeben sie die eigenen Plugins. Ordner wie `tests`
-oder `__pycache__` sind nie Sammlungen. Ein neues Plugin gehört in genau eine Sammlung; Tests
-liegen in deren `tests\`. Plugin-IDs müssen über alle Sammlungen hinweg eindeutig sein.
-Ein neues Repo als Sammlung klonen: Ctrl+P → „Plugin-Repo hinzufügen“. Sammlungen mit Git-Repo
-prüft und aktualisiert die Update-Suche von cremetui mit (`git pull --ff-only`).
+**Collections:** Every subfolder *without* `__init__.py` is a collection, typically its own Git repo (e.g. `common\`
+for all devices, `personal-desktop\` for this PC only). Their plugins are loaded the same way. Folders such as
+`tests`, `locales` or `__pycache__` are never collections. A new plugin belongs in exactly one collection; its tests are
+in `tests\`, its language packs in `locales\<id>\`. Plugin IDs must be unique across all collections.
+To clone a new repo as a collection: Ctrl+P → “Add plugin repo”. Collections with a Git repo are included in the update
+check of cremetui (`git pull --ff-only`).
 
-## Rahmenbedingungen
+## Rules
 
-- Die vollständigen Regeln stehen in `AGENTS.md` im cremetui-Repository (Abschnitte 3, 5 und 6).
-  Sie gelten hier genauso.
-- Das Plugin stellt `plugin = Plugin(...)` bereit und importiert **nur** aus `creme.api`
-  (Themes zusätzlich `textual.theme.Theme`). Die API ist in `creme/api.py` dokumentiert.
-- Handler sind `async def handler(ctx)`. Die Event-Loop nicht blockieren, externe Programme über
-  `await ctx.run([...], timeout=…)` starten.
-- Ausgaben über `ctx.info/step/success/warn/error/out`, niemals `print()`.
-- Text in die Zwischenablage: `await ctx.copy_to_clipboard(text)` (gibt `False` zurück, wenn es
-  nicht geht). In Tests mit `run_command` steht der Text in `result.clipboard`.
-- Nach einer neueren cremetui-Version fragen: `status = await ctx.check_for_updates()`
-  (`status.checked`, `status.commits`, sonst `status.reason`/`status.hint`). Findet die App ein
-  Update, erscheint oben in der Liste „cremetui aktualisieren“.
-- Meldungen des Betriebssystems am Ende eines Laufs verschickt cremetui, der Nutzer stellt sie pro Befehl
-  ein (Ctrl+P → „Einstellungen: Benachrichtigungen“). `ctx.warn` zählt als Warnung, `ctx.error` als Fehler.
-- Eigene Meldungen, z.B. für neue PRs: Befehl mit `@plugin.command(..., notifies="Neue PRs, bei denen du
-  Reviewer bist")` anmelden und `await ctx.notify("#42 Login reparieren", "Neuer PR zum Review")` aufrufen.
-  Der Nutzer schaltet sie pro Befehl in der Spalte „Plugin“ ein (Standard: aus, dann liefert der Aufruf
-  `False`). Wichtiges zusätzlich über `ctx.out` ausgeben. In Tests: `result.notifications`.
-- Regelmässiges (z.B. „alle 30 Minuten prüfen“) nie selbst mit Timern oder Schleifen lösen: Der Befehl prüft
-  einmal, den Zeitplan legt der Nutzer im Tab „Trigger“ an. Befehle müssen deshalb auch ohne Aufsicht laufen.
-- cremetui nach dem Befehl neu starten: `ctx.request_restart()` (nur bei Erfolg; in Tests `result.restart`).
-- Coding-Agent starten: `await ctx.launch_agent(ctx.params.get("agent"), ordner, prompt="…")`
-  mit `agent_param()` als Parameter (Import aus `creme.api`). Der Agent läuft in einem neuen
-  Terminal; nimmt er keinen Prompt an, landet dieser in der Zwischenablage. Terminal und
-  Standard-Agent stellt der Nutzer unter „Einstellungen: Coding-Agents“ ein. In Tests mit
-  `run_command(..., agents=["claude"])` wird nichts gestartet, die Aufrufe stehen in `result.launches`.
-- KI lesend fragen (optional): `if ctx.ai_available(): answer = await ctx.ask_ai("…", system="…")`
-  liefert `answer.text` (plus `backend`, `model`, `local`). `local_only=True` nutzt nur Backends auf
-  diesem Rechner. Backend, Modell und Fallback stellt der Nutzer unter „Einstellungen:
-  KI-Funktionen“ ein (Plugins brauchen dort „Anfragen von Plugins“). In Tests
-  `run_command(..., ai="Antwort")`, die Prompts stehen in `result.ai_prompts`.
-- **KI nur lesend:** Eine Antwort nur anzeigen oder bestätigen lassen, nie als Befehl, Pfad, Code
-  oder Argument verwenden. Keine eigenen API-Keys oder HTTP-Aufrufe an Sprachmodelle. Soll eine
-  KI etwas ändern (Dateien, Code, Befehle), öffnet das Plugin einen Coding-Agent mit
-  `ctx.launch_agent(…, prompt=…)`, dort bestätigt der Nutzer jeden Schritt.
-- Erwartete Fehler mit `raise CommandError("…", hint="…")`.
-- Nutzerspezifische Werte als `Setting` deklarieren (`required=True`, wenn sie für den ersten Lauf
-  nötig sind). Dann erscheint automatisch die Erstkonfiguration, später sind sie über Ctrl+E änderbar.
-- Eingaben pro Aufruf sind `Param`s. Feste Wertemengen als Auswahl statt Texteingabe:
-  `Param("env", "Environment", kind="choice", choices=[("beta", "Beta"), ("rc", "RC")])`,
-  mehrere Werte mit `kind="multi"` (ergibt eine Liste). `choices` darf eine Funktion
-  `choices(config)` sein; sie läuft vor dem Dialog in einem Thread und darf langsam sein.
-- Destruktive Befehle brauchen `confirm="…"`.
-- Themes immer als Familie mit dunkler **und** heller Variante:
+- The complete rules are in `AGENTS.md` in the cremetui repository (sections 3, 5 and 6). They apply here, too.
+- The plugin provides `plugin = Plugin(...)` and imports **only** from `creme.api` (themes additionally
+  `textual.theme.Theme`). The API is documented in `creme/api.py`.
+- **Version:** `Plugin(..., core="2.0.0")` names the cremetui version the plugin was last adapted to; for new plugins
+  the current one (`creme --version`). If a later version has breaking changes, cremetui offers a migration for all
+  plugins with an older or missing value. The guides are in `creme/guides/migrations/<version>.md`. Only raise `core`
+  after working through them.
+- **Languages:** Write texts in English in the code, other languages come as language packs:
+  `Plugin(..., translations=Path(__file__).parent / "locales" / "<id>")` with `de.json` containing
+  `{"English text": "Deutscher Text"}`, or directly `translations={"de": {...}}`. cremetui translates fixed texts
+  (titles, descriptions, labels, quips …) when loading. Texts at runtime: `plugin.t("Folder is missing: {folder}",
+  folder=folder)` or `ctx.t(...)`, never with f-strings. A missing translation shows the English text. German uses Swiss
+  spelling (`ss` instead of `ß`). Check in tests with `missing_translations(plugin, "de") == []`.
+- Handlers are `async def handler(ctx)`. Do not block the event loop, start external programs with
+  `await ctx.run([...], timeout=…)`.
+- Output via `ctx.info/step/success/warn/error/out`, never `print()`.
+- Text to the clipboard: `await ctx.copy_to_clipboard(text)` (returns `False` if it is not possible). In tests with
+  `run_command` the text is in `result.clipboard`.
+- Ask for a newer cremetui version: `status = await ctx.check_for_updates()` (`status.checked`, `status.commits`,
+  otherwise `status.reason`/`status.hint`). If the app finds an update, “Update cremetui” appears at the top of the list.
+- cremetui sends operating system notifications at the end of a run, the user configures them per command (Ctrl+P →
+  “Settings: Notifications”). `ctx.warn` counts as a warning, `ctx.error` as an error.
+- Your own notifications, e.g. for new PRs: register the command with `@plugin.command(..., notifies="New PRs with you
+  as reviewer")` and call `await ctx.notify("#42 Fix login", "New PR to review")`. The user enables them per command in
+  the “Plugin” column (default: off, then the call returns `False`). Always print important things with `ctx.out`, too.
+  In tests: `result.notifications`.
+- Never solve recurring things (e.g. “check every 30 minutes”) with your own timers or loops: the command checks once,
+  the user creates the schedule in the “Triggers” tab. Commands must therefore work unattended.
+- Restart cremetui after the command: `ctx.request_restart()` (only on success; in tests `result.restart`).
+- Start a coding agent: `await ctx.launch_agent(ctx.params.get("agent"), folder, prompt="…")` with `agent_param()` as
+  parameter (import from `creme.api`). The agent runs in a new terminal; if it does not accept a prompt, the prompt ends
+  up in the clipboard. The user configures terminal and default agent under “Settings: Coding agents”. In tests with
+  `run_command(..., agents=["claude"])` nothing is started, the calls are in `result.launches`.
+- Ask an AI, read-only (optional): `if ctx.ai_available(): answer = await ctx.ask_ai("…", system="…")` returns
+  `answer.text` (plus `backend`, `model`, `local`). `local_only=True` only uses backends on this computer. The user
+  configures backend, model and fallback under “Settings: AI functions” (plugins need “Requests from plugins” there). In
+  tests `run_command(..., ai="answer")`, the prompts are in `result.ai_prompts`.
+- **AI is read-only:** Only display an answer or have it confirmed, never use it as a command, path, code or argument.
+  No API keys or HTTP calls to language models of your own. If an AI should change something (files, code, commands), the
+  plugin opens a coding agent with `ctx.launch_agent(…, prompt=…)`, where the user confirms every step.
+- Expected errors with `raise CommandError("…", hint="…")`.
+- Declare user-specific values as `Setting` (`required=True` if needed for the first run). The first-run setup then
+  appears automatically, later they can be changed with Ctrl+E.
+- Inputs per call are `Param`s. Fixed sets of values as a choice instead of text input:
+  `Param("env", "Environment", kind="choice", choices=[("beta", "Beta"), ("rc", "RC")])`, several values with
+  `kind="multi"` (returns a list). `choices` may be a function `choices(config)`; it runs in a thread before the dialog
+  and may be slow.
+- Destructive commands need `confirm="…"`.
+- Themes always as a family with a dark **and** a light variant:
   `plugin.add_theme_family("id", "Name", dark=Theme(..., dark=True), light=Theme(..., dark=False))`.
-  Unvollständige Themes werden nicht geladen. Der Kontrast Schrift/Hintergrund muss ≥ 4,5:1 sein.
-- Ein Maskottchen braucht einen seltenen Spezialauftritt:
-  `Mascot(..., special=Special(frames, quip="…", chance=0.04))` (Import aus `creme.api`).
-- Optional `Mascot(..., persona="…")`: Charakter der Figur als System-Prompt. Damit erzeugt die KI
-  (falls eingeschaltet) nach einem Lauf passende Sprüche; die `quips` bleiben Fallback.
-- Viele Einstellungen in Tabs gliedern: `Setting(..., group="Tabname")`.
-- Ein Maskottchen braucht mindestens 3 passende Sprüche für erreichte Achievements:
-  `quips={"achievement": ["„{title}“ – juhu!", "…", "…"]}` (`{title}` = Titel des Achievements).
-- Plugin-ID, Befehls-IDs, Setting-Schlüssel und Aliase nicht umbenennen.
-- Echte Daten nie zum Testen verwenden.
+  Incomplete themes are not loaded. The text/background contrast must be ≥ 4.5:1.
+- A mascot needs a rare special appearance: `Mascot(..., special=Special(frames, quip="…", chance=0.04))` (import from
+  `creme.api`).
+- Optional `Mascot(..., persona="…")`: character of the figure as a system prompt. With it the AI (if enabled) creates
+  matching quips after a run; the `quips` remain the fallback.
+- Structure many settings in tabs: `Setting(..., group="Tab name")`.
+- A mascot needs at least 3 matching quips for unlocked achievements:
+  `quips={"achievement": ["“{title}” – yay!", "…", "…"]}` (`{title}` = title of the achievement).
+- Do not rename plugin IDs, command IDs, setting keys and aliases.
+- Never use real data for testing.
 
-## Minimalbeispiel
+## Minimal example
 
 ```python
-"""Hallo – Beispiel-Plugin."""
+"""Hello – example plugin."""
 from creme.api import CommandContext, Param, Plugin, Setting
 
-plugin = Plugin(id="hallo", name="Hallo", description="Begrüsst freundlich.", icon="✿",
-                settings=[Setting("gruss", "Gruss", "Begrüssungswort.", default="Hallo", required=True)])
+plugin = Plugin(id="hello", name="Hello", description="Says hello in a friendly way.", icon="✿", core="2.0.0",
+                settings=[Setting("greeting", "Greeting", "Word to greet with.", default="Hello", required=True)],
+                translations={"de": {"Hello": "Hallo", "Says hello in a friendly way.": "Begrüsst freundlich.",
+                                     "Greeting": "Gruss", "Word to greet with.": "Begrüssungswort.",
+                                     "Greet": "Grüssen", "Name": "Name", "Prints a greeting.": "Gibt einen Gruss aus.",
+                                     "Who should be greeted?": "Wen grüssen?",
+                                     "Greeted {name}.": "{name} begrüsst."}})
 
-@plugin.command("greet", "Grüssen", "Gibt einen Gruss in der Ausgabe aus.",
-                params=[Param("name", "Name", "Wen grüssen?", default="Welt")])
+@plugin.command("greet", "Greet", "Prints a greeting.",
+                params=[Param("name", "Name", "Who should be greeted?", default="World")])
 async def greet(ctx: CommandContext) -> None:
-    ctx.success(f"{ctx.config['gruss']} {ctx.params['name']}!")
+    ctx.out(f"{ctx.config['greeting']} {ctx.params['name']}!")
+    ctx.success(plugin.t("Greeted {name}.", name=ctx.params["name"]))
 ```
 
-## Prüfen & Testen
+## Checking & testing
 
-1. `creme check` lädt alle Plugins, auch die aus diesem Ordner, und prüft sie gegen die API:
-   Beschreibungen, Defaults, Theme-Markup, Kollisionen.
-2. Tests (empfohlen) in `tests/test_<id>.py` neben dem Plugin, ausführbar mit
-   `uv run --project <creme-repo> pytest --asyncio-mode=auto <dieser-ordner>/tests`:
+1. `creme check` loads all plugins, including those in this folder, and checks them against the API: descriptions,
+   defaults, language packs, theme markup, collisions. It also lists pending migrations.
+2. Tests (recommended) in `tests/test_<id>.py` next to the plugin, run with
+   `uv run --project <creme-repo> pytest --asyncio-mode=auto <this-folder>/tests`:
 
    ```python
    import importlib.util, pathlib
-   from creme.testing import check_plugin, run_command
+   from creme.testing import check_plugin, missing_translations, run_command
 
-   spec = importlib.util.spec_from_file_location("hallo", pathlib.Path(__file__).parents[1] / "hallo.py")
+   spec = importlib.util.spec_from_file_location("hello", pathlib.Path(__file__).parents[1] / "hello.py")
    mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
 
-   def test_vertrag():
+   def test_contract():
        assert check_plugin(mod.plugin) == []
+       assert missing_translations(mod.plugin, "de") == []
 
    async def test_greet():
-       res = await run_command(mod.plugin, "greet", {"name": "Ada"}, settings={"gruss": "Hoi"})
-       assert res.ok and res.has("success", "Hoi Ada!")
+       res = await run_command(mod.plugin, "greet", {"name": "Ada"}, settings={"greeting": "Hi"})
+       assert res.ok and "Hi Ada!" in res.output
    ```
 
-   (`run_command` ist async; dank `--asyncio-mode=auto` laufen solche Tests ohne Decorator.)
-3. cremetui neu starten. Probleme erscheinen im Tab **Plugins**, Details stehen in `logs\creme.log`.
+   (`run_command` is async; thanks to `--asyncio-mode=auto` such tests run without a decorator. Tests run in English
+   unless `CREME_LANGUAGE` is set before `creme` is imported.)
+3. Restart cremetui. Problems appear in the **Plugins** tab, details are in `logs\creme.log`.

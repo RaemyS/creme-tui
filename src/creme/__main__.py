@@ -6,6 +6,8 @@ import os
 import subprocess
 import sys
 
+from creme.i18n import tr
+
 RESTART_ENV = "CREME_RESTARTED"  # gesetzt in neu gestarteten Prozessen
 
 
@@ -32,6 +34,7 @@ def check() -> int:
     from creme import paths
     from creme.config import load_config
     from creme.logs import setup_logging
+    from creme.migration import find
     from creme.registry import discover
     from creme.testing import check_registry
 
@@ -40,14 +43,18 @@ def check() -> int:
     registry = discover(load_config())
     for loaded in registry.plugins.values():
         p = loaded.plugin
-        print(f"  {p.id:<12} v{p.version:<7} {len(p.commands)} Befehle, {len(p.themes)} Themes  ({loaded.source})")
+        print(tr("  {id:<12} v{version:<7} {count} commands, {themes} themes  ({source})",
+                 id=p.id, version=p.version, count=len(p.commands), themes=len(p.themes), source=loaded.source))
+    if found := find(registry):  # Hinweis, kein Problem: Die Plugins laden ja
+        print(tr("\nℹ Migration to {version} pending: {names} (guide: {guide})", version=found.version,
+                 names=", ".join(p.name for p in found.plugins), guide=found.guides[0]))
     problems = check_registry(registry)
     if problems:
-        print(f"\n{len(problems)} Problem(e):")
+        print(tr("\n{count} problem(s):", count=len(problems)))
         for msg in problems:
             print(f"  ✖ {msg}")
         return 1
-    print(f"\n✔ {len(registry.plugins)} Plugins geprüft – keine Probleme.")
+    print(tr("\n✔ {count} plugins checked – no problems.", count=len(registry.plugins)))
     return 0
 
 
@@ -69,7 +76,7 @@ def main() -> int:
             from creme import __version__
             print(f"cremetui {__version__}")
             return 0
-        print("Verwendung: creme [check | --version]", file=sys.stderr)
+        print(tr("Usage: creme [check | --version]"), file=sys.stderr)
         return 2
 
     from creme import paths
@@ -90,7 +97,7 @@ def main() -> int:
         return code
     except Exception:  # letzte Verteidigungslinie: nie ohne Log-Eintrag sterben
         log.exception("Unbehandelter Fehler – cremetui wird beendet")
-        print(f"cremetui ist abgestürzt. Details: {paths.log_dir() / 'creme.log'}", file=sys.stderr)
+        print(tr("cremetui has crashed. Details: {path}", path=paths.log_dir() / 'creme.log'), file=sys.stderr)
         return 1
 
 

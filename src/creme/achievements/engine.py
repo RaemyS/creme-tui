@@ -23,13 +23,14 @@ from typing import Any
 
 from creme import paths
 from creme.api import pixel_art
+from creme.i18n import tr
 from creme.logs import get_logger
 
 log = get_logger("achievements")
 
 FILE_NAME = "achievements.json"
 FILTERS = ("earned", "all", "open")
-FILTER_LABEL = {"earned": "Erhaltene", "all": "Alle", "open": "Offen"}
+FILTER_LABEL = {"earned": tr("Earned"), "all": tr("All"), "open": tr("Open")}
 _PRIMITIVES = (str, int, float, bool, type(None))
 
 
@@ -392,7 +393,7 @@ class AchievementEngine:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
-                raise ValueError("Wurzel ist kein Objekt")
+                raise ValueError(tr("The root is not an object"))
         except (OSError, ValueError) as exc:
             backup = self.path.with_suffix(".json.bak")
             try:
@@ -549,28 +550,29 @@ def check_catalog(catalog: Iterable[Achievement]) -> list[str]:
     for a in catalog:
         where = f"Achievement {a.id!r}"
         if not ID_RE.match(a.id):
-            problems.append(f"{where}: ungültige ID")
+            problems.append(tr("{where}: invalid ID", where=where))
         for name, value in (("title", a.title), ("text", a.text), ("tip", a.tip)):
             if not str(value).strip():
-                problems.append(f"{where}: {name} fehlt")
+                problems.append(tr("{where}: {name} is missing", where=where, name=name))
         if a.kind not in ("fun", "real"):
-            problems.append(f"{where}: kind muss 'fun' oder 'real' sein")
+            problems.append(tr("{where}: kind must be 'fun' or 'real'", where=where))
         rows = a.icon.rows
         if not rows or any(len(r) != len(rows) for r in rows):
-            problems.append(f"{where}: Bild ist nicht quadratisch")
+            problems.append(tr("{where}: picture is not square", where=where))
         else:
             try:
                 markup = a.icon.markup()
                 for line in Content.from_markup(markup).plain.split("\n"):
                     if Content(line).cell_length > len(rows):
-                        problems.append(f"{where}: Bild zu breit")
+                        problems.append(tr("{where}: picture is too wide", where=where))
             except Exception as exc:  # noqa: BLE001
-                problems.append(f"{where}: Bild ungültig – {exc}")
+                problems.append(tr("{where}: invalid picture – {exc}", where=where, exc=exc))
         keys = {"id": a.id, "title": a.title.lower(), "tip": a.tip.lower(), "text": a.text.lower(),
                 "icon": a.icon.key or "\n".join(rows)}
         for name, value in keys.items():
             other = seen[name].get(value)
             if other is not None:
-                problems.append(f"{where}: {name} doppelt (wie {other!r})")
+                problems.append(tr("{where}: duplicate {name} (same as {other!r})",
+                                   where=where, name=name, other=other))
             seen[name][value] = a.id
     return problems

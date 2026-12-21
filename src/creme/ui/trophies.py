@@ -21,6 +21,7 @@ from textual.message import Message
 from textual.widgets import Static
 
 from creme.achievements import FILTER_LABEL, FILTERS, Achievement, AchievementEngine, placeholder_icon
+from creme.i18n import tr
 
 TILE_WIDTH = 26
 GAP = 2
@@ -47,7 +48,8 @@ def _wrap(text: str, width: int, lines: int) -> list[str]:
     wrapped = textwrap.wrap(text, width) or [""]
     if len(wrapped) > lines:
         wrapped = wrapped[:lines]
-        wrapped[-1] = _fit(wrapped[-1] + " …", width) if len(wrapped[-1]) + 2 <= width else _fit(wrapped[-1], width - 1) + "…"
+        wrapped[-1] = _fit(wrapped[-1] + " …",
+                           width) if len(wrapped[-1]) + 2 <= width else _fit(wrapped[-1], width - 1) + "…"
     return wrapped
 
 
@@ -67,14 +69,14 @@ def tile(achievement: Achievement, unlocked_at: str | None, width: int = TILE_WI
         lines += [Content.styled(t, "italic") for t in body]
         lines += [Content("")] * (BODY_LINES - 1 - len(body))
         try:
-            when = datetime.fromisoformat(unlocked_at).strftime("%d.%m.%Y")  # type: ignore[arg-type]
+            when = datetime.fromisoformat(unlocked_at).strftime(tr("%Y-%m-%d"))  # type: ignore[arg-type]
         except ValueError:
             when = "?"
-        lines.append(Content.styled(f"erhalten {when}", "$text-muted"))
+        lines.append(Content.styled(tr("earned {when}", when=when), "$text-muted"))
     else:
         title = "???" if achievement.secret else achievement.title
         lines.append(Content.styled(_fit(f"☆ {title}", width), "bold $text-muted"))
-        body = _wrap(f"Tipp: {achievement.tip}", width, BODY_LINES)
+        body = _wrap(tr("Hint: {tip}", tip=achievement.tip), width, BODY_LINES)
         lines += [Content.styled(t, "$text-muted") for t in body]
         lines += [Content("")] * (BODY_LINES - len(body))
     return [_pad(line, width) for line in lines[:icon_rows]] + [_center(line, width) for line in lines[icon_rows:]]
@@ -95,19 +97,20 @@ def grid(engine: AchievementEngine, width: int, filter_: str | None = None) -> C
 
 def header(engine: AchievementEngine) -> Content:
     earned, count = len(engine.unlocked.keys() & engine.catalog.keys()), len(engine.catalog)
-    parts = [Content.styled(f"★ {earned} von {count} erhalten", "bold $accent"), Content("   ")]
+    parts = [Content.styled(tr("★ {earned} of {count} earned", earned=earned, count=count),
+                            "bold $accent"), Content("   ")]
     for f in FILTERS:
         label = f" {FILTER_LABEL[f]} "
         parts.append(Content.styled(label, "bold reverse $primary" if f == engine.filter else "$text-muted"))
-    parts.append(Content.styled("   F = Filter", "$text-muted"))
+    parts.append(Content.styled(tr("   F = filter"), "$text-muted"))
     return Content("").join(parts)
 
 
 EMPTY = {
-    "earned": "Noch keine Achievements. Einfach cremetui benutzen – manches passiert ganz von allein.\n"
-              "F zeigt alle, die es zu holen gibt.",
-    "open": "Alles erreicht. Wirklich alles. Respekt – oder Langeweile?",
-    "all": "Keine Achievements vorhanden.",
+    "earned": tr("No achievements yet. Just use cremetui – some things happen all by themselves.\nF shows "
+                 "everything there is to earn."),
+    "open": tr("Everything earned. Really everything. Respect – or boredom?"),
+    "all": tr("No achievements available."),
 }
 
 
@@ -115,7 +118,7 @@ class TrophyCase(VerticalScroll):
     """Inhalt des Tabs „Achievements“. Der Name kollidiert bewusst mit keinem Textual-Widget."""
 
     can_focus = True
-    BINDINGS = [Binding("f", "cycle_filter", "Filter wechseln")]
+    BINDINGS = [Binding("f", "cycle_filter", tr("Change filter"))]
 
     class FilterRequested(Message):
         """Nutzer möchte den nächsten Filter – die App schaltet um (gilt für alle Sessions)."""
