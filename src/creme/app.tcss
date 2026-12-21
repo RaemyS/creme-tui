@@ -93,9 +93,10 @@ Screen {
 #detail { width: 1fr; height: auto; padding: 0 2; }
 #run-button { width: 17; margin: 1 2 1 0; }
 
-#tabs { height: 1fr; margin: 0 1; }
+/* Je eine Leerzeile: Karte – Tabs – Inhalt. Der Abstand gilt für alle Tabs, Inhalte brauchen keinen eigenen. */
+#tabs { height: 1fr; margin: 1 1 0 1; }
 #tabs ContentTabs { background: $background; }
-TabPane { padding: 0; }
+#tabs TabPane { padding: 1 0 0 0; }
 
 #output {
     background: $background;
@@ -108,14 +109,14 @@ TabPane { padding: 0; }
 #history > .datatable--cursor { background: $primary 35%; }
 
 #triggers { height: 1fr; background: $background; }
-#trigger-head { height: auto; padding: 1 1 0 1; }
+#trigger-head { height: auto; padding: 0 1; }
 #trigger-buttons { height: 1; margin: 1 0; padding: 0 1; }
 #trigger-buttons Button { width: auto; min-width: 0; padding: 0 1; margin-right: 1; }
 #trigger-table { height: 1fr; background: $background; }
 #trigger-table > .datatable--cursor { background: $primary 35%; }
 
 #notifications { height: 1fr; background: $background; }
-#notifications-head { height: auto; padding: 1 1 0 1; }
+#notifications-head { height: auto; padding: 0 1; }
 #notifications-buttons { height: 1; margin: 1 0; padding: 0 1; }
 #notifications-buttons Button { width: auto; min-width: 0; padding: 0 1; margin-right: 1; }
 #notifications-table { height: 1fr; background: $background; }
@@ -128,7 +129,7 @@ TabPane { padding: 0; }
 
 #trophies { padding: 0 1; background: $background; scrollbar-size-vertical: 1; }
 #trophies:focus { background-tint: $foreground 2%; }
-#trophy-head { height: auto; padding: 1 0; }
+#trophy-head { height: auto; padding: 0 0 1 0; }
 #trophy-head:hover { background: $boost; }
 #trophy-grid { height: auto; }
 
