@@ -256,6 +256,9 @@ class Command:
     hotkey: str | None = None
     confirm: str | None = None  # Text einer Sicherheitsabfrage vor dem Ausführen
     plugin: Plugin | None = field(default=None, repr=False)
+    # Meldet der Befehl selbst etwas über ``ctx.notify``? Dann hier kurz, was (für die Einstellungen),
+    # z.B. "Neue PRs, bei denen du Reviewer bist". Leer = nein. (additiv ergänzt)
+    notifies: str = ""
 
     @property
     def full_id(self) -> str:
@@ -425,8 +428,12 @@ class Plugin:
         aliases: Sequence[str] = (),
         hotkey: str | None = None,
         confirm: str | None = None,
+        notifies: str = "",
     ) -> Callable[[Handler], Handler]:
-        """Decorator: registriert eine async-Funktion als Befehl."""
+        """Decorator: registriert eine async-Funktion als Befehl.
+
+        ``notifies`` beschreibt, was der Befehl über ``ctx.notify`` meldet (Pflicht, wenn er es nutzt).
+        """
         if not ID_RE.match(id):
             raise ValueError(f"Ungültige Befehls-ID {id!r} in Plugin {self.id!r}")
         if any(c.id == id for c in self.commands):
@@ -436,7 +443,8 @@ class Plugin:
             if not inspect.iscoroutinefunction(fn):
                 raise TypeError(f"Befehl {self.id}.{id} muss eine async-Funktion sein")
             self.commands.append(
-                Command(id, title, description, fn, tuple(params), tuple(aliases), hotkey, confirm, self)
+                Command(id, title, description, fn, tuple(params), tuple(aliases), hotkey, confirm, self,
+                        notifies)
             )
             return fn
 
@@ -534,6 +542,9 @@ class UpdateStatus:
 
 
 UpdateChecker = Callable[[], Awaitable[UpdateStatus]]
+
+NotifyKind = Literal["info", "warn", "error"]
+Notifier = Callable[[str, str, NotifyKind], Awaitable[bool]]  # (Text, Titel, Art) → angezeigt?
 
 
 # --------------------------------------------------------------------------- KI (nur lesend)
@@ -651,6 +662,7 @@ class CommandContext:
         agents: AgentLauncher | None = None,
         ai: AiAccess | None = None,
         restart: Callable[[], None] | None = None,
+        notifier: Notifier | None = None,
     ) -> None:
         self.command = command
         self.params = params
@@ -661,6 +673,7 @@ class CommandContext:
         self._agents = agents
         self._ai = ai
         self._restart = restart
+        self._notifier = notifier
 
     # ---- KI (nur lesend)
     def ai_available(self) -> bool:
@@ -777,6 +790,30 @@ class CommandContext:
         if self._restart is None:
             raise CommandError("Neustart ist hier nicht möglich.", hint="Nur in der laufenden creme-App möglich.")
         self._restart()
+
+    # ---- Benachrichtigung des Betriebssystems
+    async def notify(self, text: str, title: str | None = None, *, kind: NotifyKind = "info") -> bool:
+        """Schickt eine eigene Meldung ans Betriebssystem (additiv ergänzt, optional).
+
+        Das Plugin entscheidet, wann und was, z.B. „Neuer PR zum Review“. Der Befehl muss dafür mit
+        ``notifies="…"`` angemeldet sein, sonst ``CommandError``. Ob etwas erscheint und ob es stehen
+        bleibt, bestimmt der Nutzer pro Befehl (Ctrl+P → „Einstellungen: Benachrichtigungen“, Spalte
+        „Plugin“, standardmässig aus). Liefert ``False``, wenn nichts angezeigt wurde; das ist
+        normal, der Befehl läuft weiter. Wichtiges deshalb immer auch über ``ctx.out`` & Co. ausgeben.
+        ``title`` ist ohne Angabe der Titel des Befehls. Unter ``creme.testing.run_command`` stehen
+        die Meldungen in ``CommandResult.notifications``.
+        """
+        if not self.command.notifies:
+            raise CommandError(f"Befehl „{self.command.title}“ ist nicht für Benachrichtigungen angemeldet.",
+                               hint="Im Plugin @plugin.command(..., notifies=\"Was gemeldet wird\") ergänzen.")
+        if kind not in ("info", "warn", "error"):
+            raise CommandError(f"Unbekannte Art der Benachrichtigung: {kind!r}", hint="info, warn oder error.")
+        if self._notifier is None:
+            return False
+        try:
+            return bool(await self._notifier(str(text), str(title or self.command.title), kind))
+        except Exception:  # noqa: BLE001 – eine Benachrichtigung ist nie ein Grund für einen Absturz
+            return False
 
     # ---- Zwischenablage
     async def copy_to_clipboard(self, text: str) -> bool:

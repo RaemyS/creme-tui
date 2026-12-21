@@ -53,6 +53,7 @@ class NotifyError(Exception):
 class Rule:
     on: frozenset[str] = frozenset()  # Teilmenge von EVENTS
     sticky: bool = False  # True = bleibt stehen, bis man sie wegklickt
+    plugin: bool = False  # eigene Meldungen des Befehls (ctx.notify) anzeigen
 
 
 OFF = Rule()
@@ -65,14 +66,16 @@ def load_rules(entry: Mapping[str, Any] | None) -> dict[str, Rule]:
         if not isinstance(raw, dict):
             continue
         on = raw.get("on")
-        rule = Rule(frozenset(e for e in EVENTS if isinstance(on, list) and e in on), raw.get("sticky") is True)
+        rule = Rule(frozenset(e for e in EVENTS if isinstance(on, list) and e in on),
+                    raw.get("sticky") is True, raw.get("plugin") is True)
         if rule != OFF:
             rules[command_id] = rule
     return rules
 
 
 def dump_rules(rules: Mapping[str, Rule]) -> dict[str, Any]:
-    return {cid: {"on": [e for e in EVENTS if e in rule.on], "sticky": rule.sticky}
+    return {cid: {"on": [e for e in EVENTS if e in rule.on], "sticky": rule.sticky,
+                  **({"plugin": True} if rule.plugin else {})}
             for cid, rule in rules.items() if rule != OFF}
 
 
@@ -101,6 +104,12 @@ def message_for(record: RunRecord, kind: str, plugin_name: str) -> tuple[str, st
         detail = next(line.text for line in record.lines if line.level == kind)
     text = f"{plugin_name} · {word} ({record.duration:.1f}s)"
     return f"{mark} {record.title}", f"{text}\n{detail}" if detail else text
+
+
+def plugin_message(text: str, title: str, kind: str, plugin_name: str) -> tuple[str, str]:
+    """(Titel, Text) einer Meldung aus ``ctx.notify``. Das Plugin steht immer dabei."""
+    mark = {"warn": "▲ ", "error": "✖ "}.get(kind, "")
+    return f"{mark}{title}", f"{plugin_name}\n{text}"
 
 
 # --------------------------------------------------------------------------- Anzeigen

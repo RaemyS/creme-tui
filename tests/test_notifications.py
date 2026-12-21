@@ -10,7 +10,9 @@ from conftest import wait_until
 from creme import notifications as n
 from creme.notifications import OFF, Rule
 from creme.runner import OutputLine, RunRecord
-from creme.ui.notify import NotifyDialog, NotifyTable
+from creme.api import Plugin
+from creme.testing import check_plugin, run_command
+from creme.ui.notify import COL_PLUGIN, COL_STICKY, NotifyDialog, NotifyTable
 
 ALL = frozenset(n.EVENTS)
 PLUGIN = """
@@ -29,6 +31,10 @@ async def error(ctx):
 @plugin.command('wait', 'Wartet', 'Wartet, bis man abbricht.')
 async def wait(ctx):
     await asyncio.sleep(60)
+@plugin.command('prs', 'PRs prüfen', 'Sucht neue Pull Requests.', notifies='Neue PRs mit dir als Reviewer')
+async def prs(ctx):
+    shown = await ctx.notify('#42 Login <reparieren>', 'Neuer PR', kind='warn')
+    ctx.out(f'angezeigt: {shown}')
 """
 
 
@@ -223,7 +229,7 @@ async def test_dialog_keyboard_saves_and_keeps_unknown_rules(sig_app):
         dlg = await open_dialog(app, pilot)
         assert set(dlg.rules.values()) == {OFF}
         # Erfolg an, Fehler an, bleibend
-        await pilot.press("space", "right", "right", "enter", "right", "right", "space")
+        await pilot.press("space", "right", "right", "enter", *["right"] * 3, "space")
         await pilot.press("ctrl+s")
         await wait_until(pilot, lambda: app.screen is not dlg)
         await pilot.pause()
@@ -238,14 +244,14 @@ async def test_dialog_plugin_row_all_off_and_cancel(sig_app):
         head = next(i for i, r in enumerate(dlg.rows) if r[0].endswith("Signal"))
         ids = dlg.rows[head][1]
         dlg.toggle(head + 1, 1)
-        dlg.toggle(head + 1, 5)
+        dlg.toggle(head + 1, COL_STICKY)
         cells = [c.plain for c in dlg._cells(dlg.rows[head])]
-        assert cells[1] == "–" and cells[5] == "gemischt"
+        assert cells[1] == "–" and cells[COL_STICKY] == "gemischt"
         dlg.toggle(head, 4)  # teilweise an → alles an
         assert all(dlg.rules[i].on == ALL for i in ids)
         dlg.toggle(head, 0)  # alles an → alles aus
         assert not any(dlg.rules[i].on for i in ids)
-        dlg.toggle(head, 5)
+        dlg.toggle(head, COL_STICKY)
         assert all(dlg.rules[i].sticky for i in ids)
         await pilot.click("#all-off")
         assert set(dlg.rules.values()) == {OFF}
@@ -277,7 +283,7 @@ async def test_dialog_test_button(sig_app, monkeypatch):
         dlg = await open_dialog(app, pilot)
         await pilot.press("t")
         await wait_until(pilot, lambda: "gesendet (kurz)" in hint(dlg))
-        dlg.toggle(dlg.query_one(NotifyTable).cursor_row, 5)
+        dlg.toggle(dlg.query_one(NotifyTable).cursor_row, COL_STICKY)
         await pilot.click("#test")
         await wait_until(pilot, lambda: "[kaputt" in hint(dlg))
     assert [s[3] for s in sent] == [False, True]
@@ -303,3 +309,95 @@ async def test_palette_opens_dialog(make_app):
         await pilot.pause(0.5)
         await pilot.press("enter")
         await wait_until(pilot, lambda: isinstance(app.screen, NotifyDialog))
+
+
+# --------------------------------------------------------------------------- Eigene Meldungen (ctx.notify)
+
+
+def _pr_plugin(notifies="Neue PRs", kind="info"):
+    plugin = Plugin("pr", "PRs", "Test.")
+
+    @plugin.command("check", "PRs prüfen", "Sucht neue Pull Requests.", notifies=notifies)
+    async def check(ctx):
+        shown = await ctx.notify("#42", kind=kind)
+        ctx.success(f"angezeigt: {shown}")
+    return plugin
+
+
+async def test_ctx_notify_in_run_command():
+    res = await run_command(_pr_plugin(), "check")
+    assert res.ok and res.has("success", "angezeigt: True")
+    assert [(m.text, m.title, m.kind) for m in res.notifications] == [("#42", "PRs prüfen", "info")]
+    res = await run_command(_pr_plugin(), "check", notifications=False)
+    assert res.ok and res.has("success", "angezeigt: False") and res.notifications == []
+
+
+async def test_ctx_notify_needs_declaration_and_known_kind():
+    res = await run_command(_pr_plugin(notifies=""), "check")
+    assert res.status == "error" and "nicht für Benachrichtigungen angemeldet" in res.message
+    res = await run_command(_pr_plugin(kind="quatsch"), "check")
+    assert res.status == "error" and "Unbekannte Art" in res.message
+
+
+async def test_ctx_notify_without_app_or_with_broken_notifier():
+    from creme.runner import execute
+    cmd = _pr_plugin().commands[0]
+
+    async def broken(*_a):
+        raise RuntimeError("bum")
+    for notifier in (None, broken):
+        rec = await execute(cmd, {}, {}, lambda _r, _l: None, notifier=notifier)
+        assert rec.status == "ok" and rec.lines[-1].text == "angezeigt: False"
+
+
+def test_check_plugin_notifies():
+    assert check_plugin(_pr_plugin()) == []
+    for bad in ("  ", True):
+        assert any("notifies" in p for p in check_plugin(_pr_plugin(notifies=bad)))
+
+
+async def test_plugin_notification_only_when_switched_on(sig_app, monkeypatch):
+    sent, result = [], [None]
+
+    def fake(*args):
+        sent.append(args)
+        return result[0]
+    monkeypatch.setattr(n, "try_send", fake)
+    app = sig_app()
+    async with app.run_test() as pilot:
+        # „Alles“ meint das Ergebnis des Laufs, nicht die eigenen Meldungen
+        app.registry.store.set(n.NOTIFY_ID, {"sig.prs": {"on": ["error"]}})
+        await run(app, pilot, "sig.prs")
+        assert sent == [] and app.history[-1].lines[-1].text == "angezeigt: False"
+        app.registry.store.set(n.NOTIFY_ID, {"sig.prs": {"on": [], "sticky": True, "plugin": True}})
+        await run(app, pilot, "sig.prs")
+        assert sent == [("▲ Neuer PR", "Signal\n#42 Login <reparieren>", "warn", True)]
+        assert app.history[-1].lines[-1].text == "angezeigt: True"
+        result[0] = "geht nicht"
+        await run(app, pilot, "sig.prs")
+        assert app.history[-1].lines[-1].text == "angezeigt: False" and app._notify_failed
+
+
+async def test_dialog_plugin_column(sig_app):
+    app = sig_app()
+    async with app.run_test(size=(110, 44)) as pilot:
+        app._q("#commands").select_command("sig.prs")
+        dlg = await open_dialog(app, pilot)
+        head = next(i for i, r in enumerate(dlg.rows) if r[0].endswith("Signal"))
+        prs = next(i for i, r in enumerate(dlg.rows) if r[1] == ["sig.prs"])
+        assert "Neue PRs mit dir als Reviewer" in hint(dlg)
+        assert dlg._cells(dlg.rows[head + 1])[COL_PLUGIN].plain == ""  # hat keine eigenen Meldungen
+        dlg.toggle(head + 1, COL_PLUGIN)
+        assert set(dlg.rules.values()) == {OFF}
+        dlg.toggle(prs, 4)  # „Alles“ lässt die Spalte „Plugin“ in Ruhe
+        dlg.toggle(prs, 4)
+        assert dlg.rules["sig.prs"] == OFF
+        dlg.toggle(head, COL_PLUGIN)  # Plugin-Zeile: nur Befehle mit eigenen Meldungen
+        assert {i for i, r in dlg.rules.items() if r.plugin} == {"sig.prs"}
+        assert dlg._cells(dlg.rows[head])[COL_PLUGIN].plain == "✔"
+        await pilot.press("ctrl+s")
+        await wait_until(pilot, lambda: app.screen is not dlg)
+        await pilot.pause()
+        stored = app.registry.store.get(n.NOTIFY_ID)
+        assert stored == {"sig.prs": {"on": [], "sticky": False, "plugin": True}}
+        assert n.load_rules(stored) == {"sig.prs": Rule(plugin=True)}

@@ -120,6 +120,8 @@ def check_plugin(plugin: Plugin) -> list[str]:
             bad(f"{where}: Handler ist keine async-Funktion")
         elif len(inspect.signature(cmd.handler).parameters) != 1:
             bad(f"{where}: Handler muss genau einen Parameter (ctx) haben")
+        if not isinstance(cmd.notifies, str) or (cmd.notifies and not cmd.notifies.strip()):
+            bad(f"{where}: notifies muss kurz beschreiben, was gemeldet wird (Text)")
         if cmd.plugin is not plugin:
             bad(f"{where}: gehört nicht zu diesem Plugin")
         for alias in cmd.aliases:
@@ -277,12 +279,22 @@ def check_registry(registry: Any) -> list[str]:
 
 
 @dataclass
+class SentNotification:
+    """Eine Meldung über ``ctx.notify``."""
+
+    text: str
+    title: str
+    kind: str
+
+
+@dataclass
 class CommandResult:
     record: RunRecord
     clipboard: list[str] = field(default_factory=list)  # Texte aus ctx.copy_to_clipboard
     launches: list[AgentLaunch] = field(default_factory=list)  # Aufrufe von ctx.launch_agent
     ai_prompts: list[str] = field(default_factory=list)  # Anfragen über ctx.ask_ai
     restart: bool = False  # ctx.request_restart() aufgerufen
+    notifications: list[SentNotification] = field(default_factory=list)  # Aufrufe von ctx.notify
 
     @property
     def ok(self) -> bool:
@@ -316,6 +328,7 @@ async def run_command(
     agent_settings: dict[str, Any] | None = None,
     terminal: str | None = "fake-terminal",
     ai: str | Callable[[str], str] | None = None,
+    notifications: bool = True,
 ) -> CommandResult:
     """Führt einen Befehl ohne UI aus. ``settings`` überschreibt die Plugin-Defaults.
 
@@ -330,6 +343,8 @@ async def run_command(
     (darf ``CommandError`` werfen, z.B. „kein Backend erreichbar“). Ohne Angabe ist die KI aus.
     Die Prompts landen in ``result.ai_prompts``; es geht nie eine Anfrage nach draussen.
     ``ctx.request_restart()`` startet nichts neu, sondern setzt ``result.restart``.
+    ``ctx.notify()`` zeigt nichts an, die Meldungen landen in ``result.notifications``.
+    ``notifications=False`` simuliert, dass der Nutzer sie nicht eingeschaltet hat.
     """
     cmd = next((c for c in plugin.commands if c.id == command_id), None)
     if cmd is None:
@@ -381,7 +396,14 @@ async def run_command(
             return AiAnswer(text, "Test-KI", "fake", True)
 
     restarts: list[bool] = []
+    sent: list[SentNotification] = []
+
+    async def fake_notify(text: str, title: str, kind: str) -> bool:
+        if notifications:
+            sent.append(SentNotification(text, title, kind))
+        return notifications
+
     record = await execute(cmd, dict(params or {}), config, lambda _r, _l: None, fake_clipboard,
                            fake_updates if updates is not None else None, launcher, FakeAi(),
-                           lambda: restarts.append(True))
-    return CommandResult(record, copied, launches, prompts, bool(restarts))
+                           lambda: restarts.append(True), fake_notify)
+    return CommandResult(record, copied, launches, prompts, bool(restarts), sent)

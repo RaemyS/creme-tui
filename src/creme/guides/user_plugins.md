@@ -26,8 +26,12 @@ prüft und aktualisiert die Update-Suche von creme mit (`git pull --ff-only`).
 - Nach einer neueren creme-Version fragen: `status = await ctx.check_for_updates()`
   (`status.checked`, `status.commits`, sonst `status.reason`/`status.hint`). Findet die App ein
   Update, erscheint oben in der Liste „creme aktualisieren“.
-- Meldungen des Betriebssystems nie selbst verschicken: Der Nutzer stellt sie pro Befehl ein (Ctrl+P →
-  „Einstellungen: Benachrichtigungen“). `ctx.warn` zählt dort als Warnung, `ctx.error` als Fehler.
+- Meldungen des Betriebssystems am Ende eines Laufs verschickt creme, der Nutzer stellt sie pro Befehl
+  ein (Ctrl+P → „Einstellungen: Benachrichtigungen“). `ctx.warn` zählt als Warnung, `ctx.error` als Fehler.
+- Eigene Meldungen, z.B. für neue PRs: Befehl mit `@plugin.command(..., notifies="Neue PRs, bei denen du
+  Reviewer bist")` anmelden und `await ctx.notify("#42 Login reparieren", "Neuer PR zum Review")` aufrufen.
+  Der Nutzer schaltet sie pro Befehl in der Spalte „Plugin“ ein (Standard: aus, dann liefert der Aufruf
+  `False`). Wichtiges zusätzlich über `ctx.out` ausgeben. In Tests: `result.notifications`.
 - creme nach dem Befehl neu starten: `ctx.request_restart()` (nur bei Erfolg; in Tests `result.restart`).
 - Coding-Agent starten: `await ctx.launch_agent(ctx.params.get("agent"), ordner, prompt="…")`
   mit `agent_param()` als Parameter (Import aus `creme.api`). Der Agent läuft in einem neuen

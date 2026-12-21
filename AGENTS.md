@@ -70,10 +70,15 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    `run_command(..., updates=UpdateStatus(...))`.
    **creme neu starten** nur über `ctx.request_restart()` (wirkt nach erfolgreichem Befehl, fragt nach,
    wenn andere Sessions noch arbeiten). In Tests steht der Wunsch in `result.restart`.
-   **Benachrichtigungen des Betriebssystems** verschickt nur der Kern, nie ein Plugin: Der Nutzer
-   stellt sie pro Befehl ein (Ctrl+P → „Einstellungen: Benachrichtigungen“, Standard: aus). Massgebend
-   ist das Ergebnis: `CommandError` oder `ctx.error` = Fehler, `ctx.warn` = Warnung, sonst Erfolg.
-   Deshalb `ctx.warn` nur für echte Warnungen verwenden.
+   **Benachrichtigungen des Betriebssystems** stellt der Nutzer pro Befehl ein (Ctrl+P →
+   „Einstellungen: Benachrichtigungen“, Standard: aus). Die Meldung am Ende eines Laufs verschickt
+   der Kern. Massgebend ist das Ergebnis: `CommandError` oder `ctx.error` = Fehler, `ctx.warn` =
+   Warnung, sonst Erfolg. Deshalb `ctx.warn` nur für echte Warnungen verwenden.
+   Eigene Meldungen (z.B. „Neuer PR zum Review“) nur über `await ctx.notify(text, title, kind=…)`,
+   und nur wenn der Befehl mit `notifies="Was gemeldet wird"` angemeldet ist. `False` heisst: nicht
+   angezeigt (meist ausgeschaltet), dann normal weiterlaufen. Nur Neues melden, Mehreres in einer
+   Meldung zusammenfassen und nicht melden, dass der Lauf fertig ist. In Tests stehen die Meldungen
+   in `result.notifications` (`run_command(..., notifications=False)` = ausgeschaltet).
    **Coding-Agents** (Claude Code, Codex, OpenCode …) nur über `await ctx.launch_agent(agent_id, cwd,
    prompt=…, resume=…)` starten: neues Terminal, erste Nachricht inklusive (sonst Zwischenablage).
    Auswahl im Dialog mit `agent_param()`, Vorabprüfung mit `ctx.find_agent(agent_id)`. Terminal,

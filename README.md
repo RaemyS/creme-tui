@@ -94,6 +94,11 @@ allem eine Meldung des Betriebssystems schickt, und ob sie **kurz** erscheint od
 bis man sie wegklickt. „Warnungen“ heisst: erfolgreich, aber mit Warnungen in der Ausgabe.
 Abgebrochene Aktionen melden nichts. „Testen“ schickt eine Probemeldung.
 
+Manche Aktionen können selbst entscheiden, wann sie etwas melden (z.B. „Neuer PR zum Review“). Dafür
+gibt es die Spalte **Plugin**: ein Schalter pro Aktion für alle ihre eigenen Meldungen, ebenfalls
+standardmässig aus. Bleibt die Zelle leer, hat die Aktion keine. Was sie meldet, steht unter der
+Tabelle, sobald die Zeile markiert ist.
+
 Unter Windows sind das normale Toasts mit dem Absender „creme“ (dafür entsteht ein Eintrag unter
 `HKCU\Software\Classes\AppUserModelId\creme.tui`). Unter Linux braucht es `notify-send`
 (Paket `libnotify-bin` bzw. `libnotify`). „Bitte nicht stören“ kann Meldungen unterdrücken.

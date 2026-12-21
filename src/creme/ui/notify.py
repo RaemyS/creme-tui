@@ -17,10 +17,12 @@ from textual.widgets import Button, DataTable, Label, Static
 from creme.api import Plugin
 from creme.notifications import EVENTS, OFF, Rule
 
-TITLE_WIDTH = 30
-COLUMNS = (("Aktion", TITLE_WIDTH), ("Erfolg", 6), ("Warnungen", 9), ("Fehler", 6), ("Alles", 5), ("Anzeige", 8))
-COL_ALL, COL_STICKY = 4, 5
+TITLE_WIDTH = 28
+COLUMNS = (("Aktion", TITLE_WIDTH), ("Erfolg", 6), ("Warnungen", 9), ("Fehler", 6), ("Alles", 5), ("Plugin", 6),
+           ("Anzeige", 8))
+COL_ALL, COL_PLUGIN, COL_STICKY = 4, 5, 6
 ALL = frozenset(EVENTS)
+HINT = "Plugin = eigene Meldungen der Aktion · kurz = verschwindet von selbst"
 
 
 class NotifyTable(DataTable):
@@ -54,6 +56,7 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
                  test: Callable[[bool], Awaitable[str | None]], selected: str | None = None) -> None:
         super().__init__(classes="dialog-screen")
         self.rules: dict[str, Rule] = {}
+        self.notifies: dict[str, str] = {}  # Befehle mit eigenen Meldungen → was sie melden
         self.send_test = test  # (bleibend) → Fehlermeldung oder None
         self.selected = selected
         # (Text, betroffene Befehle, ist Plugin-Zeile)
@@ -62,6 +65,7 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
             if not p.commands:
                 continue
             self.rules.update({c.full_id: rules.get(c.full_id, OFF) for c in p.commands})
+            self.notifies.update({c.full_id: c.notifies for c in p.commands if c.notifies})
             self.rows.append((f"{p.icon} {p.name}", [c.full_id for c in p.commands], True))
             self.rows += [(f"  {c.title}", [c.full_id], False) for c in p.commands]
 
@@ -72,8 +76,7 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
                          "Leertaste, Enter oder Klick schaltet um. Die Zeile eines Plugins gilt für alle "
                          "seine Aktionen.", classes="dialog-text")
             yield NotifyTable(id="notify-table", cursor_type="cell")
-            yield Static("kurz = verschwindet von selbst · bleibend = bis zum Wegklicken", id="notify-hint",
-                         classes="field-hint")
+            yield Static(HINT, id="notify-hint", classes="field-hint")
             with Horizontal(classes="dialog-buttons"):
                 yield Button("Testen (T)", id="test")
                 yield Button("Alle aus", id="all-off")
@@ -98,6 +101,8 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
         rules = [self.rules[i] for i in ids]
 
         def mark(hits: list[bool]) -> Text:
+            if not hits:  # kein Befehl hier hat eigene Meldungen
+                return Text("")
             if all(hits):
                 return Text("✔", "bold", justify="center")
             return Text("–" if any(hits) else "·", "dim", justify="center")
@@ -106,8 +111,9 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
         label.truncate(TITLE_WIDTH, overflow="ellipsis")
         sticky = {r.sticky for r in rules}
         shown = "gemischt" if len(sticky) > 1 else ("bleibend" if sticky == {True} else "kurz")
-        active = any(r.on for r in rules)
+        active = any(r.on or r.plugin for r in rules)
         return [label, *(mark([e in r.on for r in rules]) for e in EVENTS), mark([r.on == ALL for r in rules]),
+                mark([self.rules[i].plugin for i in ids if i in self.notifies]),
                 Text(shown, "" if active else "dim")]
 
     def _refresh_cells(self) -> None:
@@ -123,6 +129,11 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
             sticky = not all(self.rules[i].sticky for i in ids)
             for i in ids:
                 self.rules[i] = replace(self.rules[i], sticky=sticky)
+        elif column == COL_PLUGIN:
+            ids = [i for i in ids if i in self.notifies]
+            on = not all(self.rules[i].plugin for i in ids)
+            for i in ids:
+                self.rules[i] = replace(self.rules[i], plugin=on)
         else:
             events = ALL if column in (0, COL_ALL) else frozenset({EVENTS[column - 1]})
             off = all(events <= self.rules[i].on for i in ids)
@@ -134,6 +145,13 @@ class NotifyDialog(ModalScreen[dict[str, Rule] | None]):
     def on_data_table_cell_selected(self, event: DataTable.CellSelected) -> None:
         event.stop()
         self.toggle(event.coordinate.row, event.coordinate.column)
+
+    def on_data_table_cell_highlighted(self, event: DataTable.CellHighlighted) -> None:
+        """Unter der Tabelle steht, was die Aktion der markierten Zeile selbst meldet."""
+        event.stop()
+        _text, ids, head = self.rows[event.coordinate.row]
+        what = "" if head else self.notifies.get(ids[0], "")
+        self.query_one("#notify-hint", Static).update(Text(f"Plugin meldet: {what}" if what else HINT))
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "save":

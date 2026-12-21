@@ -19,7 +19,7 @@ from textual.worker import Worker
 from creme import __version__, agents, ai, clipboard, notifications, paths, updater
 from creme.achievements import Achievement, AchievementBus, AchievementEngine
 from creme.achievements import default_catalog
-from creme.api import AiAnswer, Command, CommandError, UpdateStatus
+from creme.api import AiAnswer, Command, CommandError, Notifier, UpdateStatus
 from creme.config import Config, load_config
 from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
@@ -708,7 +708,7 @@ class CremeApp(App[int]):
             record = await execute(
                 cmd, params, config, lambda _r, line: out.add_line(line), self._copy_for_plugin,
                 self._updates_for_plugin, self.agent_launcher, self.ai_access,
-                lambda: restarts.append(True),
+                lambda: restarts.append(True), self._notifier_for(cmd),
             )
             self._finish(record, session)
             if record.command_id == updater.UPDATE_ID and record.status == "ok":
@@ -934,8 +934,25 @@ class CremeApp(App[int]):
         except Exception:  # noqa: BLE001 – darf den Ablauf nie stören
             log.exception("Benachrichtigung fehlgeschlagen")
 
+    def _notifier_for(self, cmd: Command) -> Notifier:
+        """``ctx.notify``: Meldung des Plugins, nur wenn der Nutzer sie für diesen Befehl einschaltet."""
+        async def notifier(text: str, title: str, kind: str) -> bool:
+            # Regel bei jeder Meldung neu lesen: Umschalten wirkt auch während eines langen Laufs
+            rules = notifications.load_rules(self.registry.store.get(notifications.NOTIFY_ID))
+            rule = rules.get(cmd.full_id, notifications.OFF)
+            if not rule.plugin:
+                return False
+            title, body = notifications.plugin_message(text, title, kind, cmd.plugin.name if cmd.plugin else "creme")
+            error = await asyncio.to_thread(notifications.try_send, title, body,
+                                            "ok" if kind == "info" else kind, rule.sticky)
+            self._report_notify_error(error)
+            return error is None
+        return notifier
+
     def _after_notify(self, future: asyncio.Future[str | None]) -> None:
-        error = None if future.cancelled() else future.result()
+        self._report_notify_error(None if future.cancelled() else future.result())
+
+    def _report_notify_error(self, error: str | None) -> None:
         if error and not self._notify_failed and self.is_running:
             self._notify_failed = True
             self.notify(error, title="Benachrichtigung nicht angezeigt", severity="warning", timeout=8,
