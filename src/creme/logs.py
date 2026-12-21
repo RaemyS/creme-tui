@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 from typing import Any
 
 from creme import paths
@@ -43,6 +45,26 @@ def append_history(record: dict[str, Any]) -> None:
         get_logger().exception("Verlauf konnte nicht geschrieben werden")
 
 
+def _last_lines(file: Path, limit: int, block: int = 1 << 18) -> list[str]:
+    """Die letzten ``limit`` Zeilen, vom Ende her gelesen: Die Datei wächst mit jedem Lauf weiter."""
+    if limit <= 0:
+        return []
+    with open(file, "rb") as fh:
+        position = fh.seek(0, os.SEEK_END)
+        blocks: list[bytes] = []
+        breaks = 0
+        while position > 0 and breaks <= limit:  # eine mehr als nötig: die erste könnte angeschnitten sein
+            size = min(block, position)
+            position -= size
+            fh.seek(position)
+            blocks.append(fh.read(size))
+            breaks += blocks[-1].count(b"\n")
+    lines = b"".join(reversed(blocks)).split(b"\n")
+    if lines and not lines[-1]:
+        lines.pop()
+    return [line.decode("utf-8", errors="replace") for line in lines[-limit:]]
+
+
 def load_history(limit: int = 100) -> list[dict[str, Any]]:
     """Liest die letzten `limit` Läufe; kaputte Zeilen werden übersprungen."""
     file = paths.log_dir() / HISTORY_FILE
@@ -50,8 +72,7 @@ def load_history(limit: int = 100) -> list[dict[str, Any]]:
         return []
     records: list[dict[str, Any]] = []
     try:
-        with open(file, encoding="utf-8") as fh:
-            lines = fh.readlines()[-limit:]
+        lines = _last_lines(file, limit)
     except OSError:
         get_logger().exception("Verlauf konnte nicht gelesen werden")
         return []

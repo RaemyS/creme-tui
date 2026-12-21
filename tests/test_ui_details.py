@@ -374,3 +374,26 @@ async def test_tab_underline_follows_late_layout(make_app):
         await wait_until(pilot, lambda: tab.size.width == len("Plugins mit Zusatz"), what="Layout")
         await wait_until(pilot, lambda: line.highlight_end - line.highlight_start == tab.size.width,
                          timeout=2, what="Unterstrich so breit wie der Tab")
+
+
+async def test_style_cache_follows_the_theme(make_app, monkeypatch):
+    """Stile werden pro Theme gemerkt (die Palette zu berechnen ist teuer), nie über einen Wechsel hinaus."""
+    from textual.color import Color
+
+    from creme.ui.widgets import theme_style
+    app = make_app()
+    async with app.run_test() as pilot:
+        seen = []
+        for name in ("faultier-hell", "faultier", "faultier-hell"):
+            app.theme = name
+            await pilot.pause()
+            style = theme_style(app.screen, "accent", bold=True)
+            assert style.bold and style.color == Color.parse(app.get_css_variables()["accent"]).rich_color
+            seen.append(style)
+        assert seen[0] == seen[2] != seen[1]
+        assert theme_style(app.screen, "gibt-es-nicht").color is None
+        calls = []
+        monkeypatch.setattr(app, "get_css_variables", lambda: calls.append(1))
+        for _ in range(20):
+            theme_style(app.screen, "accent")
+        assert not calls

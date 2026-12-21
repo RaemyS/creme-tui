@@ -202,3 +202,16 @@ def test_plugin_collection_helpers(tmp_path):
     assert paths.user_plugin_entries(tmp_path) == [(None, tmp_path / "a.py"), (None, tmp_path / "pkg"),
                                                    (tmp_path / "repo", tmp_path / "repo" / "b.py")]
     assert paths.plugin_collections(tmp_path / "fehlt") == [] and paths.plugin_entries(tmp_path / "fehlt") == []
+
+
+@pytest.mark.parametrize("block", [1, 7, 1 << 18])
+def test_last_lines_reads_only_the_end(tmp_path, block):
+    from creme.logs import _last_lines
+    file = tmp_path / "history.jsonl"
+    file.write_bytes("eins\nzwei ü\r\ndrei\n".encode())
+    assert [line.strip() for line in _last_lines(file, 2, block)] == ["zwei ü", "drei"]
+    assert len(_last_lines(file, 99, block)) == 3 and _last_lines(file, 0, block) == []
+    file.write_bytes(b"ohne\nUmbruch")
+    assert _last_lines(file, 1, block) == ["Umbruch"]
+    file.write_bytes(b"")
+    assert _last_lines(file, 5, block) == []

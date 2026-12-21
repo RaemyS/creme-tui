@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import random
 import time
-from datetime import datetime
+from collections import deque
 from collections.abc import Iterable
-from typing import TYPE_CHECKING
+from datetime import datetime
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any
 
 from rich.style import Style
 from rich.text import Text
 from textual import events
 from textual.color import Color
+from textual.content import Content
 from textual.message import Message
 from textual.containers import Horizontal
 from textual.timer import Timer
@@ -27,13 +30,34 @@ if TYPE_CHECKING:
     from creme.registry import Registry
 
 
+# Stile des zuletzt benutzten Themes: (Theme, Variablen, fertige Stile). ``get_css_variables`` berechnet die
+# ganze Palette bei jedem Aufruf neu, das wäre bei viel Ausgabe der grösste Teil der Laufzeit.
+_styles: tuple[Any, dict[str, str], dict[tuple[str, bool, bool, bool], Style]] | None = None
+
+
 def theme_style(widget, var: str, *, bold: bool = False, dim: bool = False, italic: bool = False) -> Style:
     """Rich-Style aus einer Theme-Variablen (z.B. 'success')."""
-    try:
-        color = Color.parse(widget.app.get_css_variables()[var]).rich_color
-    except Exception:  # noqa: BLE001 – unbekannte Variable: neutraler Stil
-        color = None
-    return Style(color=color, bold=bold, dim=dim, italic=italic)
+    global _styles
+    app = widget.app
+    theme = app.current_theme
+    if _styles is None or _styles[0] is not theme:
+        _styles = (theme, app.get_css_variables(), {})
+    _theme, variables, styles = _styles
+    key = (var, bold, dim, italic)
+    style = styles.get(key)
+    if style is None:
+        try:
+            color = Color.parse(variables[var]).rich_color
+        except Exception:  # noqa: BLE001 – unbekannte Variable: neutraler Stil
+            color = None
+        style = styles[key] = Style(color=color, bold=bold, dim=dim, italic=italic)
+    return style
+
+
+@lru_cache(maxsize=256)
+def _parse_markup(markup: str) -> Content:
+    """Maskottchen-Bilder wiederholen sich ständig: nur einmal parsen (Farben löst erst das Zeichnen auf)."""
+    return Content.from_markup(markup)
 
 
 # --------------------------------------------------------------------------- Kopfzeile
@@ -55,6 +79,7 @@ class TopBar(Horizontal):
         self._busy = False
         self._tick = 0
         self._shimmer = -1
+        self._clock_text = Text()
         self._ai: tuple[str, str] | None = None  # (Text, Theme-Variable); None = ausgeblendet
 
     def compose(self):
@@ -142,7 +167,9 @@ class TopBar(Horizontal):
         now = datetime.now()
         text = Text(f"{self.WEEKDAYS[now.weekday()]} {now:%d.%m.%Y}  ", theme_style(self, "foreground", dim=True))
         text.append(f"{now:%H:%M} ", theme_style(self, "foreground"))
-        self.query_one("#clock", Static).update(text)
+        if text != self._clock_text or text.spans != self._clock_text.spans:  # sonst jede Sekunde neues Layout
+            self._clock_text = text
+            self.query_one("#clock", Static).update(text)
 
     def refresh_theme(self) -> None:
         self._render_logo()
@@ -181,6 +208,7 @@ class MascotView(Static):
         self._state_since = time.monotonic()
         self._last_poke = time.monotonic()
         self._quip = ""
+        self._shape: tuple[Any, ...] | None = None  # bestimmt die Höhe des zuletzt gezeichneten Bilds
         self._pending_cheer: str | None = None  # Achievement-Jubel, der auf Ruhe wartet
         self._clicks = ClickCounter(self.SPECIAL_CLICKS)
         self._clock = time.monotonic  # für Tests austauschbar
@@ -294,14 +322,18 @@ class MascotView(Static):
 
     def _draw(self) -> None:
         if not self.mascot:
+            self._shape = None
             self.update(self._quip)
             return
         frames = self.mascot.frames_for(self.state)
         art = frames[self._frame % len(frames)]
         quip = self.mascot.quip_for(self.state, self._frame) or self._quip
         bubble = f"\n\n[$text-muted]»[/] [italic]{quip}[/]" if quip else ""
+        # Neues Layout nur, wenn sich die Höhe ändern kann: gleicher Spruch, gleich viele Zeilen → nicht
+        shape = (bubble, art.count("\n"), self.mascot)
+        layout, self._shape = shape != self._shape, shape
         try:
-            self.update(art + bubble)
+            self.update(_parse_markup(art + bubble), layout=layout)
         except Exception:  # noqa: BLE001 – kaputtes Theme-Markup darf nicht crashen
             self.update(Text(art + bubble))
 
@@ -442,18 +474,21 @@ class OutputView(RichLog):
 
     def __init__(self) -> None:
         super().__init__(id="output", wrap=True, markup=False, highlight=False, min_width=20)
-        self._entries: list[tuple[str, object]] = []
+        self._entries: deque[tuple[str, object]] = deque(maxlen=self.MAX_ENTRIES)
+
+    STYLES: dict[str, tuple[str, dict[str, bool]]] = {
+        "info": ("accent", {}),
+        "step": ("primary", {"bold": True}),
+        "success": ("success", {"bold": True}),
+        "warn": ("warning", {}),
+        "error": ("error", {"bold": True}),
+        "cmd": ("secondary", {"italic": True}),
+        "err": ("foreground", {"dim": True}),
+    }
 
     def _style(self, level: str) -> Style:
-        return {
-            "info": theme_style(self, "accent"),
-            "step": theme_style(self, "primary", bold=True),
-            "success": theme_style(self, "success", bold=True),
-            "warn": theme_style(self, "warning"),
-            "error": theme_style(self, "error", bold=True),
-            "cmd": theme_style(self, "secondary", italic=True),
-            "err": theme_style(self, "foreground", dim=True),
-        }.get(level, Style())
+        found = self.STYLES.get(level)
+        return theme_style(self, found[0], **found[1]) if found else Style()
 
     def _render_entry(self, kind: str, payload: object) -> None:
         if kind == "rule":
@@ -478,8 +513,6 @@ class OutputView(RichLog):
 
     def _add(self, kind: str, payload: object) -> None:
         self._entries.append((kind, payload))
-        if len(self._entries) > self.MAX_ENTRIES:
-            self._entries = self._entries[-self.MAX_ENTRIES:]
         self._render_entry(kind, payload)
 
     def add_rule(self, title: str, when: datetime) -> None:
