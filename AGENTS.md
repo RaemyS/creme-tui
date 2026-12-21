@@ -66,6 +66,8 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    **Selbst-Update prüfen** nur über `await ctx.check_for_updates()` (liefert `UpdateStatus`, wirft nie;
    findet die App ein Update, erscheint „creme aktualisieren“ in der Liste). In Tests
    `run_command(..., updates=UpdateStatus(...))`.
+   **creme neu starten** nur über `ctx.request_restart()` (wirkt nach erfolgreichem Befehl, fragt nach,
+   wenn andere Sessions noch arbeiten). In Tests steht der Wunsch in `result.restart`.
    **Coding-Agents** (Claude Code, Codex, OpenCode …) nur über `await ctx.launch_agent(agent_id, cwd,
    prompt=…, resume=…)` starten: neues Terminal, erste Nachricht inklusive (sonst Zwischenablage).
    Auswahl im Dialog mit `agent_param()`, Vorabprüfung mit `ctx.find_agent(agent_id)`. Terminal,

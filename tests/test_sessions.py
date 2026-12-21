@@ -3,7 +3,9 @@
 import pytest
 
 from conftest import wait_idle, wait_until
+from creme.ui.dialogs import ConfirmDialog
 from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
+from creme.updater import RESTART_CODE
 
 SLOW = ("import asyncio\nfrom creme.api import Plugin\nplugin = Plugin('slow', 'Slow', 'Langsam.')\n"
         "@plugin.command('go', 'Lange warten', 'Wartet, bis das Signal kommt.', hotkey='f9')\n"
@@ -129,7 +131,6 @@ async def test_same_session_still_refuses_a_second_command(slow_app):
 
 @pytest.mark.parametrize("answer,closed", [("n", False), ("y", True)])
 async def test_closing_a_busy_session_asks_first(slow_app, answer, closed):
-    from creme.ui.dialogs import ConfirmDialog
     app = slow_app()
     async with app.run_test(size=(110, 36)) as pilot:
         await pilot.press("f9")
@@ -251,3 +252,34 @@ async def test_ctrl_arrows_do_not_switch_behind_a_dialog(make_app):
         assert app.session.number == 2
         assert isinstance(app.screen, ParamDialog)
         await pilot.press("escape")
+
+
+async def test_restart_command_exits_with_restart_code(make_app):
+    app = make_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause()
+        app.request_run("system.restart")
+        await wait_until(pilot, lambda: app.return_code is not None, what="Neustart")
+    assert app.return_code == RESTART_CODE
+
+
+@pytest.mark.parametrize("answer, restarted", [("n", False), ("j", True)])
+async def test_restart_asks_when_another_session_is_busy(slow_app, answer, restarted):
+    app = slow_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause()
+        app.request_run("slow.go")
+        await pilot.press("ctrl+n")
+        await pilot.pause()
+        app.request_run("system.restart")
+        await wait_until(pilot, lambda: isinstance(app.screen, ConfirmDialog), what="Rückfrage")
+        assert app.return_code is None
+        await pilot.press(answer)
+        if restarted:
+            await wait_until(pilot, lambda: app.return_code is not None, what="Neustart")
+        else:
+            await wait_until(pilot, lambda: not app.sessions()[1].busy, what="Ende des Befehls")
+            assert app.return_code is None and app.sessions()[0].busy
+            _slow_plugin(app).release = True
+            await wait_until(pilot, lambda: not app.sessions()[0].busy, what="Ende von slow")
+    assert app.return_code == (RESTART_CODE if restarted else None)

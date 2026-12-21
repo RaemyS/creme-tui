@@ -282,6 +282,7 @@ class CommandResult:
     clipboard: list[str] = field(default_factory=list)  # Texte aus ctx.copy_to_clipboard
     launches: list[AgentLaunch] = field(default_factory=list)  # Aufrufe von ctx.launch_agent
     ai_prompts: list[str] = field(default_factory=list)  # Anfragen über ctx.ask_ai
+    restart: bool = False  # ctx.request_restart() aufgerufen
 
     @property
     def ok(self) -> bool:
@@ -328,6 +329,7 @@ async def run_command(
     ``ai`` simuliert ``ctx.ask_ai``: ein fester Antworttext oder eine Funktion ``prompt → text``
     (darf ``CommandError`` werfen, z.B. „kein Backend erreichbar“). Ohne Angabe ist die KI aus.
     Die Prompts landen in ``result.ai_prompts``; es geht nie eine Anfrage nach draussen.
+    ``ctx.request_restart()`` startet nichts neu, sondern setzt ``result.restart``.
     """
     cmd = next((c for c in plugin.commands if c.id == command_id), None)
     if cmd is None:
@@ -378,6 +380,8 @@ async def run_command(
             text = ai(prompt) if callable(ai) else str(ai)
             return AiAnswer(text, "Test-KI", "fake", True)
 
+    restarts: list[bool] = []
     record = await execute(cmd, dict(params or {}), config, lambda _r, _l: None, fake_clipboard,
-                           fake_updates if updates is not None else None, launcher, FakeAi())
-    return CommandResult(record, copied, launches, prompts)
+                           fake_updates if updates is not None else None, launcher, FakeAi(),
+                           lambda: restarts.append(True))
+    return CommandResult(record, copied, launches, prompts, bool(restarts))

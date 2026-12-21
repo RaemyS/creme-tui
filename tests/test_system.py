@@ -177,3 +177,16 @@ async def test_troubleshoot_home_not_creatable(monkeypatch, tmp_path):
     monkeypatch.setattr("creme.plugins.system.paths.home_dir", lambda: blocker / "creme")
     res = await run_command(plugin, "troubleshoot", {"problem": "x"}, agents=["claude"])
     assert res.status == "error" and "nicht anlegbar" in res.message
+
+
+async def test_restart_requests_restart():
+    res = await run_command(plugin, "restart")
+    assert res.ok and res.restart and res.has("success", "startet neu")
+    assert not (await run_command(plugin, "updates")).restart
+
+
+async def test_restart_needs_running_app():
+    from creme.runner import execute
+    cmd = next(c for c in plugin.commands if c.id == "restart")
+    record = await execute(cmd, {}, {}, lambda _r, _l: None)
+    assert record.status == "error" and "nicht möglich" in record.message

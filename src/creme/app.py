@@ -511,6 +511,17 @@ class CremeApp(App[int]):
         else:
             self._q(TopBar).set_status("Aktualisiert – Neustart beim nächsten Öffnen")
 
+    async def _restart(self, session: SessionView) -> None:
+        """Neustart auf Wunsch eines Befehls (im Worker). Fragt nach, wenn anderswo noch etwas läuft."""
+        busy = [s.title for s in self.sessions() if s.busy and s is not session]
+        if busy and not await self.push_screen_wait(ConfirmDialog(
+                "Trotzdem neu starten?", f"In anderen Sessions läuft noch etwas: {', '.join(busy)}. "
+                                         "Ein Neustart bricht das ab.")):
+            self._set_status(session, "Neustart abgebrochen")
+            return
+        log.info("Neustart auf Wunsch")
+        self.exit(return_code=updater.RESTART_CODE)
+
     # ------------------------------------------------------------------ Auswahl & Details
 
     @on(OptionList.OptionHighlighted, "#commands")
@@ -691,13 +702,17 @@ class CremeApp(App[int]):
                       busy=lambda: sum(1 for s in self.sessions() if s.busy))
             self._q(SessionBar).relabel()
 
+            restarts: list[bool] = []  # Wunsch über ctx.request_restart()
             record = await execute(
                 cmd, params, config, lambda _r, line: out.add_line(line), self._copy_for_plugin,
                 self._updates_for_plugin, self.agent_launcher, self.ai_access,
+                lambda: restarts.append(True),
             )
             self._finish(record, session)
             if record.command_id == updater.UPDATE_ID and record.status == "ok":
                 await self._after_update()
+            elif restarts and record.status == "ok":
+                await self._restart(session)
         except Exception:  # noqa: BLE001 – UI-Ablauf darf die App nie beenden
             log.exception("Fehler im Ausführungsablauf von %s", cmd.full_id)
             self.notify("Interner Fehler – Details in creme.log", severity="error")

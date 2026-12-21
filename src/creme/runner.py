@@ -81,6 +81,7 @@ async def execute(
     updates: UpdateChecker | None = None,
     agents: AgentLauncher | None = None,
     ai: AiAccess | None = None,
+    restart: Callable[[], None] | None = None,
 ) -> RunRecord:
     """Führt einen Befehl aus. Wirft nie – auch ein Abbruch liefert einen RunRecord."""
     record = RunRecord(
@@ -102,7 +103,7 @@ async def execute(
             log.exception("Ausgabe konnte nicht angezeigt werden")
 
     log.info("[%s] START %s params=%r", record.id, command.full_id, params)
-    ctx = CommandContext(command, params, config, sink, clipboard, updates, agents, ai)
+    ctx = CommandContext(command, params, config, sink, clipboard, updates, agents, ai, restart)
     start = time.monotonic()
     try:
         await command.handler(ctx)

@@ -124,6 +124,20 @@ async def plugin_repo_add(ctx: CommandContext) -> None:
         ctx.warn("Im Repo liegen (noch) keine Plugins (*.py bzw. Pakete) auf oberster Ebene.")
     ctx.success(f"Sammlung „{name}“ hinzugefügt. Neustart lädt die Plugins.")
 
+
+@plugin.command(
+    "restart",
+    "creme neu starten",
+    "Beendet creme und startet es im selben Terminal neu, z.B. nach Änderungen an Plugins oder "
+    "config.toml. Offene Sessions und ihre Ausgaben werden geschlossen (der Verlauf bleibt). Läuft in "
+    "einer anderen Session noch ein Befehl, fragt creme vorher nach.",
+    aliases=["restart", "neustart", "reload"],
+)
+async def restart(ctx: CommandContext) -> None:
+    ctx.request_restart()
+    ctx.success("creme startet neu …")
+
+
 @plugin.command(
     "updates",
     "Nach Updates prüfen",

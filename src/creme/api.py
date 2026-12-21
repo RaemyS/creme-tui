@@ -650,6 +650,7 @@ class CommandContext:
         updates: UpdateChecker | None = None,
         agents: AgentLauncher | None = None,
         ai: AiAccess | None = None,
+        restart: Callable[[], None] | None = None,
     ) -> None:
         self.command = command
         self.params = params
@@ -659,6 +660,7 @@ class CommandContext:
         self._updates = updates
         self._agents = agents
         self._ai = ai
+        self._restart = restart
 
     # ---- KI (nur lesend)
     def ai_available(self) -> bool:
@@ -762,6 +764,19 @@ class CommandContext:
             return await self._updates()
         except Exception as exc:  # noqa: BLE001 – Update-Prüfung ist nie ein Grund für einen Absturz
             return UpdateStatus(reason=f"Update-Prüfung fehlgeschlagen: {exc}", hint="Details in creme.log.")
+
+    # ---- Neustart
+    def request_restart(self) -> None:
+        """Bittet creme, nach diesem Befehl neu zu starten (additiv ergänzt, optional).
+
+        Der Befehl läuft normal zu Ende, neu gestartet wird erst danach und nur bei Erfolg. Laufen in
+        anderen Sessions noch Befehle, fragt creme vorher nach. Wirft ``CommandError``, wenn es keine
+        laufende App gibt. Unter ``creme.testing.run_command`` steht der Wunsch in
+        ``CommandResult.restart``.
+        """
+        if self._restart is None:
+            raise CommandError("Neustart ist hier nicht möglich.", hint="Nur in der laufenden creme-App möglich.")
+        self._restart()
 
     # ---- Zwischenablage
     async def copy_to_clipboard(self, text: str) -> bool:
