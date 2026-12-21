@@ -1,0 +1,51 @@
+# Prüft jeden Push auf main und jeden Pull Request wie die Definition of Done (AGENTS.md, Abschnitt 6):
+# Tests mit Abdeckung (fail_under in pyproject.toml) und `creme check`.
+# Der Job-Name „Tests (Windows)“ steht als Pflicht-Check im Ruleset von main: nicht umbenennen.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Abhängigkeiten installieren
+        run: uv sync --locked
+
+      - name: Tests mit Abdeckung
+        run: uv run pytest --cov
+
+      - name: Plugins prüfen
+        run: uv run creme check
+        env:
+          # Nie das %APPDATA%\creme des Runners verwenden (pytest setzt CREME_HOME selbst)
+          CREME_HOME: ${{ runner.temp }}\creme
+
+      - name: Snapshot-Bericht hochladen
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-report
+          path: snapshot_report.html
+          if-no-files-found: ignore
