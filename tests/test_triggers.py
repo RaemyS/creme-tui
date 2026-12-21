@@ -215,16 +215,57 @@ async def test_overlapping_run_is_skipped(trg_app):
 
 
 async def test_session_limit_reuses_finished_trigger_session(trg_app):
-    triggers = [Trigger("trg.go", cron="* * * * *") for _ in range(MAX_SESSIONS)]
-    app = trg_app(*triggers)
+    go = Trigger("trg.go", cron="* * * * *")
+    app = trg_app(go)
     async with app.run_test(size=(120, 44)) as pilot:
-        for t in triggers:
-            await app._fire(t, "Test")
-            await idle(app, pilot)
-        assert len(app.sessions()) == MAX_SESSIONS and len(plug(app).runs) == MAX_SESSIONS
+        while len(app.sessions()) < MAX_SESSIONS:
+            view = await app._open_session()
+            view.trigger = Trigger("andere.aktion")
+        await app._fire(go, "Test")
+        await idle(app, pilot)
+        assert len(app.sessions()) == MAX_SESSIONS and plug(app).runs == ["go"]
         for view in app.sessions():
-            view.trigger_id = None  # alles von Hand geöffnet → nichts zum Übernehmen
-        assert await app._fire(triggers[0], "Test") is None
+            view.trigger = None  # alles von Hand geöffnet → nichts zum Übernehmen
+        assert await app._fire(go, "Test") is None
+
+
+async def test_triggers_of_same_command_share_one_session(trg_app):
+    app = trg_app(Trigger("trg.go", kind=START), Trigger("trg.go", cron="*/30 * * * *"))
+    async with app.run_test(size=(120, 44)) as pilot:
+        await wait_until(pilot, lambda: plug(app).runs == ["go"])
+        await idle(app, pilot)
+        await app._check_schedule(NOW + timedelta(minutes=30))
+        await idle(app, pilot)
+        assert plug(app).runs == ["go", "go"] and len(app.sessions()) == 2
+        text = text_of(app.sessions()[1])
+        assert "Beim Starten" in text and "Halbstündlich" in text
+
+
+async def test_same_command_with_other_params_is_not_skipped(trg_app):
+    """Gleichzeitig fällig, andere Parameter: Beide laufen, danach wird wieder geteilt."""
+    one, two = (Trigger("trg.param", cron="*/30 * * * *", params={"name": n}) for n in ("Ada", "Bob"))
+    app = trg_app(one, two)
+    async with app.run_test(size=(120, 44)) as pilot:
+        await app._check_schedule(NOW + timedelta(minutes=30))
+        await idle(app, pilot)
+        assert sorted(r["name"] for r in plug(app).runs) == ["Ada", "Bob"]
+        count = len(app.sessions())
+        await app._fire(two, "Test")
+        await idle(app, pilot)
+        assert len(app.sessions()) == count and len(plug(app).runs) == 3
+
+
+async def test_exit_trigger_waits_for_running_same_command(trg_app):
+    app = trg_app(Trigger("trg.slow", cron="*/30 * * * *"), Trigger("trg.slow", kind=EXIT))
+    async with app.run_test(size=(120, 44)) as pilot:
+        await app._check_schedule(NOW + timedelta(minutes=30))
+        await wait_until(pilot, lambda: plug(app).runs == ["slow"])
+        await pilot.press("ctrl+q")
+        await pilot.pause(0.1)
+        assert plug(app).runs == ["slow"] and app.return_code is None
+        plug(app).release = True
+        await wait_until(pilot, lambda: app.return_code == 0)
+        assert plug(app).runs == ["slow", "slow"]
 
 
 async def test_other_window_runs_the_schedule(trg_app):

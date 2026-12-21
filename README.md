@@ -101,8 +101,9 @@ Entf löschen, F alle Trigger zeigen. Möglich sind:
 Aktionen mit aktivem Trigger tragen links in der Liste ein ◷. Ist eine davon gewählt, zeigt auch der Tab
 ihre Anzahl („Trigger ◷ 2“). Ausgeschaltete Trigger zählen nicht.
 
-Jeder Trigger hat seine eigene Session im Hintergrund (Tab mit ◷) und verwendet sie bei jedem Lauf wieder.
-Läuft der vorherige noch, wird der neue Lauf ausgelassen. Parameter und Sicherheitsabfrage werden beim
+Jede Aktion hat für ihre Trigger eine gemeinsame Session im Hintergrund (Tab mit ◷), die bei jedem Lauf
+wiederverwendet wird. Läuft dort noch dasselbe, wird der neue Lauf ausgelassen; mit anderen Parametern läuft er
+in einer eigenen Session. Beim Beenden wird stattdessen gewartet. Parameter und Sicherheitsabfrage werden beim
 Anlegen erledigt, danach fragt der Trigger nicht mehr. Zeitpläne laufen nur, solange cremetui offen ist. Nach
 dem Standby wird höchstens ein verpasster Lauf nachgeholt. Bei mehreren cremetui-Fenstern führt nur eines die
 Zeitpläne aus. Wer Ergebnisse als Meldung will: „Einstellungen: Benachrichtigungen“.

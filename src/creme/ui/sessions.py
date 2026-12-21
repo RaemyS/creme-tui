@@ -19,6 +19,7 @@ from textual.reactive import reactive
 from textual.widgets import Button, DataTable, Markdown, Static, TabbedContent, TabPane
 
 from creme.api import Mascot
+from creme.schedule import Trigger
 from creme.ui.notify import NotifyPanel
 from creme.ui.triggers import TriggerPanel
 from creme.ui.trophies import TrophyCase
@@ -55,7 +56,7 @@ class SessionView(Horizontal):
         self.animations = animations
         self.worker = None
         self.closing = False
-        self.trigger_id: str | None = None  # Session gehört zu diesem Trigger (jeder Lauf hier)
+        self.trigger: Trigger | None = None  # zuletzt hier gelaufen; gleiche Aktion → gleiche Session
         self.title = ""                  # zuletzt gestarteter Befehl
         self.status = "bereit"           # Statuszeile, wenn diese Session aktiv ist
         self.status_busy = False

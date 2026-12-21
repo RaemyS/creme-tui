@@ -1240,23 +1240,30 @@ class CremeApp(App[int]):
             return replace(cmd, handler=fail), params
 
     async def _trigger_session(self, trigger: schedule.Trigger) -> SessionView | None:
-        """Session des Triggers: dieselbe wie beim letzten Mal, sonst eine neue im Hintergrund."""
+        """Session für diesen Lauf: Alle Trigger einer Aktion teilen sich eine, sonst eine neue im Hintergrund.
+
+        ``None`` = auslassen: Dieselbe Aktion läuft schon mit denselben Parametern, oder es ist kein
+        Platz. Mit anderen Parametern ist es eine andere Arbeit, sie bekommt dann eine eigene Session.
+        """
         sessions = self.sessions()
-        own = next((s for s in sessions if s.trigger_id == trigger.id and not s.closing), None)
-        if own is not None:
-            return None if own.busy else own
-        if len(sessions) >= MAX_SESSIONS:
-            # Kein Platz: die Session eines anderen, fertigen Triggers übernehmen
-            view = next((s for s in sessions if s.trigger_id and not s.busy and not s.closing
+        own = [s for s in sessions if s.trigger and s.trigger.command == trigger.command and not s.closing]
+        if any(s.busy and s.trigger.params == trigger.params for s in own):
+            return None
+        view = next((s for s in own if not s.busy), None)
+        if view is not None:
+            pass
+        elif len(sessions) >= MAX_SESSIONS:
+            # Kein Platz: die Session einer anderen, fertigen Aktion übernehmen
+            view = next((s for s in sessions if s.trigger and not s.busy and not s.closing
                          and s is not self._active_session()), None)
         else:
             view = await self._open_session()
         if view is not None:
-            view.trigger_id = trigger.id
+            view.trigger = trigger
         return view
 
     async def _fire(self, trigger: schedule.Trigger, reason: str) -> Worker | None:
-        """Trigger ausführen. Läuft sein letzter Lauf noch, wird dieser ausgelassen."""
+        """Trigger ausführen. Läuft dieselbe Aktion (gleiche Parameter) noch, wird er ausgelassen."""
         cmd = self._triggerable(trigger.command)
         if cmd is None:
             log.warning("Trigger %s: Befehl %s ist nicht geladen", trigger.id, trigger.command)
@@ -1331,10 +1338,17 @@ class CremeApp(App[int]):
             self.notify("Aktionen beim Beenden laufen noch. Ctrl+Q beendet sofort.", title="cremetui wird beendet",
                         timeout=30)
             for trigger in triggers:  # nacheinander, damit man jeden Lauf sieht
+                # Läuft dieselbe Aktion noch (z.B. per Zeitplan), erst abwarten statt auslassen
+                for running in [s.worker for s in self.sessions() if s.busy and s.worker and s.trigger
+                                and s.trigger.command == trigger.command]:
+                    try:
+                        await running.wait()
+                    except WorkerError:
+                        pass
                 worker = await self._fire(trigger, trigger.describe())
                 if worker is None:
                     continue
-                view = next((s for s in self.sessions() if s.trigger_id == trigger.id), None)
+                view = next((s for s in self.sessions() if s.trigger and s.trigger.id == trigger.id), None)
                 if view is not None:
                     await self.switch_session(view.number)
                 try:
