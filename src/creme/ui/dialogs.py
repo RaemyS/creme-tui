@@ -36,6 +36,35 @@ def resolve_param_choices(
     return choices, errors
 
 
+FILTER_MIN_OPTIONS = 9
+"""Ab so vielen Optionen bekommt eine Auswahl (choice/multi) ein Filterfeld."""
+
+
+def filter_options(options: list[tuple[str, str]], query: str) -> list[int]:
+    """Indizes der Optionen, die zum Filter passen.
+
+    Gross-/Kleinschreibung egal, jeder durch Leerzeichen getrennte Begriff muss im Text oder
+    im Wert vorkommen (``"api prod"`` findet „prod-api-server“). Leerer Filter = alle.
+    """
+    terms = query.casefold().split()
+    return [i for i, (value, text) in enumerate(options)
+            if all(t in f"{text}\n{value}".casefold() for t in terms)]
+
+
+class ChoiceFilter(Input):
+    """Filterfeld über einer langen Auswahl. ↓ oder Enter springt in die Liste."""
+
+    BINDINGS = [Binding("down", "to_list", "Zur Liste", show=False)]
+
+    def __init__(self, param: str) -> None:
+        super().__init__(placeholder="Filtern … (↓ oder Enter: zur Liste)", id=f"f-{param}",
+                         classes="choice-filter")
+        self.param = param
+
+    def action_to_list(self) -> None:
+        self.screen.query_one(f"#p-{self.param}").focus()
+
+
 class ParamDialog(ModalScreen[dict[str, Any] | None]):
     """Fragt die Parameter eines Befehls ab. Enter im letzten Feld oder Ctrl+S = Ausführen, Esc = Abbrechen."""
 
@@ -64,15 +93,21 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
             choices, choice_errors = resolve_param_choices(command, config)
         self.choices = choices
         self.choice_errors = choice_errors or {}
+        # Mehrfachauswahl mit Filter: Auswahl auch der gerade ausgeblendeten Optionen merken
+        self._multi_chosen: dict[str, set[str]] = {}
+        self._multi_visible: dict[str, set[str]] = {}
 
     def compose(self) -> ComposeResult:
-        with Vertical(classes="dialog"):
-            yield Label(self.title_text, classes="dialog-title")
-            yield Static(self.command.description, classes="dialog-text")
-            if self.note:
-                yield Static(self.note, classes="dialog-note")
-            for p in self.command.params:
-                yield from self._field(p, self.prefill.get(p.name, p.default_value(self.config)))
+        with Vertical(classes="dialog params"):
+            # Inhalt scrollt, die Buttons bleiben unten angedockt: Auch sehr lange Auswahllisten
+            # schieben den Dialog nie aus dem Bild.
+            with VerticalScroll(classes="dialog-body"):
+                yield Label(self.title_text, classes="dialog-title")
+                yield Static(self.command.description, classes="dialog-text")
+                if self.note:
+                    yield Static(self.note, classes="dialog-note")
+                for p in self.command.params:
+                    yield from self._field(p, self.prefill.get(p.name, p.default_value(self.config)))
             with Horizontal(classes="dialog-buttons"):
                 yield Button("Ausführen ⏎", variant="primary", id="ok")
                 yield Button("Abbrechen", id="cancel")
@@ -83,16 +118,24 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         elif p.kind in ("choice", "multi"):
             options = self.choices.get(p.name, [])
             yield Label(p.label + (" *" if p.required else ""), classes="field-label")
+            filtered = len(options) >= FILTER_MIN_OPTIONS
+            if filtered:
+                yield ChoiceFilter(p.name)
             widget: RadioSet | SelectionList[str]
             if p.kind == "choice":
                 widget = RadioSet(*(RadioButton(text, value=(v == str(default))) for v, text in options),
                                   id=f"p-{p.name}", classes="choice-field")
             else:
                 chosen = {str(v) for v in (default or [])}
+                if filtered:
+                    self._multi_chosen[p.name] = {v for v, _ in options if v in chosen}
+                    self._multi_visible[p.name] = {v for v, _ in options}
                 widget = SelectionList[str](*((text, v, v in chosen) for v, text in options),
                                             id=f"p-{p.name}", classes="multi-field")
             widget.disabled = not options
             yield widget
+            if filtered:
+                yield Static("", id=f"n-{p.name}", classes="field-hint filter-count")
             if p.name in self.choice_errors:
                 yield Static(self.choice_errors[p.name], classes="field-error")
             elif not options:
@@ -128,8 +171,60 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
             index = widget.pressed_index
             return options[index][0] if 0 <= index < len(options) else None
         if isinstance(widget, SelectionList):
+            if p.name in self._multi_chosen:  # mit Filter: auch ausgeblendete gewählte Optionen
+                chosen = self._multi_chosen[p.name]
+                return [v for v, _ in self.choices.get(p.name, []) if v in chosen]
             return list(widget.selected)
         return widget.value  # type: ignore[attr-defined]
+
+    # ------------------------------------------------------------ Filter langer Auswahlen
+    def _apply_filter(self, name: str, query: str) -> None:
+        options = self.choices.get(name, [])
+        hits = filter_options(options, query)
+        widget = self.query_one(f"#p-{name}")
+        if isinstance(widget, RadioSet):
+            visible = set(hits)
+            for i, button in enumerate(widget.query(RadioButton)):
+                button.display = i in visible
+                button.disabled = i not in visible  # Pfeiltasten überspringen Ausgeblendetes
+            # Markierung auf den ersten Treffer setzen, wenn die bisherige verschwunden ist
+            # (RadioSet bietet dafür keine öffentliche API, _selected ist sein Cursor).
+            if widget._selected not in visible:
+                widget._selected = hits[0] if hits else None
+        elif isinstance(widget, SelectionList):
+            chosen = self._multi_chosen[name]
+            self._multi_visible[name] = {options[i][0] for i in hits}
+            widget.clear_options()
+            widget.add_options([(options[i][1], options[i][0], options[i][0] in chosen) for i in hits])
+        count = self.query_one(f"#n-{name}", Static)
+        if not query.strip():
+            count.update("")
+        elif hits:
+            count.update(f"{len(hits)} von {len(options)} Einträgen")
+        else:
+            count.update("Keine Treffer.")
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if isinstance(event.input, ChoiceFilter):
+            event.stop()
+            self._apply_filter(event.input.param, event.value)
+
+    def on_selection_list_selected_changed(self, event: SelectionList.SelectedChanged) -> None:
+        name = (event.selection_list.id or "").removeprefix("p-")
+        if name in self._multi_chosen:
+            visible = self._multi_visible[name]
+            self._multi_chosen[name] = (self._multi_chosen[name] - visible) | set(event.selection_list.selected)
+
+    def _filter_submitted(self, field: ChoiceFilter) -> None:
+        """Enter im Filter: ein einziger Treffer einer Einfachauswahl wird gleich gewählt."""
+        widget = self.query_one(f"#p-{field.param}")
+        if isinstance(widget, RadioSet):
+            hits = filter_options(self.choices.get(field.param, []), field.value)
+            if len(hits) == 1:
+                button = list(widget.query(RadioButton))[hits[0]]
+                if not button.value:
+                    button.value = True
+        widget.focus()
 
     def _collect(self) -> dict[str, Any] | None:
         values: dict[str, Any] = {}
@@ -150,7 +245,10 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         return values if ok else None
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        inputs = list(self.query(Input))
+        if isinstance(event.input, ChoiceFilter):
+            self._filter_submitted(event.input)
+            return
+        inputs = [i for i in self.query(Input) if not isinstance(i, ChoiceFilter)]
         if event.input is inputs[-1]:
             self._submit()
         else:

@@ -43,6 +43,7 @@ wird übersprungen und gemeldet, die übrigen werden trotzdem aktualisiert. „N
 | Ctrl+T | Theme wechseln |
 | Ctrl+N | Neue Session: parallel weiterarbeiten, während ein Befehl läuft. Ab zwei Sessions erscheinen Tabs (Klick oder Ctrl+←/→ wechselt, × schliesst; ✔/✖ zeigt, was im Hintergrund fertig wurde) |
 | Esc | Laufenden Befehl abbrechen / Dialog schliessen |
+| Tippen (im Dialog, lange Auswahl) | Ab 9 Optionen (z.B. Repositorys) filtert ein Feld über der Liste; ↓ oder Enter springt in die Liste, Enter wählt einen einzelnen Treffer gleich aus |
 | F1 | Hilfe mit allen Befehlen |
 | F (im Tab „Achievements“) | Filter: erhaltene → alle → noch offene |
 | F5 / F6 / F7 | Notes holen / hochladen / Status |

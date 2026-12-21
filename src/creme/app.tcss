@@ -159,3 +159,7 @@ Footer { background: $panel; }
 .list-field { height: 7; }
 .multi-field { height: auto; max-height: 10; }
 .settings RadioSet, .choice-field { width: 100%; }
+/* Lange Auswahllisten scrollen in sich (RadioSet ist scrollbar), statt den Dialog zu sprengen */
+.settings RadioSet, .choice-field { max-height: 12; }
+.dialog.params .dialog-body { height: auto; max-height: 100%; }
+.dialog.params .dialog-buttons { dock: bottom; }

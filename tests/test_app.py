@@ -217,6 +217,130 @@ async def leer(ctx):
 '''
 
 
+VIELE_PLUGIN = '''
+from creme.api import Param, Plugin
+plugin = Plugin('viele', 'Viele', 'Lange Auswahl.')
+
+@plugin.command('go', 'Repo wählen', 'Zeigt das gewählte Repo an.', hotkey='f9', params=[
+    Param('repo', 'Repository', kind='choice', choices=[(f'r{i}', f'Repo {i}') for i in range(60)]),
+    Param('svc', 'Services', kind='multi', choices=[(f's{i}', f'Service {i}') for i in range(60)]),
+    Param('note', 'Notiz'),
+])
+async def go(ctx):
+    ctx.success(f"repo={ctx.params['repo']}")
+'''
+
+
+async def test_param_dialog_long_choice_list_scrolls(make_app, creme_home):
+    """Viele Optionen: Liste scrollt, Dialog bleibt im Bild und die Buttons erreichbar."""
+    from textual.widgets import RadioSet
+
+    (creme_home / "plugins" / "viele.py").write_text(VIELE_PLUGIN, encoding="utf-8")
+    app = make_app()
+    async with app.run_test(size=(110, 30)) as pilot:
+        await pilot.press("f9")
+        for _ in range(40):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, ParamDialog):
+                break
+        dlg = app.screen
+        assert isinstance(dlg, ParamDialog)
+        radios = dlg.query_one("#p-repo", RadioSet)
+        assert radios.outer_size.height < 20  # begrenzt statt 60+ Zeilen hoch
+        assert radios.max_scroll_y > 0  # scrollt selbst
+        screen = dlg.region
+        for widget in (dlg.query_one(".dialog"), dlg.query_one("#ok"), dlg.query_one("#cancel")):
+            assert screen.contains_region(widget.region), widget  # nichts rutscht aus dem Bild
+        assert app.focused is dlg.query_one("#f-repo")  # Filter zuerst: gleich lostippen
+        await pilot.press("down")  # ↓ = in die Liste
+        assert app.focused is radios
+        await pilot.press(*["down"] * 59, "enter")  # letztes Repo wählen
+        await pilot.pause()
+        assert radios.scroll_y > 0
+        await pilot.press("ctrl+s")
+        await wait_idle(app, pilot)
+        assert "repo=r59" in output(app)
+
+
+def test_filter_options():
+    from creme.ui.dialogs import filter_options
+
+    opts = [("prod-api", "API (Produktion)"), ("beta-web", "Web Beta"), ("rc-api", "API RC")]
+    assert filter_options(opts, "") == [0, 1, 2]
+    assert filter_options(opts, "  API ") == [0, 2]
+    assert filter_options(opts, "api prod") == [0]  # alle Begriffe, Text oder Wert
+    assert filter_options(opts, "beta-") == [1]  # Wert zählt auch
+    assert filter_options(opts, "xyz") == []
+
+
+async def _open_viele(app, pilot):
+    await pilot.press("f9")
+    for _ in range(40):
+        await pilot.pause(0.05)
+        if isinstance(app.screen, ParamDialog):
+            return app.screen
+    raise AssertionError("Dialog nicht offen")
+
+
+async def test_param_dialog_filters_choice(make_app, creme_home):
+    from textual.widgets import RadioButton, RadioSet
+
+    (creme_home / "plugins" / "viele.py").write_text(VIELE_PLUGIN, encoding="utf-8")
+    app = make_app()
+    async with app.run_test(size=(110, 30)) as pilot:
+        dlg = await _open_viele(app, pilot)
+        radios = dlg.query_one("#p-repo", RadioSet)
+        await pilot.press(*"repo 4"); await pilot.pause()
+        shown = [b.label.plain for b in radios.query(RadioButton) if b.display]
+        assert shown == [f"Repo {i}" for i in range(60) if "4" in str(i)]  # 4, 14, 24 … 54
+        assert "15 von 60" in str(dlg.query_one("#n-repo").render())
+        await pilot.press("down", "down", "down", "enter"); await pilot.pause()
+        assert radios.pressed_button.label.plain in shown  # Ausgeblendete übersprungen
+
+        filt = dlg.query_one("#f-repo")
+        filt.focus(); filt.value = "zzz"; await pilot.pause()
+        assert "Keine Treffer" in str(dlg.query_one("#n-repo").render())
+        filt.value = "59"; await pilot.pause()
+        await pilot.press("enter"); await pilot.pause()  # ein Treffer: Enter wählt ihn gleich
+        assert app.focused is radios
+        assert radios.pressed_button.label.plain == "Repo 59"
+        filt.value = ""; await pilot.pause()
+        assert str(dlg.query_one("#n-repo").render()) == ""
+        assert all(b.display for b in radios.query(RadioButton))
+
+        await pilot.press("ctrl+s")
+        await wait_idle(app, pilot)
+        assert "repo=r59" in output(app)
+
+
+async def test_param_dialog_filter_keeps_hidden_multi_selection(make_app, creme_home):
+    from textual.widgets import SelectionList
+
+    plugin = VIELE_PLUGIN.replace("ctx.success(f\"repo={ctx.params['repo']}\")",
+                                  "ctx.success('svc=' + ','.join(ctx.params['svc']))")
+    (creme_home / "plugins" / "viele.py").write_text(plugin, encoding="utf-8")
+    app = make_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        dlg = await _open_viele(app, pilot)
+        svc = dlg.query_one("#p-svc", SelectionList)
+        filt = dlg.query_one("#f-svc")
+        filt.value = "service 3"; await pilot.pause()
+        assert svc.option_count == 15  # 3, 13 … 53 und 30–39
+        svc.select("s33"); await pilot.pause()
+        filt.value = "7"; await pilot.pause()  # s33 ausgeblendet, bleibt aber gewählt
+        svc.select("s7"); await pilot.pause()
+        filt.focus(); await pilot.press("enter"); await pilot.pause()  # Enter: nur zur Liste
+        assert app.focused is svc
+        filt.value = ""; await pilot.pause()
+        assert svc.option_count == 60 and set(svc.selected) == {"s7", "s33"}
+        filt.value = "service 3"; await pilot.pause()
+        svc.deselect("s33"); await pilot.pause()
+        svc.select("s30"); await pilot.pause()
+        await pilot.press("ctrl+s")
+        await wait_idle(app, pilot)
+        assert "svc=s7,s30" in output(app)
+
+
 async def test_param_dialog_with_choices(make_app, creme_home):
     from textual.widgets import RadioSet, SelectionList
 
