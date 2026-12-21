@@ -98,6 +98,9 @@ Entf löschen, F alle Trigger zeigen. Möglich sind:
 - **Beim Beenden von creme**: creme wartet, bis die Aktion fertig ist; nochmals Ctrl+Q beendet sofort.
   Wird nur das Terminalfenster geschlossen, läuft sie nicht.
 
+Aktionen mit aktivem Trigger tragen links in der Liste ein ◷. Ist eine davon gewählt, zeigt auch der Tab
+ihre Anzahl („Trigger ◷ 2“). Ausgeschaltete Trigger zählen nicht.
+
 Jeder Trigger hat seine eigene Session im Hintergrund (Tab mit ◷) und verwendet sie bei jedem Lauf wieder.
 Läuft der vorherige noch, wird der neue Lauf ausgelassen. Parameter und Sicherheitsabfrage werden beim
 Anlegen erledigt, danach fragt der Trigger nicht mehr. Zeitpläne laufen nur, solange creme offen ist. Nach

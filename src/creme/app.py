@@ -1074,12 +1074,20 @@ class CremeApp(App[int]):
         return f"{cmd.plugin.icon} {cmd.title}" if cmd and cmd.plugin else f"{command_id} (nicht geladen)"
 
     def _refresh_triggers(self, session: SessionView | None = None) -> None:
-        """Tab „Trigger“ neu zeichnen (einer oder aller Sessions)."""
+        """Trigger anzeigen (einer oder aller Sessions): Tab samt Beschriftung und ◷ in der Befehlsliste."""
         triggers = self.triggers.all()
+        active = [t.command for t in triggers if t.enabled]
         note = ("Zeitpläne führt gerade ein anderes creme-Fenster aus." if self._other_schedules else "")
         for view in [session] if session else self.sessions():
             panel = view.query_one(TriggerPanel)
-            cmd = self._triggerable(view.query_one(CommandMenu).selected_id)
+            menu = view.query_one(CommandMenu)
+            menu.mark_triggered(active)
+            cmd = self._triggerable(menu.selected_id)
+            count = active.count(cmd.full_id) if cmd else 0
+            tab = view.query_one("#tabs", TabbedContent).get_tab("tab-triggers")
+            label = f"Trigger ◷ {count}" if count else "Trigger"
+            if tab.label_text != label:
+                tab.label = label  # type: ignore[assignment]
             shown = triggers if panel.all_commands else [t for t in triggers if cmd and t.command == cmd.full_id]
             panel.show(shown, self._command_title, cmd.title if cmd else None, len(triggers), datetime.now(), note)
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 import time
 from datetime import datetime
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from rich.style import Style
@@ -322,6 +323,23 @@ class CommandMenu(OptionList):
 
     def __init__(self) -> None:
         super().__init__(id="commands")
+        self.triggered: frozenset[str] = frozenset()  # Befehle mit aktivem Trigger (◷ vor dem Titel)
+        self._command_rows: dict[str, tuple[str, str]] = {}  # full_id → (Titel, Taste)
+
+    def _command_row(self, full_id: str) -> Table:
+        title, key = self._command_rows[full_id]
+        row = Table.grid(expand=True, padding=0)
+        row.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
+        row.add_column(justify="right", no_wrap=True)
+        row.add_row(Text((" ◷ " if full_id in self.triggered else "   ") + title), Text(key, "dim"))
+        return row
+
+    def mark_triggered(self, command_ids: Iterable[str]) -> None:
+        """◷ setzen bzw. entfernen. Tauscht nur geänderte Zeilen aus, Auswahl und Position bleiben."""
+        before, self.triggered = self.triggered, frozenset(command_ids)
+        for full_id in before ^ self.triggered:
+            if full_id in self._command_rows:
+                self.replace_option_prompt(full_id, self._command_row(full_id))
 
     AI_HEADER_ID = "plugin:creme.ai"
 
@@ -348,6 +366,7 @@ class CommandMenu(OptionList):
             options.append(Option(header, id=self.AI_HEADER_ID, disabled=True))
             options += [Option(Text("   " + title), id=item_id) for item_id, title in ai]
         # Plugins alphabetisch nach Anzeigename, Befehle in der Reihenfolge des Plugins
+        self._command_rows.clear()
         by_name = sorted(registry.plugins.values(), key=lambda l: (l.plugin.name.casefold(), l.plugin.id))
         for loaded in by_name:
             plugin = loaded.plugin
@@ -358,12 +377,8 @@ class CommandMenu(OptionList):
             options.append(Option(Text(f"{plugin.icon}  {plugin.name.upper()}"),
                                   id=f"plugin:{plugin.id}", disabled=True))
             for cmd in plugin.commands:
-                row = Table.grid(expand=True, padding=0)
-                row.add_column(ratio=1, no_wrap=True, overflow="ellipsis")
-                row.add_column(justify="right", no_wrap=True)
-                key = registry.key_for(cmd.full_id)
-                row.add_row(Text("   " + cmd.title), Text(key.upper() if key else "", "dim"))
-                options.append(Option(row, id=cmd.full_id))
+                self._command_rows[cmd.full_id] = (cmd.title, (registry.key_for(cmd.full_id) or "").upper())
+                options.append(Option(self._command_row(cmd.full_id), id=cmd.full_id))
         self.set_options(options)
         if not self.select_command(keep or ""):
             # Start auf dem ersten Plugin-Befehl, nicht auf dem KI-Abschnitt (der steht nur zuoberst)

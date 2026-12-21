@@ -34,6 +34,8 @@ class TriggerPanel(Vertical):
         Binding("f", "show_all", "Alle/Gewählte"),
     ]
 
+    COLUMNS = ("Aktiv", "Aktion", "Auslöser", "Nächster Lauf")
+
     class Requested(Message):
         """Nutzer möchte etwas tun: ``new``, ``edit``, ``toggle``, ``run`` oder ``delete``."""
 
@@ -54,23 +56,28 @@ class TriggerPanel(Vertical):
                                 ("run", "Jetzt"), ("delete", "Löschen"), ("all", "Alle")):
                 yield Button(label, id=f"trigger-{what}", compact=True,
                              variant="primary" if what == "new" else "default")
-        table = DataTable(id="trigger-table", cursor_type="row", zebra_stripes=True)
-        table.add_columns("Aktiv", "Aktion", "Auslöser", "Nächster Lauf")
-        yield table
+        yield DataTable(id="trigger-table", cursor_type="row", zebra_stripes=True)
 
     def show(self, triggers: list[Trigger], title_of: Callable[[str], str], command_title: str | None,
              total: int, now: datetime, note: str = "") -> None:
         """Liste zeichnen. ``command_title`` ist der gewählte Befehl (``None`` = keiner, der Trigger kann)."""
         table = self.query_one("#trigger-table", DataTable)
-        keep, row = self.selected_id, table.cursor_row
-        table.clear()
+        keep, cursor = self.selected_id, table.cursor_row
+        rows = []
         for t in triggers:
             when = t.next_run(now)
-            table.add_row(Text("✔", "bold") if t.enabled else Text("·", "dim"), Text(title_of(t.command)),
-                          Text(t.describe()), format_time(when) if when else "–", key=t.id)
+            rows.append((Text("✔", "bold") if t.enabled else Text("·", "dim"), Text(title_of(t.command)),
+                         Text(t.describe()), Text(format_time(when) if when else "–")))
+        # Breiten selbst bestimmen: DataTable misst neue Zeilen erst verzögert und übersieht beim
+        # schnellen Neuzeichnen einzelne, dann wäre Text abgeschnitten.
+        table.clear(columns=True)
+        for x, label in enumerate(self.COLUMNS):
+            table.add_column(label, width=max(len(label), *(row[x].cell_len for row in rows), 0))
+        for t, row in zip(triggers, rows):
+            table.add_row(*row, key=t.id)
         ids = [t.id for t in triggers]
         if ids:
-            table.move_cursor(row=ids.index(keep) if keep in ids else min(row, len(ids) - 1))
+            table.move_cursor(row=ids.index(keep) if keep in ids else min(cursor, len(ids) - 1))
         if self.all_commands:
             head = f"Alle Trigger ({total})"
         elif command_title:

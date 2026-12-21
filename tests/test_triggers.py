@@ -471,3 +471,47 @@ def test_start_and_exit_have_no_next_run():
     assert Trigger("a.b", kind=START).describe() == "Beim Starten von creme"
     assert Trigger("a.b", kind=EXIT).describe() == "Beim Beenden von creme"
     assert Trigger("a.b", kind=EXIT).next_run(NOW) is None
+
+
+async def test_active_triggers_are_marked_in_list_and_tab(trg_app):
+    app = trg_app(Trigger("trg.go", cron="0 8 * * *"), Trigger("trg.go", kind=EXIT),
+                  Trigger("trg.slow", cron="0 8 * * *", enabled=False))
+    async with app.run_test(size=(120, 44)) as pilot:
+        await pilot.press("ctrl+n")  # gilt in jeder Session
+        await pilot.pause()
+
+        def marked(view):
+            menu = view.query_one("#commands")
+            return {o.id for o in menu.options if o.id in menu._command_rows
+                    and "◷" in next(o.prompt.columns[0].cells).plain}
+
+        def tab():
+            return app.session.query_one("#tabs").get_tab("tab-triggers").label_text
+        assert [marked(v) for v in app.sessions()] == [{"trg.go"}] * 2
+        menu = app._q("#commands")
+        menu.select_command("trg.go")
+        await pilot.pause()
+        assert tab() == "Trigger ◷ 2"
+        menu.select_command("trg.slow")  # nur ein ausgeschalteter
+        await pilot.pause()
+        assert tab() == "Trigger"
+        app.action_triggers()
+        await pilot.pause()
+        await pilot.press("space")
+        await wait_until(pilot, lambda: tab() == "Trigger ◷ 1")
+        assert [marked(v) for v in app.sessions()] == [{"trg.go", "trg.slow"}] * 2
+        assert menu.selected_id == "trg.slow"  # Auswahl bleibt
+        app.theme = "faultier-hell"  # Neuaufbau der Liste behält die Markierung
+        await pilot.pause()
+        assert marked(app.session) == {"trg.go", "trg.slow"}
+
+
+async def test_columns_always_fit_the_text(trg_app):
+    """DataTable misst neue Zeilen verzögert: Nach schnellem Neuzeichnen war Text abgeschnitten."""
+    app = trg_app(Trigger("trg.go", cron="0 8 * * *"), Trigger("trg.param", kind=EXIT))
+    async with app.run_test(size=(120, 44)) as pilot:
+        panel = await open_tab(app, pilot, "trg.go")
+        panel.action_show_all()  # direkt danach, ohne auf Textual zu warten
+        table = app.query_one("#trigger-table")
+        widths = [c.get_render_width(table) - 2 * table.cell_padding for c in table.ordered_columns]
+        assert widths[1] >= len("◇ Mit Parameter") and widths[2] >= len("Beim Beenden von creme")

@@ -7,6 +7,8 @@ Die Abweichungen zeigt pytest als HTML-Report (snapshot_report.html).
 
 import pytest
 
+from conftest import wait_until
+
 SIZE = (110, 36)
 
 
@@ -47,7 +49,9 @@ def test_result_output(snap_compare, make_app):
         for aid in ("zeitreisender", "eigenbau"):  # Laufzeit-abhängig bzw. Demo ist ein Eigenbau-Plugin
             pilot.app.trophies.unlocked[aid] = "2026-01-01T00:00:00"
         pilot.app.query_one("#commands").select_command("demo.double")
-        await pilot.press("enter", *"21", "enter")
+        await pilot.press("enter")
+        await wait_until(pilot, lambda: bool(pilot.app.screen.query("#p-zahl:focus")), what="Dialog")
+        await pilot.press(*"21", "enter")
         for _ in range(40):
             await pilot.pause(0.05)
             if not pilot.app._busy:
@@ -136,10 +140,12 @@ def _with_triggers(app):
 
 def test_trigger_tab(snap_compare, make_app):
     async def run_before(pilot):
+        pilot.app.animation_level = "none"  # Unterstrich der Tabs springt statt zu gleiten
         pilot.app.query_one("#commands").select_command("demo.double")
+        await pilot.pause()
         pilot.app.action_triggers()
         await pilot.press("f")
-        await pilot.pause(0.6)  # Unterstrich der Tabs gleitet zum neuen Tab
+        await pilot.pause(0.3)
     assert snap_compare(_with_triggers(make_app()), terminal_size=(120, 40), run_before=run_before)
 
 
