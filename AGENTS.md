@@ -32,6 +32,7 @@ src/creme/
                   (hinter ctx.ask_ai; settings.json, Schlüssel "creme.ai")
   notifications.py  Meldungen des Betriebssystems nach einem Lauf (Windows-Toast, notify-send),
                   Regeln je Befehl (settings.json, Schlüssel "creme.notifications"), Dialog: ui/notify.py
+  terminal_title.py  Titel des Terminal-Tabs („cremetui“) mit Anzeige, solange etwas läuft
   schedule.py     Trigger: Cron, triggers.json, Sperre für mehrere Fenster (UI: ui/triggers.py, Ablauf: app.py)
   testing.py      check_plugin / check_registry (Vertragsprüfung), run_command (Tests ohne UI)
   registry.py     Plugin-Erkennung: eingebaut, Entry-Points "creme.plugins", Benutzer-Ordner

@@ -25,6 +25,7 @@ from creme.config import Config, load_config
 from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
+from creme.terminal_title import TerminalTitle
 from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, pick_random
 from creme.ui.dialogs import (ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, SuggestionDialog,
                               resolve_param_choices)
@@ -109,6 +110,7 @@ class CremeApp(App[int]):
         self._schedule_shown: tuple[Any, ...] | None = None  # zuletzt gezeichneter Stand
         self._other_schedules = False
         self._trigger_queue: list[schedule.Trigger] = []  # fällig, warten aber noch auf den Start
+        self._terminal_title = TerminalTitle(lambda data: self._write_terminal(data))
         self._leaving = False  # wird gerade beendet (Beenden-Trigger laufen)
         self._notify_failed = False  # Fehler der System-Benachrichtigung nur einmal melden
         self._update: Command | None = None  # verfügbares Update (Hintergrund-Prüfung beim Start)
@@ -247,6 +249,7 @@ class CremeApp(App[int]):
     async def _sync_session_bar(self) -> None:
         session = self._active_session()
         await self._q(SessionBar).show_sessions(self.sessions(), session.number if session else 0)
+        self._sync_terminal_title()  # eine geschlossene Session zählt nicht mehr
 
     def _session_position(self, session: SessionView) -> int:
         return next((i for i, s in enumerate(self.sessions(), 1) if s is session), 0)
@@ -312,6 +315,18 @@ class CremeApp(App[int]):
         session.status, session.status_busy = text, busy
         if session is self._active_session():
             self._q(TopBar).set_status(text, busy=busy)
+        self._sync_terminal_title()
+
+    def _write_terminal(self, data: str) -> None:
+        if self._driver is not None:
+            self._driver.write(data)
+
+    def _sync_terminal_title(self) -> None:
+        """Terminal-Tab: Anzeige neben „cremetui“, solange in irgendeiner Session etwas läuft."""
+        try:
+            self._terminal_title.show(any(s.busy and s.status_busy for s in self.sessions()))
+        except Exception:  # noqa: BLE001 – reine Zierde; beim Beenden fehlen evtl. schon Widgets
+            log.debug("Terminal-Titel nicht gesetzt", exc_info=True)
 
     @property
     def appearance(self):
@@ -372,6 +387,10 @@ class CremeApp(App[int]):
         self._tick_ai_status()
         self.set_interval(ai.AiClient.CHECK_INTERVAL, self._tick_ai_status)
         self.set_interval(SCHEDULE_INTERVAL, self._check_schedule)
+        try:
+            self._terminal_title.start()
+        except Exception:  # noqa: BLE001
+            log.debug("Terminal-Titel nicht gesetzt", exc_info=True)
         log.info("cremetui %s gestartet (%d Plugins, %d Befehle)",
                  __version__, len(self.registry.plugins), len(self.registry.commands))
         if self.config.splash:
@@ -790,6 +809,7 @@ class CremeApp(App[int]):
             session.busy = False
             session.worker = None
             self.refresh_bindings()
+            self._sync_terminal_title()
             if not session.closing:
                 try:
                     self._q(SessionBar).relabel()
@@ -1969,6 +1989,10 @@ class CremeApp(App[int]):
         super().action_command_palette()
 
     def on_unmount(self) -> None:
+        try:
+            self._terminal_title.stop()
+        except Exception:  # noqa: BLE001
+            log.debug("Terminal-Titel nicht zurückgesetzt", exc_info=True)
         self._schedule_lock.release()
         self._ach("app.quit")
         try:

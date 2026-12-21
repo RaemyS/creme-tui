@@ -86,6 +86,12 @@ Was für alle Plugins gilt, die einen Coding-Agent starten (Werkstatt, Coding �
 Ctrl+P → „Einstellungen: Coding-Agents“: Standard-Agent, Terminal, „Shell offen lassen“ und
 Zusatzargumente je Agent. Frühere Werte aus dem Coding-Plugin werden beim ersten Start übernommen.
 
+### Titel des Terminal-Tabs
+
+Der Tab heisst **cremetui**, solange die App läuft, danach wieder wie vorher. Läuft in irgendeiner Session eine
+Aktion, erscheint links davon in Windows Terminal (PowerShell, cmd, WSL) der Fortschrittsring, in anderen
+Terminals unter Windows, Linux und macOS ein `●` („● cremetui“).
+
 ### Trigger: Aktionen automatisch ausführen
 
 Im Tab **Trigger** lassen sich für jede Aktion beliebig viele Auslöser anlegen: links die Aktion wählen,
