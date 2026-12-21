@@ -78,12 +78,12 @@ def test_no_accidental_overrides_of_textual_internals():
     Solche Kollisionen brechen still bei Textual-Updates – dieser Test fängt sie ab.
     """
     from creme.app import CremeApp
-    from creme.ui import dialogs, sessions, splash, widgets
+    from creme.ui import dialogs, notify, sessions, splash, widgets
 
     classes = [CremeApp, widgets.TopBar, widgets.MascotView, widgets.CommandMenu, widgets.OutputView,
                dialogs.ParamDialog, dialogs.ConfirmDialog, dialogs.HelpScreen, dialogs.SettingsDialog,
                sessions.SessionView, sessions.SessionBar, sessions.SessionTab, sessions.SessionClose,
-               splash.BootScreen]
+               splash.BootScreen, notify.NotifyDialog, notify.NotifyTable]
     clashes = []
     for cls in classes:
         inherited = set()
@@ -208,8 +208,8 @@ def test_no_widget_class_name_collides_with_textual():
             yield from subclasses(sub)
 
     textual_names = {c.__name__ for c in subclasses(DOMNode) if c.__module__.startswith("textual")}
-    from creme.ui import sessions, splash
-    ours = [CremeApp, *[v for m in (widgets, dialogs, sessions, splash) for v in vars(m).values()
+    from creme.ui import notify, sessions, splash
+    ours = [CremeApp, *[v for m in (widgets, dialogs, notify, sessions, splash) for v in vars(m).values()
                         if isinstance(v, type) and issubclass(v, DOMNode) and v.__module__.startswith("creme")]]
     clashes = sorted(c.__name__ for c in ours if c.__name__ in textual_names)
     assert clashes == []

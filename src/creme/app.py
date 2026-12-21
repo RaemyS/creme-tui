@@ -16,7 +16,7 @@ from textual.screen import Screen
 from textual.widgets import ContentSwitcher, DataTable, Footer, Markdown, OptionList, Static, TabbedContent
 from textual.worker import Worker
 
-from creme import __version__, agents, ai, clipboard, paths, updater
+from creme import __version__, agents, ai, clipboard, notifications, paths, updater
 from creme.achievements import Achievement, AchievementBus, AchievementEngine
 from creme.achievements import default_catalog
 from creme.api import AiAnswer, Command, CommandError, UpdateStatus
@@ -28,6 +28,7 @@ from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, 
 from creme.ui.dialogs import (ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, SuggestionDialog,
                               resolve_param_choices)
 from creme.ui.splash import BootScreen
+from creme.ui.notify import NotifyDialog
 from creme.ui.palette import AiProvider, CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
 from creme.ui.trophies import TrophyCase
@@ -98,6 +99,7 @@ class CremeApp(App[int]):
         self.state = _load_state()
         self.history: list[RunRecord] = []
         self._session_counter = 1
+        self._notify_failed = False  # Fehler der System-Benachrichtigung nur einmal melden
         self._update: Command | None = None  # verfügbares Update (Hintergrund-Prüfung beim Start)
         # Achievements: reiner Zuschauer – Ereignisse werden später ausgewertet, Fehler nur geloggt
         self.trophies = AchievementEngine(default_catalog())
@@ -791,6 +793,30 @@ class CremeApp(App[int]):
         self._ach("settings.save", plugin=agents.AGENTS_ID, first_run=False)
         return True
 
+    async def _edit_notifications(self) -> bool:
+        store = self.registry.store
+        saved = notifications.load_rules(store.get(notifications.NOTIFY_ID))
+
+        async def test(sticky: bool) -> str | None:
+            return await asyncio.to_thread(notifications.try_send, "creme – Test",
+                                           "So sehen Benachrichtigungen aus.", "ok", sticky)
+
+        values = await self.push_screen_wait(NotifyDialog(
+            (loaded.plugin for loaded in self.registry.plugins.values()), saved, test, self._selected_id()))
+        if values is None:
+            return False
+        try:
+            # Regeln gerade nicht geladener Plugins (deaktiviert, fehlerhaft) bleiben erhalten
+            store.set(notifications.NOTIFY_ID, notifications.dump_rules({**saved, **values}))
+        except OSError as exc:
+            log.exception("Benachrichtigungen nicht gespeichert")
+            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+            return False
+        self._notify_failed = False
+        self.notify("Einstellungen für Benachrichtigungen gespeichert.", timeout=3)
+        self._ach("settings.save", plugin=notifications.NOTIFY_ID, first_run=False)
+        return True
+
     async def _edit_ai(self, enable: bool = False) -> bool:
         current = self.ai_values()
         if enable:  # „Aktivieren …“: Hauptschalter vorbelegt, gespeichert wird erst mit Ctrl+S
@@ -849,6 +875,10 @@ class CremeApp(App[int]):
             return
         self._settings_flow(agents.AGENTS_ID)
 
+    def action_notification_settings(self) -> None:
+        # Auch während eines Laufs erlaubt: Gerade dann möchte man die Meldung einschalten
+        self._settings_flow(notifications.NOTIFY_ID)
+
     def action_settings(self, plugin_id: str | None = None) -> None:
         if plugin_id is None:
             sel = self._selected_id() or ""
@@ -878,16 +908,44 @@ class CremeApp(App[int]):
                 await self._edit_agents()
             elif plugin_id == ai.AI_ID:
                 await self._edit_ai()
+            elif plugin_id == notifications.NOTIFY_ID:
+                await self._edit_notifications()
             else:
                 await self._edit_settings(plugin_id)
         except Exception:  # noqa: BLE001
             log.exception("Fehler im Einstellungs-Dialog")
             self.notify("Interner Fehler – Details in creme.log", severity="error")
 
+    def _notify_system(self, record: RunRecord) -> None:
+        """Benachrichtigung des Betriebssystems, falls für diesen Befehl eingeschaltet. Wirft nie."""
+        try:
+            kind = notifications.outcome(record)
+            rules = notifications.load_rules(self.registry.store.get(notifications.NOTIFY_ID))
+            rule = rules.get(record.command_id, notifications.OFF)
+            if kind is None or kind not in rule.on:
+                return
+            loaded = self.registry.plugins.get(record.command_id.split(".")[0])
+            title, body = notifications.message_for(record, kind, loaded.plugin.name if loaded else "creme")
+            # Direkt im Thread-Pool statt in einem Worker: So geht die Meldung auch dann noch hinaus,
+            # wenn creme gleich danach beendet wird (z.B. „creme neu starten“).
+            future = asyncio.get_running_loop().run_in_executor(
+                None, notifications.try_send, title, body, kind, rule.sticky)
+            future.add_done_callback(self._after_notify)
+        except Exception:  # noqa: BLE001 – darf den Ablauf nie stören
+            log.exception("Benachrichtigung fehlgeschlagen")
+
+    def _after_notify(self, future: asyncio.Future[str | None]) -> None:
+        error = None if future.cancelled() else future.result()
+        if error and not self._notify_failed and self.is_running:
+            self._notify_failed = True
+            self.notify(error, title="Benachrichtigung nicht angezeigt", severity="warning", timeout=8,
+                        markup=False)
+
     def _finish(self, record: RunRecord, session: SessionView | None = None) -> None:
         session = session or self.session
         self.history.append(record)
         self._refresh_history()
+        self._notify_system(record)
         self._ach("run.end", command=record.command_id, plugin=record.command_id.split(".")[0],
                   status=record.status, duration=record.duration, lines=len(record.lines),
                   errors=sum(1 for l in record.lines if l.level == "error"),
@@ -1047,6 +1105,7 @@ class CremeApp(App[int]):
             "| Ctrl+E | Einstellungen des gewählten Plugins |",
             "| Ctrl+P → „Darstellung“ | Zufalls-Theme beim Start, Varianten, Ausschlüsse |",
             "| Ctrl+P → „Coding-Agents“ | Standard-Agent, Terminal, Zusatzargumente (für alle Plugins) |",
+            "| Ctrl+P → „Benachrichtigungen“ | Meldung des Betriebssystems nach einer Aktion, pro Aktion |",
             "| Ctrl+P → „KI-Funktionen“ | Optionale KI (nur lesend): Backends, Modelle, Fallback |",
             "| Ctrl+T | Theme wechseln |",
             "| Esc | Laufenden Befehl abbrechen / Dialog schliessen |",

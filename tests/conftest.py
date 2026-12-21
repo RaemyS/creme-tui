@@ -20,6 +20,20 @@ def creme_home(tmp_path, monkeypatch):
     return home
 
 
+@pytest.fixture(autouse=True)
+def system_notifications(monkeypatch):
+    """Tests zeigen nie echte Benachrichtigungen und schreiben nie in die Registry."""
+    from creme import notifications
+    calls = []
+
+    def fake_run(args, env):
+        calls.append((args, env))
+        return 0, ""
+    monkeypatch.setattr(notifications, "_run", fake_run)
+    monkeypatch.setattr(notifications, "_windows_app_id", lambda: notifications.WINDOWS_APP_ID)
+    return calls
+
+
 def git(repo, *args):
     return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True)
 

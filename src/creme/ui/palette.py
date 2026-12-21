@@ -78,6 +78,9 @@ class SettingsProvider(Provider):
         yield ("Einstellungen: ✦ KI-Funktionen",
                "Optionale KI, nur lesend: Backends (strata, LM Studio, …), Fallback, Modell je Funktion",
                "creme.ai")
+        yield ("Einstellungen: ♪ Benachrichtigungen",
+               "Meldung des Betriebssystems nach einer Aktion: pro Aktion, bei Erfolg, Warnungen, Fehlern",
+               "creme.notifications")
         for loaded in app.registry.plugins.values():
             p = loaded.plugin
             if p.settings:
@@ -106,6 +109,8 @@ class SettingsProvider(Provider):
             app.action_agent_settings()
         elif plugin_id == "creme.ai":
             app.action_ai_settings()
+        elif plugin_id == "creme.notifications":
+            app.action_notification_settings()
         else:
             app.action_settings(plugin_id)
 

@@ -28,6 +28,8 @@ src/creme/
   ai.py           KI-Anbindung, nur lesend: Backends (strata, LM Studio, Ollama, eigener Server,
                   Anthropic-API), Fallback, Modell je Aktion, Prompts der Kern-Funktionen
                   (hinter ctx.ask_ai; settings.json, Schlüssel "creme.ai")
+  notifications.py  Meldungen des Betriebssystems nach einem Lauf (Windows-Toast, notify-send),
+                  Regeln je Befehl (settings.json, Schlüssel "creme.notifications"), Dialog: ui/notify.py
   testing.py      check_plugin / check_registry (Vertragsprüfung), run_command (Tests ohne UI)
   registry.py     Plugin-Erkennung: eingebaut, Entry-Points "creme.plugins", Benutzer-Ordner
   runner.py       Ausführung, Fehler-Abfang, Logging jeder Ausgabezeile, Verlauf
@@ -68,6 +70,10 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    `run_command(..., updates=UpdateStatus(...))`.
    **creme neu starten** nur über `ctx.request_restart()` (wirkt nach erfolgreichem Befehl, fragt nach,
    wenn andere Sessions noch arbeiten). In Tests steht der Wunsch in `result.restart`.
+   **Benachrichtigungen des Betriebssystems** verschickt nur der Kern, nie ein Plugin: Der Nutzer
+   stellt sie pro Befehl ein (Ctrl+P → „Einstellungen: Benachrichtigungen“, Standard: aus). Massgebend
+   ist das Ergebnis: `CommandError` oder `ctx.error` = Fehler, `ctx.warn` = Warnung, sonst Erfolg.
+   Deshalb `ctx.warn` nur für echte Warnungen verwenden.
    **Coding-Agents** (Claude Code, Codex, OpenCode …) nur über `await ctx.launch_agent(agent_id, cwd,
    prompt=…, resume=…)` starten: neues Terminal, erste Nachricht inklusive (sonst Zwischenablage).
    Auswahl im Dialog mit `agent_param()`, Vorabprüfung mit `ctx.find_agent(agent_id)`. Terminal,

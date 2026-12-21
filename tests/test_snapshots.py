@@ -64,6 +64,17 @@ def test_appearance_settings_dialog(snap_compare, make_app):
     assert snap_compare(make_app(), terminal_size=(110, 44), run_before=run_before)
 
 
+def test_notification_settings_dialog(snap_compare, make_app):
+    async def run_before(pilot):
+        app = pilot.app
+        app.registry.store.set("creme.notifications", {
+            "demo.double": {"on": ["ok", "warn", "error"], "sticky": True},
+            "system.logs": {"on": ["error"], "sticky": False}})
+        app.action_notification_settings()
+        await pilot.pause(0.3)
+    assert snap_compare(quiet(make_app()), terminal_size=(110, 44), run_before=run_before)
+
+
 @pytest.mark.parametrize("phase", ["post", "logo"])
 def test_splash(snap_compare, make_app, phase):
     """Startbildschirm: Startprotokoll und Logo mit halbvollem Ladebalken."""

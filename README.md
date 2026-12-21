@@ -86,6 +86,18 @@ Was für alle Plugins gilt, die einen Coding-Agent starten (Werkstatt, Coding �
 Ctrl+P → „Einstellungen: Coding-Agents“: Standard-Agent, Terminal, „Shell offen lassen“ und
 Zusatzargumente je Agent. Frühere Werte aus dem Coding-Plugin werden beim ersten Start übernommen.
 
+### Benachrichtigungen des Betriebssystems
+
+Standardmässig aus. Ctrl+P → „Einstellungen: Benachrichtigungen“ zeigt alle Aktionen nach Plugin
+gruppiert. Pro Aktion lässt sich wählen, ob creme bei **Erfolg**, **Warnungen**, **Fehlern** oder
+allem eine Meldung des Betriebssystems schickt, und ob sie **kurz** erscheint oder **bleibend** ist,
+bis man sie wegklickt. „Warnungen“ heisst: erfolgreich, aber mit Warnungen in der Ausgabe.
+Abgebrochene Aktionen melden nichts. „Testen“ schickt eine Probemeldung.
+
+Unter Windows sind das normale Toasts mit dem Absender „creme“ (dafür entsteht ein Eintrag unter
+`HKCU\Software\Classes\AppUserModelId\creme.tui`). Unter Linux braucht es `notify-send`
+(Paket `libnotify-bin` bzw. `libnotify`). „Bitte nicht stören“ kann Meldungen unterdrücken.
+
 ### KI-Funktionen (optional, nur lesend)
 
 Standardmässig aus. Ctrl+P → „Einstellungen: KI-Funktionen“ (Tabs: Allgemein und je ein Tab pro
