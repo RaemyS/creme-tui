@@ -95,8 +95,10 @@ async def test_ai_settings_dialog_has_tabs_and_shows_errors(make_app, creme_home
         assert [name for name, _ in dlg.groups()][:2] == ["Allgemein", "strata"]
         # Fehler in einem verdeckten Tab → Dialog wechselt dorthin
         dlg.query_one("#s-lmstudio_url", Input).value = "kaputt"
-        await pilot.press("ctrl+s"); await pilot.pause(0.2)
-        assert tabs.active == "sg-2" and isinstance(app.screen, SettingsDialog)
+        await pilot.press("ctrl+s")
+        # Feste Pause war auf dem CI-Runner zu kurz: warten, bis der Dialog zum Tab mit dem Fehler wechselt
+        await wait_until(pilot, lambda: tabs.active == "sg-2", what="Wechsel zum Tab mit dem Fehler")
+        assert isinstance(app.screen, SettingsDialog)
         dlg.query_one("#s-lmstudio_url", Input).value = "http://127.0.0.1:1234/v1"
         dlg.query_one("#s-enabled").value = True
         dlg.query_one("#s-strata_model_explain", Input).value = "gross"

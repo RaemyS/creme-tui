@@ -44,7 +44,7 @@ jobs:
 
       - name: Snapshot-Bericht hochladen
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: snapshot-report
           path: snapshot_report.html
