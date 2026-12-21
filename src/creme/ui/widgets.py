@@ -330,14 +330,20 @@ class CommandMenu(OptionList):
         self._command_rows: dict[str, tuple[str, str]] = {}  # full_id → (Titel, Taste)
 
     def on_click(self, event: events.Click) -> None:
-        """Ein Klick wählt nur aus, wie die Pfeiltasten. Ausgeführt wird mit Enter oder dem ►-Knopf.
+        """Ein Klick wählt nur aus, wie die Pfeiltasten. Ein Doppelklick führt aus, wie Enter.
 
         Die Basisklasse würde den Eintrag beim Klick gleich auslösen, deshalb ``prevent_default``.
         """
         event.prevent_default()
         index = event.style.meta.get("option")
-        if index is not None and not self.get_option_at_index(index).disabled:
-            self.highlighted = index
+        if index is None or self.get_option_at_index(index).disabled:
+            return
+        # Genau 2: Weitere schnelle Klicks starten nicht nochmals. Beide Klicks müssen denselben
+        # Eintrag treffen, dazwischen könnte die Liste gescrollt haben.
+        run = event.chain == 2 and index == self.highlighted
+        self.highlighted = index
+        if run:
+            self.action_select()
 
     def _command_row(self, full_id: str) -> Table:
         title, key = self._command_rows[full_id]

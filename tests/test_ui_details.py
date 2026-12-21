@@ -279,12 +279,12 @@ async def test_agent_settings_taken_over_from_coding(make_app, creme_home):
         assert not isinstance(app.screen, SettingsDialog)
 
 
-async def _click_command(app, pilot, full_id):
+async def _click_command(app, pilot, full_id, times=1):
     """Klick auf die Zeile eines Befehls (jeder Eintrag der Liste ist eine Zeile hoch)."""
     menu = app._q("#commands")
     y = menu.get_option_index(full_id) - menu.scroll_offset.y
     assert 0 <= y < menu.size.height, "Eintrag nicht sichtbar"
-    await pilot.click(menu, offset=(6, y))
+    await pilot.click(menu, offset=(6, y), times=times)
     await pilot.pause()
 
 
@@ -297,12 +297,27 @@ async def test_click_only_selects_and_enter_runs(make_app, monkeypatch):
         app._q("#commands").select_command("obsidian.push")
         await _click_command(app, pilot, "demo.double")
         assert app._selected_id() == "demo.double"
-        await _click_command(app, pilot, "demo.double")   # auch der zweite Klick löst nichts aus
+        await _click_command(app, pilot, "demo.double")   # auch ein späterer zweiter Klick löst nichts aus
         await _click_command(app, pilot, "plugin:demo")   # Kopfzeile: Auswahl bleibt
         assert app._selected_id() == "demo.double" and started == []
         assert app.focused is app._q("#commands")
         await pilot.press("enter"); await pilot.pause()
         assert started == ["demo.double"]
+
+
+async def test_double_click_runs_once(make_app, monkeypatch):
+    app = make_app()
+    async with app.run_test(size=(110, 60)) as pilot:
+        await pilot.pause()
+        started = []
+        monkeypatch.setattr(app, "request_run", started.append)
+        app._q("#commands").select_command("obsidian.push")
+        await _click_command(app, pilot, "plugin:demo", times=2)   # Kopfzeile: nichts
+        assert started == []
+        await _click_command(app, pilot, "demo.double", times=2)
+        assert app._selected_id() == "demo.double" and started == ["demo.double"]
+        await _click_command(app, pilot, "demo.double", times=3)   # Dreifachklick: nur ein Start
+        assert started == ["demo.double"] * 2
 
 
 async def test_run_button_runs_selection_from_every_tab(make_app, monkeypatch):

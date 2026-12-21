@@ -1466,7 +1466,7 @@ class CremeApp(App[int]):
             "## Bedienung", "",
             "| Taste | Aktion |", "|---|---|",
             "| ↑ ↓ / Klick | Befehl auswählen (startet ihn noch nicht) |",
-            "| Enter / ► Ausführen | Ausgewählten Befehl ausführen |",
+            "| Enter / Doppelklick / ► Ausführen | Ausgewählten Befehl ausführen |",
             "| Ctrl+P | Befehle suchen (Titel, Alias wie *nup*, ID) |",
             "| Ctrl+E | Einstellungen des gewählten Plugins |",
             "| Ctrl+P → „Darstellung“ | Zufalls-Theme beim Start, Varianten, Ausschlüsse |",

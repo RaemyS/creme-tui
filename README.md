@@ -37,7 +37,7 @@ wird übersprungen und gemeldet, die übrigen werden trotzdem aktualisiert. „N
 | Taste | Aktion |
 |---|---|
 | ↑ ↓ / Klick | Befehl wählen (startet ihn noch nicht) |
-| Enter / Knopf **► Ausführen** | Gewählten Befehl ausführen |
+| Enter / Doppelklick / Knopf **► Ausführen** | Gewählten Befehl ausführen |
 | Ctrl+P | Befehle suchen (Titel, Alias wie `nup`, ID) |
 | Ctrl+E | Einstellungen des gewählten Plugins |
 | Ctrl+T | Theme wechseln |
