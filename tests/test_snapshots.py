@@ -123,3 +123,34 @@ def test_trophies_tab_light(snap_compare, make_app):
         app.action_trophies()
         await pilot.pause()
     assert snap_compare(make_app(), terminal_size=(110, 44), run_before=run_before)
+
+
+def _with_triggers(app):
+    from creme.schedule import EXIT, Trigger
+
+    app.triggers.put(Trigger("demo.double", cron="*/30 * * * *", params={"zahl": 21}, id="1"))
+    app.triggers.put(Trigger("demo.double", cron="0 8 * * 1-5", enabled=False, id="2"))
+    app.triggers.put(Trigger("system.logs", kind=EXIT, id="3"))
+    return quiet(app)
+
+
+def test_trigger_tab(snap_compare, make_app):
+    async def run_before(pilot):
+        pilot.app.query_one("#commands").select_command("demo.double")
+        pilot.app.action_triggers()
+        await pilot.press("f")
+        await pilot.pause(0.6)  # Unterstrich der Tabs gleitet zum neuen Tab
+    assert snap_compare(_with_triggers(make_app()), terminal_size=(120, 40), run_before=run_before)
+
+
+def test_trigger_dialog(snap_compare, make_app):
+    from datetime import datetime
+
+    from creme.schedule import Trigger
+    from creme.ui.triggers import TriggerDialog
+
+    async def run_before(pilot):
+        pilot.app.push_screen(TriggerDialog("Zahl verdoppeln", Trigger("demo.double", cron="*/30 * * * *"),
+                                            now=lambda: datetime(2026, 1, 2, 9, 30), has_params=True))
+        await pilot.pause(0.2)
+    assert snap_compare(quiet(make_app()), terminal_size=(110, 44), run_before=run_before)

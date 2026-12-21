@@ -32,6 +32,8 @@ prüft und aktualisiert die Update-Suche von creme mit (`git pull --ff-only`).
   Reviewer bist")` anmelden und `await ctx.notify("#42 Login reparieren", "Neuer PR zum Review")` aufrufen.
   Der Nutzer schaltet sie pro Befehl in der Spalte „Plugin“ ein (Standard: aus, dann liefert der Aufruf
   `False`). Wichtiges zusätzlich über `ctx.out` ausgeben. In Tests: `result.notifications`.
+- Regelmässiges (z.B. „alle 30 Minuten prüfen“) nie selbst mit Timern oder Schleifen lösen: Der Befehl prüft
+  einmal, den Zeitplan legt der Nutzer im Tab „Trigger“ an. Befehle müssen deshalb auch ohne Aufsicht laufen.
 - creme nach dem Befehl neu starten: `ctx.request_restart()` (nur bei Erfolg; in Tests `result.restart`).
 - Coding-Agent starten: `await ctx.launch_agent(ctx.params.get("agent"), ordner, prompt="…")`
   mit `agent_param()` als Parameter (Import aus `creme.api`). Der Agent läuft in einem neuen

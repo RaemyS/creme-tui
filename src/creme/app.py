@@ -6,6 +6,7 @@ import asyncio
 import json
 from datetime import datetime
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import Any
 
 from textual import events, on, work
@@ -14,9 +15,9 @@ from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.screen import Screen
 from textual.widgets import ContentSwitcher, DataTable, Footer, Markdown, OptionList, Static, TabbedContent
-from textual.worker import Worker
+from textual.worker import Worker, WorkerError
 
-from creme import __version__, agents, ai, clipboard, notifications, paths, updater
+from creme import __version__, agents, ai, clipboard, notifications, paths, schedule, updater
 from creme.achievements import Achievement, AchievementBus, AchievementEngine
 from creme.achievements import default_catalog
 from creme.api import AiAnswer, Command, CommandError, Notifier, UpdateStatus
@@ -31,6 +32,7 @@ from creme.ui.splash import BootScreen
 from creme.ui.notify import NotifyDialog
 from creme.ui.palette import AiProvider, CommandsProvider, SettingsProvider, ThemesProvider
 from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
+from creme.ui.triggers import TriggerDialog, TriggerPanel
 from creme.ui.trophies import TrophyCase
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, TopBar
 
@@ -41,6 +43,7 @@ ACHIEVEMENT_SEVERITY = "achievement"  # Textual macht daraus die CSS-Klasse „-
 TOAST_FRAME_INTERVAL = 0.2  # ≥ 0.2 s: dezent (AGENTS.md), eine Runde = 0.8 s
 STATUS_LABEL = {"ok": "✔ ok", "error": "✖ Fehler", "cancelled": "■ abgebrochen", "running": "… läuft"}
 STATE_FILE = "state.json"
+SCHEDULE_INTERVAL = 5.0  # Sekunden: so genau starten Zeitpläne
 
 
 def _load_state() -> dict[str, Any]:
@@ -99,6 +102,12 @@ class CremeApp(App[int]):
         self.state = _load_state()
         self.history: list[RunRecord] = []
         self._session_counter = 1
+        self.triggers = schedule.TriggerStore()
+        self._schedule_lock = schedule.InstanceLock()  # nur ein Fenster führt Zeitpläne aus
+        self._schedule_checked = datetime.now()
+        self._schedule_shown: tuple[Any, ...] | None = None  # zuletzt gezeichneter Stand
+        self._other_schedules = False
+        self._leaving = False  # wird gerade beendet (Beenden-Trigger laufen)
         self._notify_failed = False  # Fehler der System-Benachrichtigung nur einmal melden
         self._update: Command | None = None  # verfügbares Update (Hintergrund-Prüfung beim Start)
         # Achievements: reiner Zuschauer – Ereignisse werden später ausgewertet, Fehler nur geloggt
@@ -178,6 +187,7 @@ class CremeApp(App[int]):
         self._fill_history(table)
         self._fill_plugins_info(session)
         session.query_one(TrophyCase).bind_engine(self.trophies)
+        session.query_one(TriggerPanel).reload = lambda: self._refresh_triggers(session)
         if not self._achievements_on:
             session.query_one(TabbedContent).hide_tab("tab-trophies")
         session.query_one(MascotView).display = self.size.height >= self.MASCOT_MIN_HEIGHT
@@ -199,14 +209,19 @@ class CremeApp(App[int]):
             self.notify(f"Höchstens {MAX_SESSIONS} Sessions gleichzeitig.", severity="warning")
             self._ach("session.limit", count=len(sessions))
             return
+        view = await self._open_session()
+        await self.switch_session(view.number)
+        self._ach("session.new", count=lambda: len(self.sessions()))
+
+    async def _open_session(self) -> SessionView:
+        """Neue Session im Hintergrund (Aufrufer prüft :data:`MAX_SESSIONS`)."""
         self._session_counter += 1
         view = SessionView(self._session_counter, self._mascot(), animations=self.config.animations)
         view.display = False
         await self._q("#sessions", ContentSwitcher).mount(view)
         self._init_session(view)
         log.info("Neue Session %d", view.number)
-        await self.switch_session(view.number)
-        self._ach("session.new", count=lambda: len(self.sessions()))
+        return view
 
     async def switch_session(self, number: int) -> None:
         switcher = self._q("#sessions", ContentSwitcher)
@@ -353,6 +368,7 @@ class CremeApp(App[int]):
             self._check_updates()
         self._tick_ai_status()
         self.set_interval(ai.AiClient.CHECK_INTERVAL, self._tick_ai_status)
+        self.set_interval(SCHEDULE_INTERVAL, self._check_schedule)
         log.info("creme %s gestartet (%d Plugins, %d Befehle)",
                  __version__, len(self.registry.plugins), len(self.registry.commands))
         if self.config.splash:
@@ -365,6 +381,9 @@ class CremeApp(App[int]):
     def _startup_notices(self) -> None:
         """Hinweise beim Start – nach dem Startbildschirm, damit sie nicht dahinter verschwinden."""
         self._q(CommandMenu).focus()
+        self._fire_start_triggers()
+        if self.triggers.error:
+            self.notify(self.triggers.error, title="Trigger", severity="error", timeout=12, markup=False)
         if self.config.error:
             self.notify(self.config.error, title="Konfiguration", severity="error", timeout=12)
         if self._theme_note:
@@ -441,6 +460,8 @@ class CremeApp(App[int]):
         yield SystemCommand("Achievements zurücksetzen", "Löscht alle erhaltenen Achievements und ihre "
                                                        "Zähler (mit Sicherheitsabfrage)",
                             self.action_reset_achievements)
+        yield SystemCommand("Trigger anzeigen", "Aktionen nach Zeitplan oder beim Starten/Beenden von creme "
+                                                "ausführen (Tab „Trigger“)", self.action_triggers)
         # KI-Funktionen stehen mit Abzeichen in der Palette (ui/palette.py: AiProvider)
         if self._achievements_on:
             yield SystemCommand("Achievements anzeigen", "Erreichte Achievements und Tipps für die übrigen "
@@ -509,7 +530,7 @@ class CremeApp(App[int]):
                 "Neu starten?", "Das Update ist da. Die Änderungen wirken erst nach einem "
                                 "Neustart. Jetzt neu starten?")):
             log.info("Neustart nach Update")
-            self.exit(return_code=updater.RESTART_CODE)
+            self._leave(updater.RESTART_CODE)
         else:
             self._q(TopBar).set_status("Aktualisiert – Neustart beim nächsten Öffnen")
 
@@ -522,7 +543,7 @@ class CremeApp(App[int]):
             self._set_status(session, "Neustart abgebrochen")
             return
         log.info("Neustart auf Wunsch")
-        self.exit(return_code=updater.RESTART_CODE)
+        self._leave(updater.RESTART_CODE)
 
     # ------------------------------------------------------------------ Auswahl & Details
 
@@ -570,6 +591,7 @@ class CremeApp(App[int]):
 
     def _update_detail(self, session: SessionView | None = None) -> None:
         session = session or self.session
+        self._refresh_triggers(session)
         detail = session.query_one("#detail", Static)
         sel = session.query_one(CommandMenu).selected_id
         if not sel:
@@ -613,6 +635,8 @@ class CremeApp(App[int]):
             meta.append(f"Taste: [b]{key.upper()}[/]")
         if cmd.params:
             meta.append("Parameter: " + ", ".join(esc(p.label) for p in cmd.params))
+        if active := [t for t in self.triggers.all() if t.command == cmd.full_id and t.enabled]:
+            meta.append(f"◷ {active[0].describe() if len(active) == 1 else f'{len(active)} Trigger'}")
         if meta:
             lines.append("[$text-muted]" + "  ·  ".join(meta) + "[/]")
         if cmd.confirm:
@@ -653,51 +677,70 @@ class CremeApp(App[int]):
         session.busy = True
         session.worker = self._run_flow(cmd, session, prefill, note)
 
+    async def _ask_before_run(self, cmd: Command, session: SessionView, prefill: dict[str, Any] | None,
+                              note: str | None) -> dict[str, Any] | None:
+        """Erstkonfiguration, Parameter und Sicherheitsabfrage (im Worker). ``None`` = abgebrochen."""
+        assert cmd.plugin is not None
+        if self.registry.needs_setup(cmd.plugin.id):
+            if not await self._edit_settings(cmd.plugin.id, first_run=True):
+                self.notify("Ohne Einstellungen kann der Befehl nicht starten.", severity="warning")
+                self._ach("dialog.cancel", what="setup", command=cmd.full_id)
+                return None
+        config = self.registry.config_for(cmd)
+        params: dict[str, Any] = {}
+        if cmd.params:
+            choices, choice_errors = {}, {}
+            if any(p.kind in ("choice", "multi") for p in cmd.params):
+                # choices-Funktionen dürfen langsam sein (z.B. Programme fragen) → im Thread
+                self._set_status(session, f"{cmd.title}: Auswahl wird geladen …", busy=True)
+                choices, choice_errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
+                self._set_status(session, "")
+            # Vorschlag (KI): Plugin vor dem Titel, damit klar ist, welches Werkzeug gemeint ist
+            title = f"{cmd.plugin.icon} {cmd.plugin.name} · {cmd.title}" if note else None
+            result = await self.push_screen_wait(ParamDialog(cmd, config, choices, choice_errors,
+                                                             prefill=prefill, note=note, title=title))
+            if result is None:
+                self._ach("dialog.cancel", what="param", command=cmd.full_id)
+                return None
+            params = result
+        elif note and not await self.push_screen_wait(ConfirmDialog(
+                f"{cmd.plugin.icon} {cmd.plugin.name} · {cmd.title}", f"{note}\n\nJetzt ausführen?")):
+            # Vorschlag ohne Parameter: nie ungefragt starten
+            self._ach("dialog.cancel", what="suggestion", command=cmd.full_id)
+            return None
+        if cmd.confirm and not await self.push_screen_wait(ConfirmDialog(cmd.title, cmd.confirm)):
+            self._ach("dialog.cancel", what="confirm", command=cmd.full_id)
+            return None
+        if cmd.confirm:
+            self._ach("confirm.yes", command=cmd.full_id)
+        return params
+
     @work(exclusive=False, group="command", exit_on_error=False)
     async def _run_flow(self, cmd: Command, session: SessionView, prefill: dict[str, Any] | None = None,
-                        note: str | None = None) -> None:
+                        note: str | None = None, trigger: schedule.Trigger | None = None) -> None:
+        """Ablauf eines Befehls. Mit ``trigger`` unbeaufsichtigt, ``note`` ist dann der Auslöser."""
         mascot = session.query_one(MascotView)
         status = lambda text, busy=False: self._set_status(session, text, busy)  # noqa: E731
         try:
             assert cmd.plugin is not None
-            if self.registry.needs_setup(cmd.plugin.id):
-                if not await self._edit_settings(cmd.plugin.id, first_run=True):
-                    self.notify("Ohne Einstellungen kann der Befehl nicht starten.", severity="warning")
-                    self._ach("dialog.cancel", what="setup", command=cmd.full_id)
+            if trigger is not None:  # läuft unbeaufsichtigt: keine Dialoge
+                cmd, params = await self._prepare_trigger(cmd, trigger)
+            else:
+                asked = await self._ask_before_run(cmd, session, prefill, note)
+                if asked is None:
                     return
+                params = asked
             config = self.registry.config_for(cmd)
-            params: dict[str, Any] = {}
-            if cmd.params:
-                choices, choice_errors = {}, {}
-                if any(p.kind in ("choice", "multi") for p in cmd.params):
-                    # choices-Funktionen dürfen langsam sein (z.B. Programme fragen) → im Thread
-                    status(f"{cmd.title}: Auswahl wird geladen …", busy=True)
-                    choices, choice_errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
-                    status("")
-                # Vorschlag (KI): Plugin vor dem Titel, damit klar ist, welches Werkzeug gemeint ist
-                title = f"{cmd.plugin.icon} {cmd.plugin.name} · {cmd.title}" if note else None
-                result = await self.push_screen_wait(ParamDialog(cmd, config, choices, choice_errors,
-                                                                 prefill=prefill, note=note, title=title))
-                if result is None:
-                    self._ach("dialog.cancel", what="param", command=cmd.full_id)
-                    return
-                params = result
-            elif note and not await self.push_screen_wait(ConfirmDialog(
-                    f"{cmd.plugin.icon} {cmd.plugin.name} · {cmd.title}", f"{note}\n\nJetzt ausführen?")):
-                # Vorschlag ohne Parameter: nie ungefragt starten
-                self._ach("dialog.cancel", what="suggestion", command=cmd.full_id)
-                return
-            if cmd.confirm and not await self.push_screen_wait(ConfirmDialog(cmd.title, cmd.confirm)):
-                self._ach("dialog.cancel", what="confirm", command=cmd.full_id)
-                return
-            if cmd.confirm:
-                self._ach("confirm.yes", command=cmd.full_id)
 
             self.refresh_bindings()
             out = session.query_one(OutputView)
-            session.query_one(TabbedContent).active = "tab-output"
+            if trigger is None or session is not self._active_session():
+                session.query_one(TabbedContent).active = "tab-output"  # beim Lesen nicht dazwischenfunken
             out.add_rule(cmd.title, datetime.now())
-            session.title = cmd.title
+            if trigger is None:
+                session.title = cmd.title
+            else:
+                out.add_line(OutputLine("info", f"◷ Trigger: {note}"))
             mascot.set_state("working")
             status(f"{cmd.title} läuft …  (Esc bricht ab)", busy=True)
             self._ach("run.start", command=cmd.full_id, plugin=cmd.plugin.id, params=len(params),
@@ -710,11 +753,16 @@ class CremeApp(App[int]):
                 self._updates_for_plugin, self.agent_launcher, self.ai_access,
                 lambda: restarts.append(True), self._notifier_for(cmd),
             )
-            self._finish(record, session)
+            self._finish(record, session, triggered=trigger is not None)
             if record.command_id == updater.UPDATE_ID and record.status == "ok":
                 await self._after_update()
             elif restarts and record.status == "ok":
-                await self._restart(session)
+                if trigger is not None and trigger.kind != schedule.CRON:
+                    # sonst startete creme endlos neu (Start) bzw. liesse sich nicht beenden
+                    out.add_line(OutputLine("warn", "Neustart ausgelassen: Der Trigger hängt selbst am "
+                                                    "Starten oder Beenden von creme."))
+                else:
+                    await self._restart(session)
         except Exception:  # noqa: BLE001 – UI-Ablauf darf die App nie beenden
             log.exception("Fehler im Ausführungsablauf von %s", cmd.full_id)
             self.notify("Interner Fehler – Details in creme.log", severity="error")
@@ -958,7 +1006,7 @@ class CremeApp(App[int]):
             self.notify(error, title="Benachrichtigung nicht angezeigt", severity="warning", timeout=8,
                         markup=False)
 
-    def _finish(self, record: RunRecord, session: SessionView | None = None) -> None:
+    def _finish(self, record: RunRecord, session: SessionView | None = None, triggered: bool = False) -> None:
         session = session or self.session
         self.history.append(record)
         self._refresh_history()
@@ -982,7 +1030,8 @@ class CremeApp(App[int]):
         if record.status == "ok":
             mascot.set_state("success")
             self._set_status(session, f"✔ {record.title} · {dur}")
-            self.notify(f"{where}{record.title} – erledigt ({dur})", severity="information", timeout=4)
+            if not triggered:  # Trigger laufen evtl. alle paar Minuten: ✔ im Tab genügt
+                self.notify(f"{where}{record.title} – erledigt ({dur})", severity="information", timeout=4)
         elif record.status == "cancelled":
             mascot.set_state("idle")
             self._set_status(session, f"■ {record.title} abgebrochen")
@@ -1012,6 +1061,228 @@ class CremeApp(App[int]):
             sel = self._selected_id() if self.is_mounted else None
             return None if not sel or sel.startswith("plugin:") else True
         return True
+
+    # ------------------------------------------------------------------ Trigger
+
+    def _triggerable(self, command_id: str | None) -> Command | None:
+        """Befehl, für den es Trigger geben kann (nicht: Update-Eintrag, KI-Funktionen)."""
+        cmd = self.registry.commands.get(command_id or "")
+        return cmd if cmd and cmd.plugin and cmd.plugin.id in self.registry.plugins else None
+
+    def _command_title(self, command_id: str) -> str:
+        cmd = self._triggerable(command_id)
+        return f"{cmd.plugin.icon} {cmd.title}" if cmd and cmd.plugin else f"{command_id} (nicht geladen)"
+
+    def _refresh_triggers(self, session: SessionView | None = None) -> None:
+        """Tab „Trigger“ neu zeichnen (einer oder aller Sessions)."""
+        triggers = self.triggers.all()
+        note = ("Zeitpläne führt gerade ein anderes creme-Fenster aus." if self._other_schedules else "")
+        for view in [session] if session else self.sessions():
+            panel = view.query_one(TriggerPanel)
+            cmd = self._triggerable(view.query_one(CommandMenu).selected_id)
+            shown = triggers if panel.all_commands else [t for t in triggers if cmd and t.command == cmd.full_id]
+            panel.show(shown, self._command_title, cmd.title if cmd else None, len(triggers), datetime.now(), note)
+
+    def action_triggers(self) -> None:
+        self._q(TabbedContent).active = "tab-triggers"
+        self._q("#trigger-table").focus()
+
+    def on_trigger_panel_requested(self, message: TriggerPanel.Requested) -> None:
+        self._trigger_request(message.what, message.trigger_id, self._selected_id())
+
+    @work(exclusive=True, group="trigger-edit", exit_on_error=False)
+    async def _trigger_request(self, what: str, trigger_id: str | None, selected: str | None) -> None:
+        try:
+            trigger = next((t for t in self.triggers.all() if t.id == trigger_id), None)
+            if what == "new":
+                if cmd := self._triggerable(selected):
+                    await self._edit_trigger(cmd, schedule.Trigger(cmd.full_id, cron="*/30 * * * *"))
+            elif trigger is None:
+                pass  # inzwischen (z.B. in einem anderen Fenster) gelöscht
+            elif what == "toggle":
+                self.triggers.toggle(trigger.id)
+            elif what == "delete":
+                if await self.push_screen_wait(ConfirmDialog(
+                        "Trigger löschen?", f"{self._command_title(trigger.command)} · {trigger.describe()}")):
+                    self.triggers.remove(trigger.id)
+            elif cmd := self._triggerable(trigger.command):
+                if what == "edit":
+                    await self._edit_trigger(cmd, trigger)
+                else:
+                    await self._fire(trigger, "Von Hand ausgelöst")
+            else:
+                self.notify(f"{trigger.command} ist nicht geladen.", severity="warning")
+        except OSError as exc:
+            log.exception("Trigger nicht gespeichert")
+            self.notify(f"Speichern fehlgeschlagen: {exc}", severity="error")
+        except Exception:  # noqa: BLE001
+            log.exception("Fehler bei den Triggern")
+            self.notify("Interner Fehler – Details in creme.log", severity="error")
+        for view in self.sessions():
+            self._update_detail(view)  # zeichnet auch den Tab neu
+
+    async def _edit_trigger(self, cmd: Command, trigger: schedule.Trigger) -> None:
+        """Anlegen/Bearbeiten: Zeitplan, dann Parameter, dann (falls nötig) die Sicherheitsabfrage."""
+        assert cmd.plugin is not None
+        if self.registry.needs_setup(cmd.plugin.id) and not await self._edit_settings(cmd.plugin.id, first_run=True):
+            self.notify("Ohne Einstellungen kann der Trigger nicht laufen.", severity="warning")
+            return
+        edited = await self.push_screen_wait(TriggerDialog(cmd.title, trigger, has_params=bool(cmd.params)))
+        if edited is None:
+            return
+        if cmd.params:
+            config = self.registry.config_for(cmd)
+            choices, errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
+            values = await self.push_screen_wait(ParamDialog(
+                cmd, config, choices, errors, prefill=edited.params, submit_label="Speichern ⏎",
+                note="Diese Werte gelten für jeden Lauf des Triggers. Leere Felder: jeweils der Standardwert."))
+            if values is None:
+                return
+            # Standardwerte nicht einfrieren: Sie werden bei jedem Lauf neu bestimmt (z.B. ein Datum)
+            defaults = {p.name: p.default_value(config) for p in cmd.params}
+            edited = replace(edited, params={k: v for k, v in values.items() if v != defaults.get(k)})
+        if cmd.confirm and not await self.push_screen_wait(ConfirmDialog(
+                f"{cmd.title}: ohne Rückfrage ausführen?",
+                f"{cmd.confirm}\n\nDer Trigger führt das jedes Mal aus, ohne noch einmal zu fragen.")):
+            return
+        self.triggers.put(edited)
+        self.notify(f"{cmd.title}: {edited.describe()}", title="Trigger gespeichert", timeout=4, markup=False)
+
+    async def _prepare_trigger(self, cmd: Command, trigger: schedule.Trigger) -> tuple[Command, dict[str, Any]]:
+        """Parameter eines unbeaufsichtigten Laufs. Geht es nicht ohne Dialog, wird daraus ein
+        normaler Fehler-Lauf: So steht er in Ausgabe, Verlauf und (falls an) Benachrichtigung."""
+        assert cmd.plugin is not None
+        params: dict[str, Any] = {}
+        try:
+            if self.registry.needs_setup(cmd.plugin.id):
+                raise CommandError(f"{cmd.plugin.name} ist noch nicht eingerichtet.",
+                                   hint="Mit Ctrl+E die Einstellungen ausfüllen.")
+            config = self.registry.config_for(cmd)
+            choices, errors = await asyncio.to_thread(resolve_param_choices, cmd, config)
+            for p in cmd.params:
+                value = trigger.params.get(p.name)
+                if value is not None and p.name in errors:
+                    raise ValueError(f"„{p.label}“: {errors[p.name]}")
+                if value is not None:
+                    value = p.parse(value, choices.get(p.name))
+                if value is None:
+                    value = p.default_value(config)
+                if value is None and p.required:
+                    raise ValueError(f"„{p.label}“ ist erforderlich.")
+                params[p.name] = value
+            return cmd, params
+        except Exception as exc:  # noqa: BLE001 – auch Plugin-Code (Standardwerte)
+            problem = exc if isinstance(exc, CommandError) else CommandError(
+                f"Trigger-Parameter ungültig: {exc}", hint="Den Trigger im Tab „Trigger“ bearbeiten.")
+
+            async def fail(_ctx: Any) -> None:
+                raise problem
+            return replace(cmd, handler=fail), params
+
+    async def _trigger_session(self, trigger: schedule.Trigger) -> SessionView | None:
+        """Session des Triggers: dieselbe wie beim letzten Mal, sonst eine neue im Hintergrund."""
+        sessions = self.sessions()
+        own = next((s for s in sessions if s.trigger_id == trigger.id and not s.closing), None)
+        if own is not None:
+            return None if own.busy else own
+        if len(sessions) >= MAX_SESSIONS:
+            # Kein Platz: die Session eines anderen, fertigen Triggers übernehmen
+            view = next((s for s in sessions if s.trigger_id and not s.busy and not s.closing
+                         and s is not self._active_session()), None)
+        else:
+            view = await self._open_session()
+        if view is not None:
+            view.trigger_id = trigger.id
+        return view
+
+    async def _fire(self, trigger: schedule.Trigger, reason: str) -> Worker | None:
+        """Trigger ausführen. Läuft sein letzter Lauf noch, wird dieser ausgelassen."""
+        cmd = self._triggerable(trigger.command)
+        if cmd is None:
+            log.warning("Trigger %s: Befehl %s ist nicht geladen", trigger.id, trigger.command)
+            return None
+        session = await self._trigger_session(trigger)
+        if session is None:
+            log.warning("Trigger %s (%s) ausgelassen: Session belegt", trigger.id, trigger.command)
+            self.notify(f"{cmd.title} ({trigger.describe()}): Die Session ist noch beschäftigt oder es sind "
+                        "schon alle offen.", title="Trigger ausgelassen", severity="warning", timeout=6,
+                        markup=False)
+            return None
+        log.info("Trigger %s: %s (%s)", trigger.id, trigger.command, reason)
+        session.busy = True
+        session.title = f"◷ {cmd.title}"
+        session.outcome = None
+        session.worker = worker = self._run_flow(cmd, session, trigger=trigger, note=reason)
+        await self._sync_session_bar()
+        return worker
+
+    async def _check_schedule(self, now: datetime | None = None) -> None:
+        """Alle paar Sekunden: fällige Zeitpläne auslösen."""
+        now = now or datetime.now()
+        last, self._schedule_checked = self._schedule_checked, now
+        if self._leaving:
+            return
+        try:
+            triggers = self.triggers.all()
+            other = False
+            if any(t.kind == schedule.CRON and t.enabled for t in triggers):
+                other = not self._schedule_lock.acquire()
+            if not other:
+                for trigger in schedule.due(triggers, last, now):
+                    await self._fire(trigger, trigger.describe())
+            # „Nächster Lauf“ und Änderungen aus anderen Fenstern nachführen
+            state = (now.replace(second=0, microsecond=0), triggers, other)
+            if state != self._schedule_shown:
+                self._schedule_shown, self._other_schedules = state, other
+                self._refresh_triggers()
+        except Exception:  # noqa: BLE001 – der Zeitplan darf die App nie beenden
+            log.exception("Zeitplan konnte nicht geprüft werden")
+
+    @work(group="trigger-start", exit_on_error=False)
+    async def _fire_start_triggers(self) -> None:
+        try:
+            for trigger in self.triggers.all():
+                if trigger.kind == schedule.START and trigger.enabled:
+                    await self._fire(trigger, trigger.describe())
+        except Exception:  # noqa: BLE001
+            log.exception("Start-Trigger fehlgeschlagen")
+
+    async def action_quit(self) -> None:
+        self._leave()
+
+    def _leave(self, return_code: int = 0) -> None:
+        """creme beenden, vorher die Beenden-Trigger ausführen. Ein zweiter Aufruf beendet sofort."""
+        if self._leaving:
+            self.exit(return_code=return_code)
+            return
+        self._leaving = True
+        triggers = [t for t in self.triggers.all() if t.kind == schedule.EXIT and t.enabled
+                    and self._triggerable(t.command)]
+        if triggers:
+            self._exit_flow(triggers, return_code)
+        else:
+            self.exit(return_code=return_code)
+
+    @work(group="trigger-exit", exit_on_error=False)
+    async def _exit_flow(self, triggers: list[schedule.Trigger], return_code: int) -> None:
+        try:
+            self.notify("Aktionen beim Beenden laufen noch. Ctrl+Q beendet sofort.", title="creme wird beendet",
+                        timeout=30)
+            for trigger in triggers:  # nacheinander, damit man jeden Lauf sieht
+                worker = await self._fire(trigger, trigger.describe())
+                if worker is None:
+                    continue
+                view = next((s for s in self.sessions() if s.trigger_id == trigger.id), None)
+                if view is not None:
+                    await self.switch_session(view.number)
+                try:
+                    await worker.wait()
+                except WorkerError:  # mit Esc abgebrochen: weiter zum nächsten
+                    pass
+        except Exception:  # noqa: BLE001 – beendet wird in jedem Fall
+            log.exception("Beenden-Trigger fehlgeschlagen")
+        finally:
+            self.exit(return_code=return_code)
 
     # ------------------------------------------------------------------ Tasten
 
@@ -1107,6 +1378,7 @@ class CremeApp(App[int]):
             "", "## Pfade", "",
             f"- Konfiguration: `{paths.config_file()}`",
             f"- Plugin-Einstellungen: `{self.registry.store.path}`",
+            f"- Trigger: `{self.triggers.path}`",
             f"- Eigene Plugins: `{paths.user_plugin_dir()}`",
             f"- Logs & Verlauf: `{paths.log_dir()}`",
         ]
@@ -1122,6 +1394,7 @@ class CremeApp(App[int]):
             "| Ctrl+E | Einstellungen des gewählten Plugins |",
             "| Ctrl+P → „Darstellung“ | Zufalls-Theme beim Start, Varianten, Ausschlüsse |",
             "| Ctrl+P → „Coding-Agents“ | Standard-Agent, Terminal, Zusatzargumente (für alle Plugins) |",
+            "| Tab „Trigger“ | Aktion nach Zeitplan oder beim Starten/Beenden ausführen (N = neu, F = alle) |",
             "| Ctrl+P → „Benachrichtigungen“ | Meldung des Betriebssystems nach einer Aktion, pro Aktion |",
             "| Ctrl+P → „KI-Funktionen“ | Optionale KI (nur lesend): Backends, Modelle, Fallback |",
             "| Ctrl+T | Theme wechseln |",
@@ -1567,6 +1840,7 @@ class CremeApp(App[int]):
         super().action_command_palette()
 
     def on_unmount(self) -> None:
+        self._schedule_lock.release()
         self._ach("app.quit")
         try:
             self.achievements.schedule = None  # Event-Loop endet: direkt auswerten und speichern

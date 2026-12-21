@@ -86,6 +86,24 @@ Was für alle Plugins gilt, die einen Coding-Agent starten (Werkstatt, Coding �
 Ctrl+P → „Einstellungen: Coding-Agents“: Standard-Agent, Terminal, „Shell offen lassen“ und
 Zusatzargumente je Agent. Frühere Werte aus dem Coding-Plugin werden beim ersten Start übernommen.
 
+### Trigger: Aktionen automatisch ausführen
+
+Im Tab **Trigger** lassen sich für jede Aktion beliebig viele Auslöser anlegen: links die Aktion wählen,
+dann **N** (oder „+ Neu“). Weitere Tasten: Enter/E bearbeiten, Leertaste ein/aus, R jetzt ausführen,
+Entf löschen, F alle Trigger zeigen. Möglich sind:
+
+- **Zeitplan**: Vorlagen (halbstündlich, stündlich, täglich, werktags …) oder ein eigener Cron-Ausdruck
+  mit fünf Feldern, z.B. `*/30 8-17 * * 1-5`. Der Dialog zeigt die nächsten Läufe.
+- **Beim Starten von creme** (auch nach einem Neustart).
+- **Beim Beenden von creme**: creme wartet, bis die Aktion fertig ist; nochmals Ctrl+Q beendet sofort.
+  Wird nur das Terminalfenster geschlossen, läuft sie nicht.
+
+Jeder Trigger hat seine eigene Session im Hintergrund (Tab mit ◷) und verwendet sie bei jedem Lauf wieder.
+Läuft der vorherige noch, wird der neue Lauf ausgelassen. Parameter und Sicherheitsabfrage werden beim
+Anlegen erledigt, danach fragt der Trigger nicht mehr. Zeitpläne laufen nur, solange creme offen ist. Nach
+dem Standby wird höchstens ein verpasster Lauf nachgeholt. Bei mehreren creme-Fenstern führt nur eines die
+Zeitpläne aus. Wer Ergebnisse als Meldung will: „Einstellungen: Benachrichtigungen“.
+
 ### Benachrichtigungen des Betriebssystems
 
 Standardmässig aus. Ctrl+P → „Einstellungen: Benachrichtigungen“ zeigt alle Aktionen nach Plugin
@@ -144,6 +162,7 @@ Alles liegt unter `%APPDATA%\creme`. Mit der Umgebungsvariable `CREME_HOME` läs
 |---|---|
 | `config.toml` | App-Konfiguration (Theme, Animationen, deaktivierte Plugins, Hotkeys) |
 | `settings.json` | Plugin-Einstellungen (verwaltet über Ctrl+E) |
+| `triggers.json` | Trigger (verwaltet im Tab „Trigger“) |
 | `plugins\` | eigene Plugins (`*.py` oder Paket-Ordner) samt Leitfaden `AGENTS.md`; Unterordner ohne `__init__.py` sind **Sammlungen** (z.B. je ein Git-Repo), deren Plugins ebenfalls geladen werden |
 | `logs\creme.log` | App-Log inkl. **jeder Ausgabezeile** jedes Befehls (rotierend) |
 | `logs\history.jsonl` | Verlauf aller Aufrufe mit Parametern, Status, Dauer und Ausgabe |

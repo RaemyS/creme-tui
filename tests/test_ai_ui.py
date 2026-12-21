@@ -300,6 +300,7 @@ async def test_ai_suggestion_prefills_dialog_and_never_runs_alone(make_app, conf
         app.action_ai_command("verdopple 21")
         await wait_until(pilot, lambda: isinstance(app.screen, ParamDialog), what="Dialog")
         dlg = app.screen
+        await wait_until(pilot, lambda: bool(dlg.query("#p-zahl")) and bool(dlg.query("#ok")), what="Felder")
         assert dlg.query_one("#p-zahl", Input).value == "21"
         assert str(dlg.query_one(".dialog-note").render()) == "✦ Vorschlag der KI: Rechnen. Bitte prüfen."
         assert str(dlg.query_one(".dialog-title").render()) == "◇ Demo · Zahl verdoppeln"

@@ -105,6 +105,8 @@ def make_app(monkeypatch, creme_home, sample_plugins):
     from creme.app import CremeApp
     from creme.config import Config
 
+    # Zeitplan nur auf Zuruf prüfen (app._check_schedule(now)), nie im Hintergrund dazwischen
+    monkeypatch.setattr(creme.app, "SCHEDULE_INTERVAL", 3600.0)
     monkeypatch.setattr(widgets, "datetime", _FrozenDateTime)
     monkeypatch.setattr(creme.app, "datetime", _FrozenDateTime)
     monkeypatch.setattr(widgets.random, "choice", lambda seq: seq[0])

@@ -18,6 +18,7 @@ from textual.message import Message
 from textual.widgets import DataTable, Markdown, Static, TabbedContent, TabPane
 
 from creme.api import Mascot
+from creme.ui.triggers import TriggerPanel
 from creme.ui.trophies import TrophyCase
 from creme.ui.widgets import CommandMenu, MascotView, OutputView, theme_style
 
@@ -38,6 +39,7 @@ class SessionView(Horizontal):
         self.busy = False
         self.worker = None
         self.closing = False
+        self.trigger_id: str | None = None  # Session gehört zu diesem Trigger (jeder Lauf hier)
         self.title = ""                  # zuletzt gestarteter Befehl
         self.status = "bereit"           # Statuszeile, wenn diese Session aktiv ist
         self.status_busy = False
@@ -55,6 +57,8 @@ class SessionView(Horizontal):
                     yield OutputView()
                 with TabPane("Verlauf", id="tab-history"):
                     yield DataTable(id="history", cursor_type="row", zebra_stripes=True)
+                with TabPane("Trigger", id="tab-triggers"):
+                    yield TriggerPanel()
                 with TabPane("Plugins", id="tab-plugins"):
                     yield Markdown(id="plugins-info")
                 with TabPane("Achievements", id="tab-trophies"):
@@ -146,10 +150,11 @@ class SessionBar(Horizontal):
         for pos, session in enumerate(self.sessions, 1):
             try:
                 tab = self.query_one(f"#session-tab-{session.number}", SessionTab)
+                label = tab.query_one(".session-label", Static)
             except Exception:  # noqa: BLE001 – Tab wird gerade aufgebaut
                 continue
             active = session.number == self.active
             tab.set_class(active, "-active")
             style = theme_style(self, "error" if session.outcome == "error" else
                                 "foreground" if active else "text-muted", bold=active)
-            tab.query_one(".session-label", Static).update(Text(session.label(pos, self.tick), style))
+            label.update(Text(session.label(pos, self.tick), style))

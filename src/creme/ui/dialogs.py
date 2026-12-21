@@ -82,12 +82,14 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
         prefill: dict[str, Any] | None = None,
         note: str | None = None,
         title: str | None = None,
+        submit_label: str = "Ausführen ⏎",
     ) -> None:
         super().__init__(classes="dialog-screen")
         self.command = command
         self.config = config
         self.prefill = prefill or {}  # vorgeschlagene Werte (z.B. von der KI), sichtbar und änderbar
         self.note = note
+        self.submit_label = submit_label
         self.title_text = title or command.title  # z.B. mit Plugin davor, wenn die KI vorschlägt
         if choices is None:
             choices, choice_errors = resolve_param_choices(command, config)
@@ -109,7 +111,7 @@ class ParamDialog(ModalScreen[dict[str, Any] | None]):
                 for p in self.command.params:
                     yield from self._field(p, self.prefill.get(p.name, p.default_value(self.config)))
             with Horizontal(classes="dialog-buttons"):
-                yield Button("Ausführen ⏎", variant="primary", id="ok")
+                yield Button(self.submit_label, variant="primary", id="ok")
                 yield Button("Abbrechen", id="cancel")
 
     def _field(self, p: Param, default: Any) -> ComposeResult:

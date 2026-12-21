@@ -30,6 +30,7 @@ src/creme/
                   (hinter ctx.ask_ai; settings.json, Schlüssel "creme.ai")
   notifications.py  Meldungen des Betriebssystems nach einem Lauf (Windows-Toast, notify-send),
                   Regeln je Befehl (settings.json, Schlüssel "creme.notifications"), Dialog: ui/notify.py
+  schedule.py     Trigger: Cron, triggers.json, Sperre für mehrere Fenster (UI: ui/triggers.py, Ablauf: app.py)
   testing.py      check_plugin / check_registry (Vertragsprüfung), run_command (Tests ohne UI)
   registry.py     Plugin-Erkennung: eingebaut, Entry-Points "creme.plugins", Benutzer-Ordner
   runner.py       Ausführung, Fehler-Abfang, Logging jeder Ausgabezeile, Verlauf
@@ -45,7 +46,7 @@ tests/            pytest-Suite inkl. UI-Pilot-Tests und SVG-Snapshots
 ```
 
 Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
-`config.toml`, `settings.json`, `state.json`, `achievements.json`, `plugins\`, `logs\creme.log`,
+`config.toml`, `settings.json`, `triggers.json`, `state.json`, `achievements.json`, `plugins\`, `logs\creme.log`,
 `logs\history.jsonl`.
 
 ## 3. Rahmenbedingungen für Plugins (MUSS)
@@ -79,6 +80,10 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    angezeigt (meist ausgeschaltet), dann normal weiterlaufen. Nur Neues melden, Mehreres in einer
    Meldung zusammenfassen und nicht melden, dass der Lauf fertig ist. In Tests stehen die Meldungen
    in `result.notifications` (`run_command(..., notifications=False)` = ausgeschaltet).
+   **Zeitpläne** gehören dem Kern: keine eigenen Timer oder Endlosschleifen, der Nutzer legt Trigger im Tab
+   „Trigger“ an. Jeder Befehl kann deshalb **unbeaufsichtigt** laufen: Parameter kommen dann aus dem Trigger,
+   fehlende aus `default`, `confirm` wurde schon beim Anlegen bestätigt. Wer Neues meldet, merkt sich
+   selbst, was schon gemeldet ist.
    **Coding-Agents** (Claude Code, Codex, OpenCode …) nur über `await ctx.launch_agent(agent_id, cwd,
    prompt=…, resume=…)` starten: neues Terminal, erste Nachricht inklusive (sonst Zwischenablage).
    Auswahl im Dialog mit `agent_param()`, Vorabprüfung mit `ctx.find_agent(agent_id)`. Terminal,
