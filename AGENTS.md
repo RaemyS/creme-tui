@@ -5,7 +5,7 @@ Funktions-Plugins und Themes. Lies sie vollständig, bevor du Code änderst.
 
 ## 1. Zweck & Prioritäten
 
-cremetui ist ein persönliches Terminal-UI für den täglichen Gebrauch (Python 3.11+, [Textual](https://textual.textualize.io/)).
+cremetui ist ein persönliches Terminal-UI für den täglichen Gebrauch (Python 3.11+, entwickelt mit 3.14, [Textual](https://textual.textualize.io/)).
 Sichtbar heisst die App überall **cremetui** (klein geschrieben). Technisch bleibt es bei `creme`: Befehl,
 Python-Paket, `creme.api`, IDs und Datenordner `%APPDATA%\creme`. Nicht umbenennen, daran hängen Plugins und Daten.
 Der **Kern ist nur die Basis**. Alle Funktionen kommen als **Plugins** dazu, Erscheinungsbilder als **Theme-Plugins**.

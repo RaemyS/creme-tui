@@ -14,8 +14,11 @@ uv run creme
 Systemweit als Befehl `creme` (editierbar, Änderungen am Code wirken sofort):
 
 ```powershell
-uv tool install --editable C:\Projects\tools\creme-tui
+uv tool install --editable C:\Projects\tools\creme-tui --python 3.14
 ```
+
+Nötig ist Python 3.11 oder neuer, empfohlen 3.14. Eine bestehende Installation wechselt mit demselben Befehl und
+`--force` (cremetui vorher beenden).
 
 ### Updates
 
@@ -30,7 +33,7 @@ Upstream-Branch). Haben sie neue Commits, heisst der Eintrag „Plugins aktualis
 wird übersprungen und gemeldet, die übrigen werden trotzdem aktualisiert. „Nach Updates prüfen“
 (System) listet alles einzeln auf, auch Repos ohne Upstream oder ohne Verbindung.
 Ändern sich die Abhängigkeiten (`pyproject.toml`, `uv.lock`), weist cremetui darauf hin, dass
-`uv tool install --editable . --force` nötig ist.
+`uv tool install --editable . --force --python 3.14` nötig ist.
 
 ### Sprache
 
