@@ -398,3 +398,22 @@ async def test_style_cache_follows_the_theme(make_app, monkeypatch):
         for _ in range(20):
             theme_style(app.screen, "accent")
         assert not calls
+
+
+async def test_plugins_tab_counts_singular_and_lists_no_config_toml(make_app):
+    """„1 Befehle“ hiess es früher, und eine config.toml gibt es seit 2.2 nicht mehr (nur noch einmalige Übernahme)."""
+    app = make_app()
+    async with app.run_test() as pilot:
+        app.query_one("#tabs").active = "tab-plugins"; await pilot.pause()
+        md = app.query_one("#plugins-info", Markdown).source
+        assert "1 Befehl," in md or "1 Befehl ·" in md  # demo hat genau einen Befehl
+        assert "1 Befehle" not in md and "config.toml" not in md
+        assert "Einstellungen: `" in md and "settings.json" in md
+
+
+async def test_plugin_header_detail_counts_singular(make_app):
+    app = make_app()
+    async with app.run_test() as pilot:
+        app.query_one("#commands").select_command("plugin:demo"); await pilot.pause()
+        text = str(app.query_one("#detail").render())
+        assert "1 Befehl" in text and "1 Befehle" not in text

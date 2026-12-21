@@ -89,7 +89,11 @@ class TriggerPanel(Vertical):
         hint = note or tr("Schedules run as long as cremetui is open.")
         self.query_one("#trigger-head", Static).update(Text.assemble((head, "bold"), "\n", (hint, "dim")))
         self.query_one("#trigger-new", Button).disabled = command_title is None
-        self.query_one("#trigger-all", Button).label = tr("Selected") if self.all_commands else tr("All")
+        toggle = self.query_one("#trigger-all", Button)
+        toggle.label = tr("Selected") if self.all_commands else tr("All")
+        # Button.label löst kein neues Layout aus: Mit width: auto bliebe der Knopf so breit wie die alte
+        # Beschriftung („Gewä“ statt „Gewählte“)
+        toggle.refresh(layout=True)
         for what in ("edit", "toggle", "run", "delete"):
             self.query_one(f"#trigger-{what}", Button).disabled = not triggers
 

@@ -144,7 +144,17 @@ def test_trigger_tab(snap_compare, make_app):
         pilot.app.query_one("#commands").select_command("demo.double")
         await pilot.pause()
         pilot.app.action_triggers()
+        # Unter Last ging das F verloren, bevor der Tab den Fokus hatte: auf Fokus und Ergebnis warten
+        from creme.ui.triggers import TriggerPanel
+        panel = pilot.app.query_one(TriggerPanel)
+        await wait_until(pilot, lambda: panel.has_focus_within, what="Fokus im Trigger-Tab")
         await pilot.press("f")
+        await wait_until(pilot, lambda: panel.all_commands and panel.query_one("#trigger-table").row_count == 3,
+                         what="alle Trigger angezeigt")
+        # Der Knopf wechselt die Beschriftung und wird erst einen Layout-Durchgang später breiter
+        button = panel.query_one("#trigger-all")
+        await wait_until(pilot, lambda: button.content_size.width >= len(str(button.label)),
+                         what="Knopf in voller Breite")
         await pilot.pause(0.3)
     assert snap_compare(_with_triggers(make_app()), terminal_size=(120, 40), run_before=run_before)
 

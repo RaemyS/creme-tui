@@ -690,9 +690,10 @@ class CremeApp(App[int]):
                     state = tr("[$warning]not set up yet[/]") if self.registry.needs_setup(p.id) else tr("set up")
                     extra = tr("  ·  Settings: {state} (Ctrl+E)", state=state)
                 detail.update(tr("[b $accent]{icon} {name}[/]  [$text-muted]v{version} · {source}[/]\n{description}\n"
-                                 "[$text-muted]{count} commands{extra}[/]",
+                                 "[$text-muted]{commands}{extra}[/]",
                                  icon=p.icon, name=p.name, version=p.version, source=loaded.source,
-                                 description=p.description, count=len(p.commands), extra=extra))
+                                 description=p.description,
+                                 commands=trn("{n} command", "{n} commands", len(p.commands)), extra=extra))
             return
         cmd = self.registry.commands.get(sel)
         if cmd:
@@ -1637,9 +1638,9 @@ class CremeApp(App[int]):
             p = loaded.plugin
             parts = []
             if p.commands:
-                parts.append(tr("{count} commands", count=len(p.commands)))
+                parts.append(trn("{n} command", "{n} commands", len(p.commands)))
             if p.themes:
-                parts.append(tr("{count} themes", count=len(p.themes)))
+                parts.append(trn("{n} theme", "{n} themes", len(p.themes)))
             if p.settings:
                 parts.append(tr("⚠ not set up yet (Ctrl+E)") if self.registry.needs_setup(p.id)
                              else tr("set up"))
@@ -1654,8 +1655,8 @@ class CremeApp(App[int]):
             md += ["", tr("_Details including traceback in creme.log._")]
         md += [
             "", tr("## Paths"), "",
-            tr("- Configuration: `{path}`", path=paths.config_file()),
-            tr("- Plugin settings: `{path}`", path=self.registry.store.path),
+            # Seit 2.2 stehen alle Einstellungen in settings.json, eine config.toml gibt es nicht mehr
+            tr("- Settings: `{path}`", path=self.registry.store.path),
             tr("- Triggers: `{path}`", path=self.triggers.path),
             tr("- Your own plugins: `{path}`", path=paths.user_plugin_dir()),
             tr("- Logs & history: `{path}`", path=paths.log_dir()),
