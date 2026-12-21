@@ -1,6 +1,6 @@
 [project]
 name = "creme-tui"
-version = "1.0.2"
+version = "1.0.3"
 description = "Persönliches, erweiterbares TUI mit Plugin- und Theme-System"
 requires-python = ">=3.11"
 dependencies = ["textual>=1.0"]
