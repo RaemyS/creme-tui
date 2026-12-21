@@ -36,7 +36,7 @@ plugin.targets = [('a', 'A'), ('b', 'B')]
 @plugin.command('danger', 'Gefährlich', 'Löscht angeblich etwas.', confirm='Wirklich löschen?')
 async def danger(ctx):
     plugin.runs.append('danger')
-@plugin.command('again', 'Neustart', 'Startet creme neu.')
+@plugin.command('again', 'Neustart', 'Startet cremetui neu.')
 async def again(ctx):
     plugin.runs.append('again')
     ctx.request_restart()
@@ -235,7 +235,7 @@ async def test_other_window_runs_the_schedule(trg_app):
         await app._check_schedule(NOW + timedelta(minutes=1))
         await idle(app, pilot)
         assert plug(app).runs == []
-        assert "anderes creme-Fenster" in str(app.query_one("#trigger-head").render())
+        assert "anderes cremetui-Fenster" in str(app.query_one("#trigger-head").render())
         other.release()
         await app._check_schedule(NOW + timedelta(minutes=2))  # übernimmt
         await wait_until(pilot, lambda: plug(app).runs == ["go"])
@@ -469,8 +469,8 @@ async def test_broken_file_is_reported_at_start(make_app, creme_home):
 
 
 def test_start_and_exit_have_no_next_run():
-    assert Trigger("a.b", kind=START).describe() == "Beim Starten von creme"
-    assert Trigger("a.b", kind=EXIT).describe() == "Beim Beenden von creme"
+    assert Trigger("a.b", kind=START).describe() == "Beim Starten von cremetui"
+    assert Trigger("a.b", kind=EXIT).describe() == "Beim Beenden von cremetui"
     assert Trigger("a.b", kind=EXIT).next_run(NOW) is None
 
 
@@ -515,7 +515,7 @@ async def test_columns_always_fit_the_text(trg_app):
         panel.action_show_all()  # direkt danach, ohne auf Textual zu warten
         table = app.query_one("#trigger-table")
         widths = [c.get_render_width(table) - 2 * table.cell_padding for c in table.ordered_columns]
-        assert widths[1] >= len("◇ Mit Parameter") and widths[2] >= len("Beim Beenden von creme")
+        assert widths[1] >= len("◇ Mit Parameter") and widths[2] >= len("Beim Beenden von cremetui")
 
 
 async def test_app_reports_trigger_events_to_achievements(trg_app):

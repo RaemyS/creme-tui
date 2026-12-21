@@ -7,7 +7,7 @@ Quellen (in dieser Reihenfolge):
                           dasselbe in Sammlungen: Unterordnern ohne ``__init__.py`` (z.B. je ein
                           eigenes Git-Repo), siehe :func:`creme.paths.plugin_collections`
 
-Ein fehlerhaftes Plugin wird übersprungen und protokolliert; creme startet trotzdem.
+Ein fehlerhaftes Plugin wird übersprungen und protokolliert; cremetui startet trotzdem.
 """
 
 from __future__ import annotations

@@ -106,3 +106,29 @@ def test_splash_has_no_textual_internal_clashes():
         inherited |= set(vars(base))
     own = [n for n, v in vars(BootScreen).items() if callable(v) and n.startswith("_") and not n.startswith("__")]
     assert not set(own) & inherited
+
+
+def test_logo_is_two_coloured_and_fits_80_columns():
+    from creme.ui.splash import LOGO, LOGO_WIDTH, TUI_COL
+    assert {len(row) for row in LOGO} == {LOGO_WIDTH} and LOGO_WIDTH <= 78
+    assert all(row[TUI_COL - 1] == " " for row in LOGO)  # Farbwechsel genau in der Lücke zwischen E und T
+
+
+async def test_tagline_and_bar_are_centred_below_logo(make_app):
+    from creme.ui.splash import LOGO_WIDTH, REVEAL, BootScreen
+    app = make_app()
+    async with app.run_test() as pilot:
+        screen = BootScreen(autoplay=False)
+        app.push_screen(screen); await pilot.pause()
+        lines = str(screen.logo_text(REVEAL + 1)).split("\n")
+        for line in (next(x for x in lines if "Toolset" in x), next(x for x in lines if "%" in x)):
+            left, right = len(line) - len(line.lstrip()), LOGO_WIDTH - len(line.rstrip())
+            assert abs(left - right) <= 1
+
+
+async def test_top_bar_shows_name_in_two_colours(make_app):
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        text = app.query_one("#logo").render()
+        assert str(text).strip().endswith("cremetui") and app.title == "cremetui"

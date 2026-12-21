@@ -14,7 +14,7 @@ from creme.logs import get_logger
 log = get_logger("config")
 
 TEMPLATE = """\
-# creme – Konfiguration
+# cremetui – Konfiguration
 # Änderungen werden beim nächsten Start übernommen.
 
 # Aktives Theme (siehe Befehl "Theme wechseln", Ctrl+T)
@@ -27,7 +27,7 @@ animations = true
 # splash = false
 
 # Beim Start im Hintergrund prüfen, ob origin/main neuer ist (nur bei Installation aus git).
-# Dann erscheint oben in der Befehlsliste „creme aktualisieren“.
+# Dann erscheint oben in der Befehlsliste „cremetui aktualisieren“.
 [update]
 check = true
 
@@ -39,7 +39,7 @@ disabled = []
 [hotkeys]
 # "obsidian.pull" = "f5"
 
-# Plugin-Einstellungen bitte über creme selbst setzen (Ctrl+E bzw. Erstkonfiguration).
+# Plugin-Einstellungen bitte über cremetui selbst setzen (Ctrl+E bzw. Erstkonfiguration).
 # Sie liegen in settings.json. Optional können hier Werte vorbelegt werden:
 # [plugins.obsidian]
 # repo_path = 'C:\\Projects\\git\\Obsidian\\Notes'

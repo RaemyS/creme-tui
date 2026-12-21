@@ -1,4 +1,4 @@
-"""Test-Werkzeuge für creme und Plugins.
+"""Test-Werkzeuge für cremetui und Plugins.
 
 * :func:`check_plugin` / :func:`check_registry` – Vertragsprüfung: erkennt Inkompatibilitäten
   zwischen Plugin und Kern-API (ungültige IDs, fehlende Beschreibungen, kaputte Defaults,

@@ -5,7 +5,7 @@ Die Regeln liegen in ``settings.json`` unter :data:`NOTIFY_ID`, gespeichert wird
 Standard abweicht: ``{"obsidian.pull": {"on": ["error"], "sticky": true}}``.
 
 * **Windows:** Toast über Windows PowerShell (nur 5.1 kennt die WinRT-Klassen). Damit als Absender
-  „creme“ statt „Windows PowerShell“ steht, wird unter ``HKCU\\Software\\Classes\\AppUserModelId``
+  „cremetui“ statt „Windows PowerShell“ steht, wird unter ``HKCU\\Software\\Classes\\AppUserModelId``
   ein Name eingetragen. Bleibende Meldungen nutzen das Szenario „reminder“.
 * **Linux:** ``notify-send`` (libnotify). Bleibend heisst dort Dringlichkeit „critical“, weil
   GNOME die Anzeigedauer ignoriert, kritische Meldungen aber bis zum Wegklicken stehen lässt.
@@ -35,7 +35,7 @@ TIMEOUT = 10.0
 SHORT_MS = 6000
 MAX_TEXT = 240
 
-APP_NAME = "creme"
+APP_NAME = "cremetui"
 WINDOWS_APP_ID = "creme.tui"
 # Immer registriert, falls der eigene Eintrag nicht geschrieben werden kann
 POWERSHELL_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
@@ -155,7 +155,7 @@ TOAST_SCRIPT = "; ".join([
 
 
 def _windows_app_id() -> str:
-    """Trägt den Absender „creme“ ein (nur für diesen Benutzer) und liefert seine ID."""
+    """Trägt den Absender „cremetui“ ein (nur für diesen Benutzer) und liefert seine ID."""
     try:
         import winreg
 
@@ -164,7 +164,7 @@ def _windows_app_id() -> str:
             winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, APP_NAME)
         return WINDOWS_APP_ID
     except (ImportError, OSError) as exc:
-        log.warning("Absender „creme“ nicht registriert: %s", exc)
+        log.warning("Absender „cremetui“ nicht registriert: %s", exc)
         return POWERSHELL_APP_ID
 
 

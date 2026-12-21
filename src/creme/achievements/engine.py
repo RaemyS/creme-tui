@@ -88,7 +88,7 @@ class Stats:
         return self.total.get(key, 0)
 
     def now(self, key: str) -> float:
-        """Zähler seit dem Start von creme."""
+        """Zähler seit dem Start von cremetui."""
         return self.session.get(key, 0)
 
     def seen(self, name: str) -> set[str]:

@@ -1,6 +1,6 @@
 """Werkstatt – neue Plugins und Themes vom Coding-Agent bauen oder ändern lassen.
 
-creme ändert dabei selbst keine Dateien: Es öffnet den gewählten Agent in einem neuen Terminal,
+cremetui ändert dabei selbst keine Dateien: Es öffnet den gewählten Agent in einem neuen Terminal,
 im richtigen Ordner und mit dem Wunsch samt Hinweis auf die Leitfäden als erster Nachricht.
 """
 
@@ -56,7 +56,7 @@ def scope_choices(_config: dict[str, Any]) -> list[tuple[str, str]]:
                for c in paths.plugin_collections(client_dir())]
     choices.append(("client", "Client · Hauptordner (ohne Sammlung)"))
     if paths.source_repo() is not None:
-        choices.append(("global", "Global (creme-Repo, für alle Clients)"))
+        choices.append(("global", "Global (cremetui-Repo, für alle Clients)"))
     return choices
 
 
@@ -133,23 +133,23 @@ def build_prompt(kind: Kind, wish: str, *, scope: Scope, folder: Path, repo: Pat
     wish = wish.strip()
     parts: list[str] = []
     if file is None:
-        parts.append(f"Erstelle ein neues creme-{noun}. Wunsch: {wish}")
+        parts.append(f"Erstelle ein neues cremetui-{noun}. Wunsch: {wish}")
     else:
-        parts.append(f"Ändere das bestehende creme-{noun} in {file}. Änderungswunsch: {wish}")
+        parts.append(f"Ändere das bestehende cremetui-{noun} in {file}. Änderungswunsch: {wish}")
 
     sections = "3, 5 und 6" if kind == "theme" else "3, 4 und 6"
     if scope == "global":
         assert repo is not None
-        where = ("Lege es als eingebautes Plugin im creme-Repo an (src/creme/plugins/<id>.py, die ID passend "
-                 "wählen)." if file is None else "Es ist ein eingebautes Plugin im creme-Repo.")
+        where = ("Lege es als eingebautes Plugin im cremetui-Repo an (src/creme/plugins/<id>.py, die ID passend "
+                 "wählen)." if file is None else "Es ist ein eingebautes Plugin im cremetui-Repo.")
         parts.append(f"{where} Lies zuerst AGENTS.md im Repo, verbindlich sind die Abschnitte {sections}, "
                      "dazu src/creme/plugins/AGENTS.md und die API in src/creme/api.py.")
     else:
         guide = client_dir() / "AGENTS.md"
         where = (f"Lege es nur für diesen Client an: als eigene Datei <id>.py in {folder} (die ID passend "
-                 "wählen), nicht im creme-Repo und nicht in anderen Ordnern daneben." if file is None
-                 else f"Es ist ein eigenes Plugin dieses Clients in {folder}; ändere nichts im creme-Repo.")
-        repo_hint = (f"AGENTS.md im creme-Repo {repo}" if repo is not None else "AGENTS.md im creme-Repo")
+                 "wählen), nicht im cremetui-Repo und nicht in anderen Ordnern daneben." if file is None
+                 else f"Es ist ein eigenes Plugin dieses Clients in {folder}; ändere nichts im cremetui-Repo.")
+        repo_hint = (f"AGENTS.md im cremetui-Repo {repo}" if repo is not None else "AGENTS.md im cremetui-Repo")
         parts.append(f"{where} Lies zuerst den Leitfaden {guide} sowie {repo_hint} (Abschnitte {sections}) "
                      "und die API in creme/api.py.")
 
@@ -203,8 +203,8 @@ async def _launch(ctx: CommandContext, kind: Kind, wish: str, scope: str, file: 
     repo = paths.source_repo()
     if scope == "global":
         if repo is None:
-            raise CommandError("creme-Repo nicht gefunden.",
-                               hint="creme läuft nicht aus einem git-Klon. Ein Ziel „Client“ wählen.")
+            raise CommandError("cremetui-Repo nicht gefunden.",
+                               hint="cremetui läuft nicht aus einem git-Klon. Ein Ziel „Client“ wählen.")
         folder, cwd, git = builtin_dir(repo), repo, False
     else:
         folder = client_target(scope)
@@ -220,7 +220,7 @@ async def _launch(ctx: CommandContext, kind: Kind, wish: str, scope: str, file: 
     prompt = build_prompt(kind, wish, scope="global" if scope == "global" else "client", folder=folder,
                           repo=repo, file=file, git=git)
     action = "erstellen" if file is None else "bearbeiten"
-    ctx.info(f"Ziel: {'creme-Repo ' + str(repo) if scope == 'global' else folder}"
+    ctx.info(f"Ziel: {'cremetui-Repo ' + str(repo) if scope == 'global' else folder}"
              + (" (Git-Repo: Der Agent fragt am Ende nach dem Push)" if git else ""))
     await ctx.launch_agent(agent.id, cwd, prompt=prompt, title=f"{NOUN[kind]} {action} · {agent.name}")
 
@@ -258,7 +258,7 @@ async def _edit(ctx: CommandContext, kind: Kind) -> None:
 
 
 SCOPE = Param("scope", "Ziel", "Client: ein Ordner (oft ein eigenes Git-Repo) unter den eigenen Plugins. "
-              "Global landet im creme-Repo und gilt nach einem Update für alle Clients.",
+              "Global landet im cremetui-Repo und gilt nach einem Update für alle Clients.",
               kind="choice", choices=scope_choices, default=default_scope)
 AGENT = agent_param(prompt=True)
 
@@ -274,8 +274,8 @@ def WISH(label: str, placeholder: str) -> Param:  # noqa: N802 – liest sich wi
 @plugin.command(
     "plugin-new", "Plugin erstellen",
     "Öffnet den Coding-Agent in einem neuen Terminal, mit deinem Wunsch und dem Hinweis auf die "
-    "Leitfäden als erster Nachricht. Der Agent legt das Plugin global im creme-Repo oder nur für diesen "
-    "Client an. creme selbst ändert keine Dateien.",
+    "Leitfäden als erster Nachricht. Der Agent legt das Plugin global im cremetui-Repo oder nur für diesen "
+    "Client an. cremetui selbst ändert keine Dateien.",
     aliases=["neues-plugin", "werkstatt"],
     params=[SCOPE, AGENT, WISH("Was soll das Plugin können?", "z.B. Docker-Container auflisten und neu starten")],
 )
@@ -286,7 +286,7 @@ async def plugin_new(ctx: CommandContext) -> None:
 @plugin.command(
     "plugin-edit", "Plugin bearbeiten",
     "Öffnet den Coding-Agent mit dem gewählten Plugin (eigenes oder eingebautes) und deinem "
-    "Änderungswunsch als erster Nachricht. creme selbst ändert keine Dateien.",
+    "Änderungswunsch als erster Nachricht. cremetui selbst ändert keine Dateien.",
     aliases=["plugin-aendern"],
     params=[Param("item", "Plugin", "Eigene Plugins (Client) stehen oben.", kind="choice",
                   choices=item_choices("plugin"), required=True),
@@ -299,8 +299,8 @@ async def plugin_edit(ctx: CommandContext) -> None:
 @plugin.command(
     "theme-new", "Theme erstellen",
     "Öffnet den Coding-Agent mit deinem Theme-Wunsch (Farben, Maskottchen, Stimmung) und den "
-    "Theme-Regeln als erster Nachricht. Global im creme-Repo oder nur für diesen Client. "
-    "creme selbst ändert keine Dateien.",
+    "Theme-Regeln als erster Nachricht. Global im cremetui-Repo oder nur für diesen Client. "
+    "cremetui selbst ändert keine Dateien.",
     aliases=["neues-theme"],
     params=[SCOPE, AGENT, WISH("Wie soll das Theme aussehen?", "z.B. Bergsee am Morgen, Maskottchen Steinbock")],
 )
@@ -311,7 +311,7 @@ async def theme_new(ctx: CommandContext) -> None:
 @plugin.command(
     "theme-edit", "Theme bearbeiten",
     "Öffnet den Coding-Agent mit dem gewählten Theme (eigenes oder eingebautes) und deinem "
-    "Änderungswunsch als erster Nachricht. creme selbst ändert keine Dateien.",
+    "Änderungswunsch als erster Nachricht. cremetui selbst ändert keine Dateien.",
     aliases=["theme-aendern"],
     params=[Param("item", "Theme", "Eigene Themes (Client) stehen oben.", kind="choice",
                   choices=item_choices("theme"), required=True),

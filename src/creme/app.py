@@ -1,4 +1,4 @@
-"""Die creme-Anwendung: Basis, auf die Plugins ihre Befehle und Themes stecken."""
+"""Die cremetui-Anwendung: Basis, auf die Plugins ihre Befehle und Themes stecken."""
 
 from __future__ import annotations
 
@@ -63,12 +63,12 @@ def _save_state(state: dict[str, Any]) -> None:
 
 
 async def _none() -> None:
-    """Platzhalter für asyncio.gather, wenn creme nicht aus einem git-Klon läuft."""
+    """Platzhalter für asyncio.gather, wenn cremetui nicht aus einem git-Klon läuft."""
     return None
 
 class CremeApp(App[int]):
     CSS_PATH = "app.tcss"
-    TITLE = "creme"
+    TITLE = "cremetui"
     COMMANDS = App.COMMANDS | {CommandsProvider, SettingsProvider, ThemesProvider, AiProvider}
     COMMAND_PALETTE_BINDING = "ctrl+p"
     BINDINGS = [
@@ -194,7 +194,7 @@ class CremeApp(App[int]):
         session.query_one(MascotView).display = self.size.height >= self.MASCOT_MIN_HEIGHT
         out = session.query_one(OutputView)
         if session.number == 1:
-            out.add_line(OutputLine("step", f"Willkommen bei creme {__version__}"))
+            out.add_line(OutputLine("step", f"Willkommen bei cremetui {__version__}"))
             out.add_line(OutputLine("info", "↑/↓ oder Klick: wählen · Enter oder ►: ausführen · Ctrl+P suchen · F1 Hilfe"))
         else:
             out.add_line(OutputLine("step", "Neue Session"))
@@ -265,7 +265,7 @@ class CremeApp(App[int]):
     def action_close_session(self, number: int | None = None) -> None:
         sessions = self.sessions()
         if len(sessions) < 2:
-            self.notify("Die letzte Session bleibt offen. Ctrl+Q beendet creme.", severity="warning")
+            self.notify("Die letzte Session bleibt offen. Ctrl+Q beendet cremetui.", severity="warning")
             return
         target = next((s for s in sessions if s.number == (number or self.session.number)), None)
         if target is not None:
@@ -370,7 +370,7 @@ class CremeApp(App[int]):
         self._tick_ai_status()
         self.set_interval(ai.AiClient.CHECK_INTERVAL, self._tick_ai_status)
         self.set_interval(SCHEDULE_INTERVAL, self._check_schedule)
-        log.info("creme %s gestartet (%d Plugins, %d Befehle)",
+        log.info("cremetui %s gestartet (%d Plugins, %d Befehle)",
                  __version__, len(self.registry.plugins), len(self.registry.commands))
         if self.config.splash:
             spec = self.registry.themes.get(self.theme)
@@ -461,7 +461,7 @@ class CremeApp(App[int]):
         yield SystemCommand("Achievements zurücksetzen", "Löscht alle erhaltenen Achievements und ihre "
                                                        "Zähler (mit Sicherheitsabfrage)",
                             self.action_reset_achievements)
-        yield SystemCommand("Trigger anzeigen", "Aktionen nach Zeitplan oder beim Starten/Beenden von creme "
+        yield SystemCommand("Trigger anzeigen", "Aktionen nach Zeitplan oder beim Starten/Beenden von cremetui "
                                                 "ausführen (Tab „Trigger“)", self.action_triggers)
         yield SystemCommand("Meldungen anzeigen", "Eingeschaltete Benachrichtigungen des Betriebssystems prüfen "
                                                   "(Tab „Meldungen“)", self.action_notifications)
@@ -478,15 +478,15 @@ class CremeApp(App[int]):
             yield SystemCommand("Session schliessen", "Schliesst die aktuelle Session (bricht einen "
                                                       "laufenden Befehl nach Rückfrage ab)",
                                 self.action_close_session)
-        yield SystemCommand("Beenden", "creme beenden (Ctrl+Q)", self.action_quit)
+        yield SystemCommand("Beenden", "cremetui beenden (Ctrl+Q)", self.action_quit)
 
     # ------------------------------------------------------------------ Update
 
     @work(exclusive=True, group="update", exit_on_error=False)
     async def _check_updates(self) -> None:
-        """Hintergrund-Prüfung von creme (origin/main) und den Git-Repos im Plugin-Ordner.
+        """Hintergrund-Prüfung von cremetui (origin/main) und den Git-Repos im Plugin-Ordner.
 
-        Gibt es Neues, erscheint „creme aktualisieren“ bzw. „Plugins aktualisieren“ zuoberst.
+        Gibt es Neues, erscheint „cremetui aktualisieren“ bzw. „Plugins aktualisieren“ zuoberst.
         """
         try:
             repo = updater.find_repo()
@@ -771,10 +771,10 @@ class CremeApp(App[int]):
                 await self._after_update()
             elif restarts and record.status == "ok":
                 if trigger is not None and trigger.kind != schedule.CRON:
-                    # sonst startete creme endlos neu (Start) bzw. liesse sich nicht beenden
+                    # sonst startete cremetui endlos neu (Start) bzw. liesse sich nicht beenden
                     self._ach("trigger.loop", source=trigger.kind)
                     out.add_line(OutputLine("warn", "Neustart ausgelassen: Der Trigger hängt selbst am "
-                                                    "Starten oder Beenden von creme."))
+                                                    "Starten oder Beenden von cremetui."))
                 else:
                     await self._restart(session)
         except Exception:  # noqa: BLE001 – UI-Ablauf darf die App nie beenden
@@ -861,7 +861,7 @@ class CremeApp(App[int]):
         saved = notifications.load_rules(store.get(notifications.NOTIFY_ID))
 
         async def test(sticky: bool) -> str | None:
-            return await asyncio.to_thread(notifications.try_send, "creme – Test",
+            return await asyncio.to_thread(notifications.try_send, "cremetui – Test",
                                            "So sehen Benachrichtigungen aus.", "ok", sticky)
 
         values = await self.push_screen_wait(NotifyDialog(
@@ -1017,9 +1017,9 @@ class CremeApp(App[int]):
             if kind is None or kind not in rule.on:
                 return
             loaded = self.registry.plugins.get(record.command_id.split(".")[0])
-            title, body = notifications.message_for(record, kind, loaded.plugin.name if loaded else "creme")
+            title, body = notifications.message_for(record, kind, loaded.plugin.name if loaded else "cremetui")
             # Direkt im Thread-Pool statt in einem Worker: So geht die Meldung auch dann noch hinaus,
-            # wenn creme gleich danach beendet wird (z.B. „creme neu starten“).
+            # wenn cremetui gleich danach beendet wird (z.B. „cremetui neu starten“).
             future = asyncio.get_running_loop().run_in_executor(
                 None, notifications.try_send, title, body, kind, rule.sticky)
             future.add_done_callback(lambda done: self._after_notify(done, rule.sticky))
@@ -1034,7 +1034,7 @@ class CremeApp(App[int]):
             rule = rules.get(cmd.full_id, notifications.OFF)
             if not rule.plugin:
                 return False
-            title, body = notifications.plugin_message(text, title, kind, cmd.plugin.name if cmd.plugin else "creme")
+            title, body = notifications.plugin_message(text, title, kind, cmd.plugin.name if cmd.plugin else "cremetui")
             error = await asyncio.to_thread(notifications.try_send, title, body,
                                             "ok" if kind == "info" else kind, rule.sticky)
             self._report_notification(error, rule.sticky)
@@ -1127,7 +1127,7 @@ class CremeApp(App[int]):
         """Trigger anzeigen (einer oder aller Sessions): Tab samt Beschriftung und ◷ in der Befehlsliste."""
         triggers = self.triggers.all()
         active = [t.command for t in triggers if t.enabled]
-        note = ("Zeitpläne führt gerade ein anderes creme-Fenster aus." if self._other_schedules else "")
+        note = ("Zeitpläne führt gerade ein anderes cremetui-Fenster aus." if self._other_schedules else "")
         for view in [session] if session else self.sessions():
             panel = view.query_one(TriggerPanel)
             menu = view.query_one(CommandMenu)
@@ -1312,7 +1312,7 @@ class CremeApp(App[int]):
         self._leave()
 
     def _leave(self, return_code: int = 0) -> None:
-        """creme beenden, vorher die Beenden-Trigger ausführen. Ein zweiter Aufruf beendet sofort."""
+        """cremetui beenden, vorher die Beenden-Trigger ausführen. Ein zweiter Aufruf beendet sofort."""
         if self._leaving:
             self._ach("quit.impatient")
             self.exit(return_code=return_code)
@@ -1328,7 +1328,7 @@ class CremeApp(App[int]):
     @work(group="trigger-exit", exit_on_error=False)
     async def _exit_flow(self, triggers: list[schedule.Trigger], return_code: int) -> None:
         try:
-            self.notify("Aktionen beim Beenden laufen noch. Ctrl+Q beendet sofort.", title="creme wird beendet",
+            self.notify("Aktionen beim Beenden laufen noch. Ctrl+Q beendet sofort.", title="cremetui wird beendet",
                         timeout=30)
             for trigger in triggers:  # nacheinander, damit man jeden Lauf sieht
                 worker = await self._fire(trigger, trigger.describe())
@@ -1742,7 +1742,7 @@ class CremeApp(App[int]):
     async def _ai_quip(self, record: RunRecord, session: SessionView, state: str) -> None:
         mascot = session.mascot
         try:
-            system = (f"{mascot.persona}\n\nDu bist das Maskottchen in creme, einem Terminal-UI. Antworte mit "
+            system = (f"{mascot.persona}\n\nDu bist das Maskottchen in cremetui, einem Terminal-UI. Antworte mit "
                       "genau einem kurzen Satz in deiner Rolle, ohne Markdown.")
             answer = await self.ai.ask(ai.mascot_prompt(state, record.title, record.message), system=system,
                                        action="mascot", timeout=15)

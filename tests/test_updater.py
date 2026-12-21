@@ -1,4 +1,4 @@
-"""Selbst-Update über git – nur mit temporären Repos, nie mit dem echten creme-Repo."""
+"""Selbst-Update über git – nur mit temporären Repos, nie mit dem echten cremetui-Repo."""
 
 import sys
 
@@ -26,7 +26,7 @@ def commit(repo, name, text, msg):
 
 @pytest.fixture
 def creme_repos(tmp_path):
-    """Remote (main) plus zwei Klone: 'installiert' (wie creme beim Nutzer) und 'dev' (anderer PC)."""
+    """Remote (main) plus zwei Klone: 'installiert' (wie cremetui beim Nutzer) und 'dev' (anderer PC)."""
     remote = tmp_path / "remote.git"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
     installed, dev = tmp_path / "installed", tmp_path / "dev"
@@ -369,8 +369,8 @@ def test_plugin_command_titles_and_status(tmp_path):
     upd = updater.PluginRepoUpdate("common", tmp_path, ["a", "b"])
     assert updater.make_command(None, [upd]).title == "Plugins aktualisieren"
     both = updater.make_command(updater.UpdateInfo(tmp_path, "main", ["c"]), [upd])
-    assert both.title == "creme und Plugins aktualisieren" and "common (2)" in both.description
-    assert updater.make_command(updater.UpdateInfo(tmp_path, "main", ["c"])).title == "creme aktualisieren"
+    assert both.title == "cremetui und Plugins aktualisieren" and "common (2)" in both.description
+    assert updater.make_command(updater.UpdateInfo(tmp_path, "main", ["c"])).title == "cremetui aktualisieren"
     status = updater.plugin_status(updater.UpdateStatus(), [upd], ["x"])
     assert status.plugins == {"common": ["a", "b"]} and status.plugin_problems == ["x"] and status.available
 
@@ -410,10 +410,10 @@ async def test_plugin_failure_does_not_block_creme_update(plugin_repos, creme_re
     folder, common, dev = plugin_repos
     installed, creme_dev = creme_repos
     publish(dev, ("theme.py", "x = 2\n", "remote"))
-    publish(creme_dev, ("a.txt", "a", "creme neu"))
+    publish(creme_dev, ("a.txt", "a", "cremetui neu"))
     updates, _ = await updater.check_plugins(folder)
     commit(common, "theme.py", "x = 3\n", "lokal")
-    cmd = updater.make_command(updater.UpdateInfo(installed, "main", ["creme neu"]), updates)
+    cmd = updater.make_command(updater.UpdateInfo(installed, "main", ["cremetui neu"]), updates)
     res = await run_command(cmd.plugin, "update")
     assert res.ok and (installed / "a.txt").exists() and res.has("warn", "common: git pull fehlgeschlagen")
 

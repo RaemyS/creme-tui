@@ -413,13 +413,13 @@ ach("willkommen", "Willkommen", "Schön, dass du da bist.",
 for n, rim, title, text, tip in (
         (10, "bronze", "Zündung", "Zehnmal gestartet.", "Ohne Start keine Landung."),
         (100, "silver", "Abheben", "Hundert Starts. Die Rampe glüht.", "Startet man oft genug, hebt man ab."),
-        (500, "gold", "Umlaufbahn", "Fünfhundert Starts. Du bist im Orbit.", "Irgendwann kreist man um creme.")):
+        (500, "gold", "Umlaufbahn", "Fünfhundert Starts. Du bist im Orbit.", "Irgendwann kreist man um cremetui.")):
     ach(f"starts_{n}", title, text, tip, ("medal", rim, "rocket"), total("app.start", n), on="app.start",
         kind="real")
 for n, rim, title, text, tip in (
         (7, "bronze", "Stammgast", "An sieben Tagen dabei gewesen.", "Komm doch öfter vorbei."),
         (30, "silver", "Inventar", "Dreissig Tage. Du gehörst zum Mobiliar.", "Wer bleibt, wird Teil der Einrichtung."),
-        (100, "gold", "Möbelstück", "Hundert Tage creme. Unverrückbar.", "Manche gehen nie wieder.")):
+        (100, "gold", "Möbelstück", "Hundert Tage cremetui. Unverrückbar.", "Manche gehen nie wieder.")):
     ach(f"tage_{n}", title, text, tip, ("medal", rim, "door"), seen("days", n), on="app.start", kind="real")
 for n, rim, title, text, tip in (
         (5, "bronze", "Gewohnheitstier", "Fünf Tage in Folge.", "Jeden Tag ein bisschen."),
@@ -433,7 +433,7 @@ ach("jahreszeiten", "Vier Jahreszeiten", "In allen Jahreszeiten dabei.",
 ach("alle_wochentage", "Montag bis Sonntag", "An jedem Wochentag einmal da.",
     "Jeder Tag hat einen Namen.", ("medal", "plain", "calendar"), seen("weekdays", 7), on="app.start",
     kind="real")
-ach("jubilaeum", "Jubiläum", "Ein Jahr mit creme. Kuchen!",
+ach("jubilaeum", "Jubiläum", "Ein Jahr mit cremetui. Kuchen!",
     "Die Erde dreht sich einmal um die Sonne.", ("medal", "gold", "cake"),
     lambda e, s: year_span(s) >= 365, on="app.start", kind="real")
 ach("neustart_fan", "Neustart-Fan", "Zehnmal an einem Tag gestartet. Ist alles okay?",
@@ -443,7 +443,7 @@ ach("kurzbesuch", "Kurzbesuch", "Kaum da, schon wieder weg.",
     "Nur mal kurz reingeschaut?", ("tile", "fun", "dash"),
     lambda e, s: since_start(e, s) < 10, on="app.quit")
 ach("prokrastination", "Prokrastination", "Fünf Minuten offen, nichts ausgeführt. Meisterhaft.",
-    "Man kann creme auch einfach anschauen.", ("tile", "fun", "sofa"),
+    "Man kann cremetui auch einfach anschauen.", ("tile", "fun", "sofa"),
     lambda e, s: since_start(e, s) >= 300 and s.now("run.end") == 0, on="app.quit")
 ach("dauerbrenner", "Dauerbrenner", "Acht Stunden am Stück offen.",
     "Ein ganzer Arbeitstag in einem Fenster.", ("medal", "bronze", "battery"),
@@ -693,7 +693,7 @@ ach("breitbild", "Breitbild", "Über 200 Spalten breit. Kino!",
     "Grösser ist manchmal besser.", ("tile", "fun", "wide"),
     lambda e, s: int(e.get("width") or 0) >= 200, on="resize")
 ach("briefschlitz", "Briefschlitz", "Das Fenster ist winzig. Siehst du überhaupt noch was?",
-    "Klein, kleiner, creme.", ("tile", "fun", "mailslot"),
+    "Klein, kleiner, cremetui.", ("tile", "fun", "mailslot"),
     lambda e, s: 0 < int(e.get("width") or 0) <= 70 or 0 < int(e.get("height") or 0) <= 18, on="resize")
 ach("ziehharmonika", "Ziehharmonika", "Zwanzigmal die Fenstergrösse in zehn Sekunden geändert.",
     "Auseinander, zusammen, auseinander …", ("tile", "fun", "accordion"), burst("resize", 20, 10),
@@ -701,7 +701,7 @@ ach("ziehharmonika", "Ziehharmonika", "Zwanzigmal die Fenstergrösse in zehn Sek
 
 # --------------------------------------------------------------------------- Plugins & Updates
 
-ach("frisch_gestrichen", "Frisch gestrichen", "creme aktualisiert. Riecht nach neu.",
+ach("frisch_gestrichen", "Frisch gestrichen", "cremetui aktualisiert. Riecht nach neu.",
     "Manchmal gibt es oben in der Liste etwas Neues.", ("medal", "plain", "arrow_up"),
     ok(lambda e: e.get("command") == "creme.update"), on="run.end", kind="real")
 ach("notizensammler", "Notizensammler", "Zehnmal Notes hochgeladen.",
@@ -733,7 +733,7 @@ ach("misstrauisch", "Misstrauisch", "Zehnmal selbst nach Updates gesucht.",
     "Vertrauen ist gut, Kontrolle ist besser.", ("tile", "fun", "telescope"),
     lambda e, s: s.count("cmd:system.updates") >= 10, on="run.end")
 ach("eigenbau", "Eigenbau", "Einen Befehl aus einem eigenen Plugin ausgeführt.",
-    "creme kann mehr, als es mitbringt.", ("medal", "plain", "hammer"),
+    "cremetui kann mehr, als es mitbringt.", ("medal", "plain", "hammer"),
     lambda e, s: str(e.get("plugin")) not in BUILTIN_PLUGINS and e.get("status") == "ok", on="run.end",
     kind="real")
 
@@ -748,7 +748,7 @@ def _rare_cron(e: AppEvent, _s: Stats) -> bool:
     return cron in ("@yearly", "@annually") or (len(parts) == 5 and "*" not in parts[2] + parts[3])
 
 
-ach("autopilot", "Autopilot", "Der erste Trigger. Ab jetzt arbeitet creme auch ohne dich.",
+ach("autopilot", "Autopilot", "Der erste Trigger. Ab jetzt arbeitet cremetui auch ohne dich.",
     "Man muss nicht alles selber drücken.", ("medal", "plain", "robot"), total("trigger.save", 1),
     on="trigger.save", kind="real")
 ach("heinzelmaennchen", "Heinzelmännchen", "25 Mal heimlich erledigt. Bloss nicht hinschauen!",
@@ -773,14 +773,14 @@ ach("stau", "Stau am Gotthard", "Der nächste Trigger kam, da war der letzte noc
 ach("letzte_worte", "Letzte Worte", "Schnell noch etwas erledigt, dann Licht aus.",
     "Beim Gehen fällt einem immer noch etwas ein.", ("tile", "fun", "candle"),
     where(source="exit", status="ok"), on="trigger.run")
-ach("ich_muss_los", "Ich muss los!", "creme wollte noch aufräumen. Du hattest es eiliger.",
+ach("ich_muss_los", "Ich muss los!", "cremetui wollte noch aufräumen. Du hattest es eiliger.",
     "Einmal Beenden ist höflich, zweimal ist deutlich.", ("tile", "fun", "door"), total("quit.impatient", 1),
     on="quit.impatient")
 ach("perpetuum_mobile", "Perpetuum mobile", "Beim Starten neu starten, beim Starten neu starten … Netter Versuch.",
     "Was passiert, wenn der Anfang wieder der Anfang ist?", ("shield", "secret", "infinity"),
     total("trigger.loop", 1), on="trigger.loop", secret=True)
-ach("ding_dong", "Ding, dong!", "Die erste Meldung ausserhalb von creme. Post ist da.",
-    "creme kann auch anklopfen.", ("medal", "plain", "bell"), total("notify.sent", 1), on="notify.sent",
+ach("ding_dong", "Ding, dong!", "Die erste Meldung ausserhalb von cremetui. Post ist da.",
+    "cremetui kann auch anklopfen.", ("medal", "plain", "bell"), total("notify.sent", 1), on="notify.sent",
     kind="real")
 ach("klebezettel", "Klebezettel", "Eine Meldung, die nicht weggeht, bis man sie abkratzt.",
     "Was klebt, wird nicht vergessen.", ("tile", "fun", "sticky_note"), where(sticky=True), on="notify.sent")

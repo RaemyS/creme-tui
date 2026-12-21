@@ -191,7 +191,7 @@ async def test_notification_is_sent_before_restart(make_app, monkeypatch):
         app.request_run("system.restart")
         await wait_until(pilot, lambda: app.return_code is not None)
         await wait_until(pilot, lambda: sent)
-    assert sent == ["✔ creme neu starten"]
+    assert sent == ["✔ cremetui neu starten"]
 
 
 async def test_failure_is_reported_once(sig_app, monkeypatch):

@@ -46,7 +46,7 @@ class TopBar(Horizontal):
         """Klick auf die KI-Anzeige – die App öffnet die KI-Einstellungen."""
 
     SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-    LOGO = "creme"
+    LOGO = ("creme", "tui")  # zweifarbig: Akzent- und Hauptfarbe
 
     def __init__(self, animations: bool = True) -> None:
         super().__init__(id="topbar")
@@ -112,7 +112,7 @@ class TopBar(Horizontal):
         self._tick += 1
         if self._shimmer >= 0:
             self._shimmer += 1
-            if self._shimmer > len(self.LOGO) + 2:
+            if self._shimmer > len("".join(self.LOGO)) + 2:
                 self._shimmer = -1
             self._render_logo()
         if self._busy:
@@ -120,10 +120,12 @@ class TopBar(Horizontal):
 
     def _render_logo(self) -> None:
         text = Text(" 🦥 ")
-        base = theme_style(self, "accent", bold=True)
-        glow = theme_style(self, "primary-lighten-2", bold=True)
-        for i, ch in enumerate(self.LOGO):
-            text.append(ch, glow if abs(i - self._shimmer + 1) <= 0 else base)
+        accent, primary = theme_style(self, "accent", bold=True), theme_style(self, "primary", bold=True)
+        glow = theme_style(self, "foreground", bold=True)
+        first, second = self.LOGO
+        for i, ch in enumerate(first + second):
+            base = accent if i < len(first) else primary
+            text.append(ch, glow if i == self._shimmer - 1 else base)
         self.query_one("#logo", Static).update(text)
 
     def _render_status(self) -> None:

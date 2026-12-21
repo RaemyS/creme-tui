@@ -10,7 +10,7 @@ RESTART_ENV = "CREME_RESTARTED"  # gesetzt in neu gestarteten Prozessen
 
 
 def relaunch() -> int:
-    """Startet creme in einem frischen Prozess neu (neuer Code nach einem Update).
+    """Startet cremetui in einem frischen Prozess neu (neuer Code nach einem Update).
 
     Neu gestartete Prozesse starten selbst nicht weiter, sondern melden den Wunsch über den
     Exit-Code an diesen Prozess zurück. So stapeln sich bei mehreren Updates keine Prozesse.
@@ -67,7 +67,7 @@ def main() -> int:
             return check()
         if sys.argv[1] in ("--version", "-V"):
             from creme import __version__
-            print(f"creme {__version__}")
+            print(f"cremetui {__version__}")
             return 0
         print("Verwendung: creme [check | --version]", file=sys.stderr)
         return 2
@@ -89,8 +89,8 @@ def main() -> int:
             return relaunch()
         return code
     except Exception:  # letzte Verteidigungslinie: nie ohne Log-Eintrag sterben
-        log.exception("Unbehandelter Fehler – creme wird beendet")
-        print(f"creme ist abgestürzt. Details: {paths.log_dir() / 'creme.log'}", file=sys.stderr)
+        log.exception("Unbehandelter Fehler – cremetui wird beendet")
+        print(f"cremetui ist abgestürzt. Details: {paths.log_dir() / 'creme.log'}", file=sys.stderr)
         return 1
 
 

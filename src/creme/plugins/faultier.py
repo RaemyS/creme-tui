@@ -1,4 +1,4 @@
-"""Faultier – Standard-Theme von creme (dunkel & hell) mit animiertem Pixel-Art-Maskottchen.
+"""Faultier – Standard-Theme von cremetui (dunkel & hell) mit animiertem Pixel-Art-Maskottchen.
 
 Das Faultier ist ein 24×22-Pixel-Sprite, gerendert mit Halbblock-Zeichen (2 Pixel pro Zelle,
 also 24×11 Zellen). Jeder Animations-Frame ist eine kleine Abwandlung des Grund-Sprites.

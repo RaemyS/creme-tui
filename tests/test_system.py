@@ -42,7 +42,7 @@ async def test_check_updates_lists_new_commits():
     assert res.has("out", "Änderung 0") and res.has("out", "Änderung 9") and not res.has("out", "Änderung 10")
     assert res.has("out", "2 weitere") and res.has("success", "Update verfügbar")
     one = await run_command(plugin, "updates", updates=UpdateStatus(commits=["Fix"]))
-    assert one.has("info", "creme: 1 neue Änderung")
+    assert one.has("info", "cremetui: 1 neue Änderung")
 
 
 async def test_check_updates_lists_plugin_repos_and_problems():
@@ -50,11 +50,11 @@ async def test_check_updates_lists_plugin_repos_and_problems():
     status = UpdateStatus(plugins={"common": ["Neues Theme"]}, plugin_problems=["personal: kein Upstream"])
     assert status.available
     res = await run_command(plugin, "updates", updates=status)
-    assert res.ok and res.has("out", "creme ist aktuell") and res.has("info", "Plugins „common“: 1 neue")
+    assert res.ok and res.has("out", "cremetui ist aktuell") and res.has("info", "Plugins „common“: 1 neue")
     assert res.has("out", "Neues Theme") and res.has("warn", "kein Upstream") and res.has("success", "Update")
     only_problem = UpdateStatus(reason="kein git-Klon.", plugin_problems=["common: nicht erreichbar"])
     res = await run_command(plugin, "updates", updates=only_problem)
-    assert res.ok and res.has("warn", "creme: nicht geprüft") and res.has("success", "siehe Hinweise")
+    assert res.ok and res.has("warn", "cremetui: nicht geprüft") and res.has("success", "siehe Hinweise")
 
 
 async def test_check_updates_not_possible():
@@ -150,7 +150,7 @@ async def test_troubleshoot_launches_agent_in_home(monkeypatch):
     prompt = launch.command[1]
     assert "Problem: Notes holen bricht ab" in prompt
     assert str(paths.log_dir() / "creme.log") in prompt and "Analysiere zuerst" in prompt
-    assert "creme-Quellcode" not in prompt
+    assert "cremetui-Quellcode" not in prompt
 
 
 async def test_troubleshoot_mentions_repo_and_uses_default_agent(monkeypatch, tmp_path):

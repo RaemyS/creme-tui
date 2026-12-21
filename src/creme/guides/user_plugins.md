@@ -1,7 +1,7 @@
-<!-- creme-guide v1 – wird von creme verwaltet und bei Updates ersetzt. Eigene Notizen in eine andere Datei. -->
-# Eigene creme-Plugins – Leitfaden für KI-Modelle
+<!-- creme-guide v1 – wird von cremetui verwaltet und bei Updates ersetzt. Eigene Notizen in eine andere Datei. -->
+# Eigene cremetui-Plugins – Leitfaden für KI-Modelle
 
-Dieser Ordner enthält **private Plugins** für creme. Jede `*.py`-Datei (oder jeder Ordner mit
+Dieser Ordner enthält **private Plugins** für cremetui. Jede `*.py`-Datei (oder jeder Ordner mit
 `__init__.py`) wird beim Start geladen. Dateien, die mit `_` oder `.` beginnen, werden ignoriert.
 
 **Sammlungen:** Jeder Unterordner *ohne* `__init__.py` ist eine Sammlung, typischerweise ein
@@ -10,11 +10,11 @@ Plugins werden genauso geladen, zusammen ergeben sie die eigenen Plugins. Ordner
 oder `__pycache__` sind nie Sammlungen. Ein neues Plugin gehört in genau eine Sammlung; Tests
 liegen in deren `tests\`. Plugin-IDs müssen über alle Sammlungen hinweg eindeutig sein.
 Ein neues Repo als Sammlung klonen: Ctrl+P → „Plugin-Repo hinzufügen“. Sammlungen mit Git-Repo
-prüft und aktualisiert die Update-Suche von creme mit (`git pull --ff-only`).
+prüft und aktualisiert die Update-Suche von cremetui mit (`git pull --ff-only`).
 
 ## Rahmenbedingungen
 
-- Die vollständigen Regeln stehen in `AGENTS.md` im creme-Repository (Abschnitte 3, 5 und 6).
+- Die vollständigen Regeln stehen in `AGENTS.md` im cremetui-Repository (Abschnitte 3, 5 und 6).
   Sie gelten hier genauso.
 - Das Plugin stellt `plugin = Plugin(...)` bereit und importiert **nur** aus `creme.api`
   (Themes zusätzlich `textual.theme.Theme`). Die API ist in `creme/api.py` dokumentiert.
@@ -23,10 +23,10 @@ prüft und aktualisiert die Update-Suche von creme mit (`git pull --ff-only`).
 - Ausgaben über `ctx.info/step/success/warn/error/out`, niemals `print()`.
 - Text in die Zwischenablage: `await ctx.copy_to_clipboard(text)` (gibt `False` zurück, wenn es
   nicht geht). In Tests mit `run_command` steht der Text in `result.clipboard`.
-- Nach einer neueren creme-Version fragen: `status = await ctx.check_for_updates()`
+- Nach einer neueren cremetui-Version fragen: `status = await ctx.check_for_updates()`
   (`status.checked`, `status.commits`, sonst `status.reason`/`status.hint`). Findet die App ein
-  Update, erscheint oben in der Liste „creme aktualisieren“.
-- Meldungen des Betriebssystems am Ende eines Laufs verschickt creme, der Nutzer stellt sie pro Befehl
+  Update, erscheint oben in der Liste „cremetui aktualisieren“.
+- Meldungen des Betriebssystems am Ende eines Laufs verschickt cremetui, der Nutzer stellt sie pro Befehl
   ein (Ctrl+P → „Einstellungen: Benachrichtigungen“). `ctx.warn` zählt als Warnung, `ctx.error` als Fehler.
 - Eigene Meldungen, z.B. für neue PRs: Befehl mit `@plugin.command(..., notifies="Neue PRs, bei denen du
   Reviewer bist")` anmelden und `await ctx.notify("#42 Login reparieren", "Neuer PR zum Review")` aufrufen.
@@ -34,7 +34,7 @@ prüft und aktualisiert die Update-Suche von creme mit (`git pull --ff-only`).
   `False`). Wichtiges zusätzlich über `ctx.out` ausgeben. In Tests: `result.notifications`.
 - Regelmässiges (z.B. „alle 30 Minuten prüfen“) nie selbst mit Timern oder Schleifen lösen: Der Befehl prüft
   einmal, den Zeitplan legt der Nutzer im Tab „Trigger“ an. Befehle müssen deshalb auch ohne Aufsicht laufen.
-- creme nach dem Befehl neu starten: `ctx.request_restart()` (nur bei Erfolg; in Tests `result.restart`).
+- cremetui nach dem Befehl neu starten: `ctx.request_restart()` (nur bei Erfolg; in Tests `result.restart`).
 - Coding-Agent starten: `await ctx.launch_agent(ctx.params.get("agent"), ordner, prompt="…")`
   mit `agent_param()` als Parameter (Import aus `creme.api`). Der Agent läuft in einem neuen
   Terminal; nimmt er keinen Prompt an, landet dieser in der Zwischenablage. Terminal und
@@ -108,4 +108,4 @@ async def greet(ctx: CommandContext) -> None:
    ```
 
    (`run_command` ist async; dank `--asyncio-mode=auto` laufen solche Tests ohne Decorator.)
-3. creme neu starten. Probleme erscheinen im Tab **Plugins**, Details stehen in `logs\creme.log`.
+3. cremetui neu starten. Probleme erscheinen im Tab **Plugins**, Details stehen in `logs\creme.log`.

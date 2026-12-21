@@ -1,4 +1,4 @@
-/* creme – Grundlayout. Farben kommen ausschliesslich aus Theme-Variablen,
+/* cremetui – Grundlayout. Farben kommen ausschliesslich aus Theme-Variablen,
    damit Theme-Plugins das komplette Erscheinungsbild steuern können. */
 
 Screen {

@@ -1,16 +1,18 @@
-# creme – Leitfaden für KI-Modelle (und Menschen)
+# cremetui – Leitfaden für KI-Modelle (und Menschen)
 
-Diese Datei ist **verbindlich** für jede Weiterentwicklung von creme, insbesondere für neue
+Diese Datei ist **verbindlich** für jede Weiterentwicklung von cremetui, insbesondere für neue
 Funktions-Plugins und Themes. Lies sie vollständig, bevor du Code änderst.
 
 ## 1. Zweck & Prioritäten
 
-creme ist ein persönliches Terminal-UI für den täglichen Gebrauch (Python 3.11+, [Textual](https://textual.textualize.io/)).
+cremetui ist ein persönliches Terminal-UI für den täglichen Gebrauch (Python 3.11+, [Textual](https://textual.textualize.io/)).
+Sichtbar heisst die App überall **cremetui** (klein geschrieben). Technisch bleibt es bei `creme`: Befehl,
+Python-Paket, `creme.api`, IDs und Datenordner `%APPDATA%\creme`. Nicht umbenennen, daran hängen Plugins und Daten.
 Der **Kern ist nur die Basis**. Alle Funktionen kommen als **Plugins** dazu, Erscheinungsbilder als **Theme-Plugins**.
 
 Bei Zielkonflikten gilt diese Reihenfolge:
 
-1. **Stabilität**: Ein Fehler in einem Plugin darf creme nie zum Absturz bringen.
+1. **Stabilität**: Ein Fehler in einem Plugin darf cremetui nie zum Absturz bringen.
 2. **Bedienbarkeit & Übersicht**: Jeder Befehl ist auffindbar, beschrieben und verständlich.
 3. **Optik & Animation**: Erwünscht, aber nie auf Kosten von 1. und 2.
 
@@ -67,9 +69,9 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    geht; dann weiterlaufen und höchstens warnen). In Tests landet der Text in `result.clipboard`,
    die echte Zwischenablage bleibt unberührt.
    **Selbst-Update prüfen** nur über `await ctx.check_for_updates()` (liefert `UpdateStatus`, wirft nie;
-   findet die App ein Update, erscheint „creme aktualisieren“ in der Liste). In Tests
+   findet die App ein Update, erscheint „cremetui aktualisieren“ in der Liste). In Tests
    `run_command(..., updates=UpdateStatus(...))`.
-   **creme neu starten** nur über `ctx.request_restart()` (wirkt nach erfolgreichem Befehl, fragt nach,
+   **cremetui neu starten** nur über `ctx.request_restart()` (wirkt nach erfolgreichem Befehl, fragt nach,
    wenn andere Sessions noch arbeiten). In Tests steht der Wunsch in `result.restart`.
    **Benachrichtigungen des Betriebssystems** stellt der Nutzer pro Befehl ein (Ctrl+P →
    „Einstellungen: Benachrichtigungen“, Standard: aus). Die Meldung am Ende eines Laufs verschickt
@@ -97,7 +99,7 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    HTTP-Aufrufe an Sprachmodelle. In Tests `run_command(..., ai="Antwort")`, Prompts in `result.ai_prompts`.
 6. **Destruktive Aktionen** (verwerfen, löschen, überschreiben) brauchen `confirm="…"` am Befehl.
 7. **Einstellungen:** Nutzerspezifische, dauerhafte Werte (Pfade, Dateilisten, Accounts) sind `Setting`s,
-   nie hartcodiert. Was für den ersten Lauf nötig ist, bekommt `required=True`. Dann zeigt creme
+   nie hartcodiert. Was für den ersten Lauf nötig ist, bekommt `required=True`. Dann zeigt cremetui
    beim ersten Aufruf automatisch die **Erstkonfiguration**, später ist alles über **Ctrl+E** änderbar.
    Werte über `ctx.config["key"]` lesen. Plugins schreiben Einstellungen **nie** selbst.
    Mit `validate=` prüfen und eine verständliche Meldung zurückgeben.
@@ -189,7 +191,7 @@ Themes sind Plugins. Vorlage: `plugins/faultier.py`.
   - Intervalle ≥ 0.2 s empfohlen (Minimum 0.05 s). Animationen sind dezent und lenken nicht ab.
     `animations = false` muss weiterhin eine ruhige Oberfläche ergeben.
   - Optional `persona="…"`: System-Prompt für Charakter und Ton der Figur (ein paar Sätze,
-    höchstens 2000 Zeichen). Nur damit erzeugt creme bei eingeschalteten KI-Funktionen nach einem
+    höchstens 2000 Zeichen). Nur damit erzeugt cremetui bei eingeschalteten KI-Funktionen nach einem
     Lauf passende Sprüche; die festen `quips` bleiben immer der Fallback. Vorlage: `faultier.py`.
   - `quips` mit kurzen, freundlichen Sprüchen pro Zustand. Soll ein bestimmter Frame immer
     denselben Text zeigen, `frame_quips={"idle": {3: "…"}}` verwenden. `creme check` prüft,
@@ -296,6 +298,22 @@ Ein bewusst unsinniges (und ab und zu ernstes) Abzeichen-System im Kern, kein Pl
   wird still weitergezählt. Ctrl+P → „Achievements zurücksetzen“ löscht alles (`engine.reset()`).
 - Eigene Python-Schnipsel ausserhalb von pytest, die eine Engine, Settings oder die App anfassen,
   nur mit gesetztem `CREME_HOME` ausführen – sonst landen Testdaten im echten `%APPDATA%\creme`.
+
+## 7b. Version erhöhen (nur Kern)
+
+Gilt für Arbeiten am **Kern**, nicht für Plugins und Themes (die haben ihre eigene `version`).
+
+1. **Abwägen**, ob sich eine neue Version lohnt, und wenn ja, welche:
+   - **Patch** (1.0.x): Fehlerbehebungen und kleine Korrekturen ohne neue Funktion.
+   - **Minor** (1.x.0): neue Funktionen, spürbar andere Bedienung, additive Erweiterungen von `creme.api`.
+   - **Major** (x.0.0): Brüche, z.B. bei `creme.api`, Einstellungen oder Daten, oder ein grosser Umbau.
+   - Keine neue Version: Änderungen ohne Wirkung für den Nutzer (Doku, Tests, interne Aufräumarbeiten).
+2. **Zuerst den Nutzer fragen**, ob in diesem Rutsch noch weitere Änderungen mitkommen, und dabei die
+   passende Stufe vorschlagen. Kommt noch mehr, mit dem Erhöhen warten.
+3. **Erst direkt vor dem finalen Push erhöhen**, einmal pro Rutsch und in einem eigenen Commit. Die Nummer steht an
+   drei Stellen: `src/creme/__init__.py`, `pyproject.toml` und `uv.lock` (Paket `creme-tui`).
+4. Ein Commit, der **nur die Version erhöht**, braucht keinen Testlauf (Ausnahme zu Abschnitt 6). Die
+   Änderungen davor müssen wie immer geprüft sein.
 
 ## 8. Befehle
 

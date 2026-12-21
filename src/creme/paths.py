@@ -72,7 +72,7 @@ def user_plugin_entries(folder: Path | None = None) -> list[tuple[Path | None, P
 
 
 def source_repo() -> Path | None:
-    """Repo-Wurzel, falls creme aus einem git-Klon läuft (src/creme/paths.py → ../..), sonst None."""
+    """Repo-Wurzel, falls cremetui aus einem git-Klon läuft (src/creme/paths.py → ../..), sonst None."""
     root = Path(__file__).resolve().parents[2]
     if (root / ".git").exists() and (root / "pyproject.toml").is_file():
         return root
@@ -91,10 +91,10 @@ def ensure_dirs() -> None:
 def install_user_guide() -> None:
     """Legt den KI-/Entwickler-Leitfaden (AGENTS.md) im Benutzer-Plugin-Ordner ab bzw. aktualisiert ihn.
 
-    Eine Datei ohne creme-Marker gilt als vom Nutzer erstellt und wird nie überschrieben. In
-    Sammlungen (Unterordnern) wird eine vorhandene, von creme verwaltete Kopie ebenfalls
+    Eine Datei ohne creme-guide-Marker gilt als vom Nutzer erstellt und wird nie überschrieben. In
+    Sammlungen (Unterordnern) wird eine vorhandene, von cremetui verwaltete Kopie ebenfalls
     aktualisiert, aber nie neu angelegt. Ausgenommen sind Sammlungen mit eigenem Git-Repo: Dort
-    pflegt das Repo die Datei, eine Änderung durch creme würde ``git pull`` im Update blockieren.
+    pflegt das Repo die Datei, eine Änderung durch cremetui würde ``git pull`` im Update blockieren.
     """
     from importlib.resources import files
 

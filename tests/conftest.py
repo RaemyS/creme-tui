@@ -116,7 +116,7 @@ def make_app(monkeypatch, creme_home, sample_plugins):
                                                             system=lambda: "Windows"))
 
     def _make(**config):
-        # Update-Prüfung aus: Tests fetchen nie das echte creme-Repo (gezielt: test_updater.py)
+        # Update-Prüfung aus: Tests fetchen nie das echte cremetui-Repo (gezielt: test_updater.py)
         app = CremeApp(config=Config({"animations": False, "update": {"check": False}, **config}))
         # Achievements deterministisch: feste Zeit (ein gewöhnlicher Mittwoch, kein Vollmond) und
         # „Willkommen“ schon erhalten – sonst stünde sein Toast in jedem Snapshot.

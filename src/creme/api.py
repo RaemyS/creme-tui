@@ -1,4 +1,4 @@
-"""Öffentliche Plugin-API von creme.
+"""Öffentliche Plugin-API von cremetui.
 
 Ein Plugin ist ein Python-Modul, das eine Variable ``plugin`` (eine :class:`Plugin`-Instanz)
 bereitstellt. Ein Plugin kann Befehle und/oder Themes beitragen::
@@ -300,7 +300,7 @@ class Mascot:
     # Pflicht für eingebaute Maskottchen (creme check meldet das Fehlen): seltener Spezialauftritt
     special: Special | None = None
     # additiv ergänzt, optional: System-Prompt für Charakter und Ton der Figur. Nur damit (und mit
-    # eingeschalteten KI-Funktionen) erzeugt creme nach einem Lauf passende Sprüche per KI; die
+    # eingeschalteten KI-Funktionen) erzeugt cremetui nach einem Lauf passende Sprüche per KI; die
     # festen ``quips`` bleiben immer der Fallback.
     persona: str | None = None
 
@@ -519,7 +519,7 @@ class UpdateStatus:
 
     ``reason`` ist gesetzt, wenn gar nicht geprüft werden konnte (z.B. kein git-Klon, anderer
     Branch, kein Netz), ``hint`` sagt dann, was zu tun ist. Sonst enthält ``commits`` die neuen
-    Änderungen (Betreffzeilen, neueste zuerst); leer heisst: creme ist aktuell.
+    Änderungen (Betreffzeilen, neueste zuerst); leer heisst: cremetui ist aktuell.
     """
 
     commits: list[str] = field(default_factory=list)
@@ -532,12 +532,12 @@ class UpdateStatus:
 
     @property
     def checked(self) -> bool:
-        """creme selbst konnte geprüft werden (Plugin-Repos: siehe ``plugin_problems``)."""
+        """cremetui selbst konnte geprüft werden (Plugin-Repos: siehe ``plugin_problems``)."""
         return not self.reason
 
     @property
     def available(self) -> bool:
-        """Ein Update ist da – für creme oder mindestens ein Plugin-Repo."""
+        """Ein Update ist da – für cremetui oder mindestens ein Plugin-Repo."""
         return bool(self.commits) or bool(self.plugins)
 
 
@@ -691,7 +691,7 @@ class CommandContext:
                      local_only: bool = False) -> AiAnswer:
         """Fragt das eingestellte Sprachmodell, **nur lesend** (additiv ergänzt, optional).
 
-        Liefert eine :class:`AiAnswer` mit reinem Text. creme führt nie etwas aus, was das Modell
+        Liefert eine :class:`AiAnswer` mit reinem Text. cremetui führt nie etwas aus, was das Modell
         antwortet, und das Plugin darf es auch nicht: Antwort anzeigen oder vom Nutzer bestätigen
         lassen, nie als Befehl, Pfad oder Argument verwenden. Für Arbeit, die Dateien ändert, einen
         Coding-Agent öffnen (``launch_agent``). ``local_only=True`` nutzt nur Backends auf diesem
@@ -703,7 +703,7 @@ class CommandContext:
         eine Attrappe, die Anfragen stehen in ``CommandResult.ai_prompts``.
         """
         if self._ai is None:
-            raise CommandError("KI ist hier nicht verfügbar.", hint="Nur in der laufenden creme-App möglich.")
+            raise CommandError("KI ist hier nicht verfügbar.", hint="Nur in der laufenden cremetui-App möglich.")
         self.step("KI fragen …")
         answer = await self._ai.ask(str(prompt), system=system, max_tokens=max_tokens, local_only=local_only)
         return answer
@@ -712,7 +712,7 @@ class CommandContext:
     def _launcher(self) -> AgentLauncher:
         if self._agents is None:
             raise CommandError("Coding-Agents lassen sich hier nicht starten.",
-                               hint="Nur in der laufenden creme-App möglich.")
+                               hint="Nur in der laufenden cremetui-App möglich.")
         return self._agents
 
     def find_agent(self, agent_id: str | None = None, *, resume: bool = False) -> AgentInfo:
@@ -737,7 +737,7 @@ class CommandContext:
         ``prompt`` ist die erste Nachricht an den Agent (Zeilenumbrüche werden zu Leerzeichen).
         Kann der Agent keine annehmen, landet sie in der Zwischenablage und es erscheint ein
         Hinweis. Terminal, Zusatzargumente und „Shell offen lassen“ kommen aus „Einstellungen:
-        Coding-Agents“. creme wartet nicht auf das Ende des Agents. Fehler (Agent oder Terminal
+        Coding-Agents“. cremetui wartet nicht auf das Ende des Agents. Fehler (Agent oder Terminal
         fehlt) als ``CommandError``. Unter ``creme.testing.run_command`` wird nichts gestartet:
         Die Aufrufe landen in ``CommandResult.launches``.
         """
@@ -764,15 +764,15 @@ class CommandContext:
 
     # ---- Selbst-Update
     async def check_for_updates(self) -> UpdateStatus:
-        """Fragt nach einer neueren creme-Version (additiv ergänzt, optional). Wirft nie.
+        """Fragt nach einer neueren cremetui-Version (additiv ergänzt, optional). Wirft nie.
 
         In der App: ``git fetch`` von origin/main. Ist ein Update da, erscheint zusätzlich oben in
-        der Befehlsliste „creme aktualisieren“. Geändert wird dabei noch nichts. Unter
+        der Befehlsliste „cremetui aktualisieren“. Geändert wird dabei noch nichts. Unter
         ``creme.testing.run_command`` liefert es den Wert des Parameters ``updates``.
         """
         if self._updates is None:
             return UpdateStatus(reason="Update-Prüfung ist hier nicht verfügbar.",
-                                hint="Nur in der laufenden creme-App möglich.")
+                                hint="Nur in der laufenden cremetui-App möglich.")
         try:
             return await self._updates()
         except Exception as exc:  # noqa: BLE001 – Update-Prüfung ist nie ein Grund für einen Absturz
@@ -780,15 +780,15 @@ class CommandContext:
 
     # ---- Neustart
     def request_restart(self) -> None:
-        """Bittet creme, nach diesem Befehl neu zu starten (additiv ergänzt, optional).
+        """Bittet cremetui, nach diesem Befehl neu zu starten (additiv ergänzt, optional).
 
         Der Befehl läuft normal zu Ende, neu gestartet wird erst danach und nur bei Erfolg. Laufen in
-        anderen Sessions noch Befehle, fragt creme vorher nach. Wirft ``CommandError``, wenn es keine
+        anderen Sessions noch Befehle, fragt cremetui vorher nach. Wirft ``CommandError``, wenn es keine
         laufende App gibt. Unter ``creme.testing.run_command`` steht der Wunsch in
         ``CommandResult.restart``.
         """
         if self._restart is None:
-            raise CommandError("Neustart ist hier nicht möglich.", hint="Nur in der laufenden creme-App möglich.")
+            raise CommandError("Neustart ist hier nicht möglich.", hint="Nur in der laufenden cremetui-App möglich.")
         self._restart()
 
     # ---- Benachrichtigung des Betriebssystems

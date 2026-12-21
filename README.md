@@ -1,4 +1,4 @@
-# creme 🦥
+# cremetui 🦥
 
 Persönliches, erweiterbares Terminal-UI. Der Kern ist nur die Basis. Funktionen und Themes kommen als **Plugins** dazu.
 
@@ -19,17 +19,17 @@ uv tool install --editable C:\Projects\tools\creme-tui
 
 ### Updates
 
-Läuft creme aus dem git-Klon (wie oben), prüft es beim Start im Hintergrund, ob `origin/main`
-neuer ist. Dann steht **„creme aktualisieren“** hervorgehoben zuoberst in der Befehlsliste. Der Befehl
+Läuft cremetui aus dem git-Klon (wie oben), prüft es beim Start im Hintergrund, ob `origin/main`
+neuer ist. Dann steht **„cremetui aktualisieren“** hervorgehoben zuoberst in der Befehlsliste. Der Befehl
 führt `git pull --ff-only` aus (bei lokalen Änderungen bricht er ab) und bietet danach einen Neustart an.
 Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.toml` mit `[update] check = false`.
 
 Ebenso geprüft werden die **Git-Repos im Plugin-Ordner** (jede Sammlung mit `.git`, gegen ihren
 Upstream-Branch). Haben sie neue Commits, heisst der Eintrag „Plugins aktualisieren“ bzw.
-„creme und Plugins aktualisieren“. Ein Plugin-Repo mit lokalen Änderungen oder abweichendem Stand
+„cremetui und Plugins aktualisieren“. Ein Plugin-Repo mit lokalen Änderungen oder abweichendem Stand
 wird übersprungen und gemeldet, die übrigen werden trotzdem aktualisiert. „Nach Updates prüfen“
 (System) listet alles einzeln auf, auch Repos ohne Upstream oder ohne Verbindung.
-Ändern sich die Abhängigkeiten (`pyproject.toml`, `uv.lock`), weist creme darauf hin, dass
+Ändern sich die Abhängigkeiten (`pyproject.toml`, `uv.lock`), weist cremetui darauf hin, dass
 `uv tool install --editable . --force` nötig ist.
 
 ## Bedienung
@@ -53,8 +53,8 @@ wird übersprungen und gemeldet, die übrigen werden trotzdem aktualisiert. „N
 
 | Plugin | Befehle |
 |---|---|
-| ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im creme-Repo oder in einer Sammlung dieses Clients. Ist die Sammlung ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
-| ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen, creme neu starten, Nach Updates prüfen (creme und Plugin-Repos), Plugin-Repo hinzufügen (klont ein Git-Repo als neue Sammlung) |
+| ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im cremetui-Repo oder in einer Sammlung dieses Clients. Ist die Sammlung ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
+| ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen, cremetui neu starten, Nach Updates prüfen (cremetui und Plugin-Repos), Plugin-Repo hinzufügen (klont ein Git-Repo als neue Sammlung) |
 | ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
 
 **Coding** (Repo wählen, IDE und Coding-Agent starten, Worktrees, F8), **Obsidian Notes**
@@ -68,7 +68,7 @@ wird hier nicht verraten.
 
 ### Achievements
 
-creme verteilt Achievements – meistens für Unsinn („Putzteufel“: eine leere Ausgabe leeren),
+cremetui verteilt Achievements – meistens für Unsinn („Putzteufel“: eine leere Ausgabe leeren),
 ab und zu für echte Erfolge („Glückssträhne“: zehn Erfolge in Folge). Jedes hat ein kleines
 Pixelbild. Der Tab **Achievements** zeigt die erhaltenen; mit **F** (oder Klick auf die Kopfzeile)
 erscheinen alle bzw. die noch offenen, mit einem vagen Tipp. Ausschalten lässt sich das unter
@@ -78,7 +78,7 @@ Ctrl+P → „Einstellungen: Darstellung“; gezählt wird dann still weiter. Ct
 ### Einstellungen & Erstkonfiguration
 
 Plugins deklarieren ihre Einstellungen selbst, z.B. den Repository-Pfad oder die Dateiliste für
-„Konflikte lösen“. Fehlen Pflichtangaben, öffnet creme beim **ersten Aufruf** automatisch die
+„Konflikte lösen“. Fehlen Pflichtangaben, öffnet cremetui beim **ersten Aufruf** automatisch die
 Erstkonfiguration. Danach lassen sich die Werte jederzeit mit **Ctrl+E** ändern. In der Palette
 (Ctrl+P) sind sie unter „Einstellungen: …“ zu finden.
 
@@ -94,8 +94,8 @@ Entf löschen, F alle Trigger zeigen. Möglich sind:
 
 - **Zeitplan**: Vorlagen (halbstündlich, stündlich, täglich, werktags …) oder ein eigener Cron-Ausdruck
   mit fünf Feldern, z.B. `*/30 8-17 * * 1-5`. Der Dialog zeigt die nächsten Läufe.
-- **Beim Starten von creme** (auch nach einem Neustart).
-- **Beim Beenden von creme**: creme wartet, bis die Aktion fertig ist; nochmals Ctrl+Q beendet sofort.
+- **Beim Starten von cremetui** (auch nach einem Neustart).
+- **Beim Beenden von cremetui**: cremetui wartet, bis die Aktion fertig ist; nochmals Ctrl+Q beendet sofort.
   Wird nur das Terminalfenster geschlossen, läuft sie nicht.
 
 Aktionen mit aktivem Trigger tragen links in der Liste ein ◷. Ist eine davon gewählt, zeigt auch der Tab
@@ -103,14 +103,14 @@ ihre Anzahl („Trigger ◷ 2“). Ausgeschaltete Trigger zählen nicht.
 
 Jeder Trigger hat seine eigene Session im Hintergrund (Tab mit ◷) und verwendet sie bei jedem Lauf wieder.
 Läuft der vorherige noch, wird der neue Lauf ausgelassen. Parameter und Sicherheitsabfrage werden beim
-Anlegen erledigt, danach fragt der Trigger nicht mehr. Zeitpläne laufen nur, solange creme offen ist. Nach
-dem Standby wird höchstens ein verpasster Lauf nachgeholt. Bei mehreren creme-Fenstern führt nur eines die
+Anlegen erledigt, danach fragt der Trigger nicht mehr. Zeitpläne laufen nur, solange cremetui offen ist. Nach
+dem Standby wird höchstens ein verpasster Lauf nachgeholt. Bei mehreren cremetui-Fenstern führt nur eines die
 Zeitpläne aus. Wer Ergebnisse als Meldung will: „Einstellungen: Benachrichtigungen“.
 
 ### Benachrichtigungen des Betriebssystems
 
 Standardmässig aus. Ctrl+P → „Einstellungen: Benachrichtigungen“ zeigt alle Aktionen nach Plugin
-gruppiert. Pro Aktion lässt sich wählen, ob creme bei **Erfolg**, **Warnungen**, **Fehlern** oder
+gruppiert. Pro Aktion lässt sich wählen, ob cremetui bei **Erfolg**, **Warnungen**, **Fehlern** oder
 allem eine Meldung des Betriebssystems schickt, und ob sie **kurz** erscheint oder **bleibend** ist,
 bis man sie wegklickt. „Warnungen“ heisst: erfolgreich, aber mit Warnungen in der Ausgabe.
 Abgebrochene Aktionen melden nichts. „Testen“ schickt eine Probemeldung.
@@ -127,7 +127,7 @@ gibt es die Spalte **Plugin**: ein Schalter pro Aktion für alle ihre eigenen Me
 standardmässig aus. Bleibt die Zelle leer, hat die Aktion keine. Was sie meldet, steht unter der
 Tabelle, sobald die Zeile markiert ist.
 
-Unter Windows sind das normale Toasts mit dem Absender „creme“ (dafür entsteht ein Eintrag unter
+Unter Windows sind das normale Toasts mit dem Absender „cremetui“ (dafür entsteht ein Eintrag unter
 `HKCU\Software\Classes\AppUserModelId\creme.tui`). Unter Linux braucht es `notify-send`
 (Paket `libnotify-bin` bzw. `libnotify`). „Bitte nicht stören“ kann Meldungen unterdrücken.
 
@@ -138,8 +138,8 @@ Backend) schaltet sie ein. Angebunden sind reine Text-Schnittstellen: **strata**
 **Ollama**, ein **eigener OpenAI-kompatibler Server** und die **Anthropic-API** (eigener API-Key).
 Die Reihenfolge ist die Fallback-Kette: Das erste erreichbare Backend antwortet, gewechselt wird
 nur bei technischen Fehlern. Funktionen unter „Nur lokale Backends“ fallen nie auf die Cloud zurück.
-Einmal pro Minute prüft creme von oben, welches Backend erreichbar ist. Wird ein höher eingestuftes
-erreichbar (z.B. strata gestartet), wechselt creme automatisch darauf, aber nie während einer Anfrage.
+Einmal pro Minute prüft cremetui von oben, welches Backend erreichbar ist. Wird ein höher eingestuftes
+erreichbar (z.B. strata gestartet), wechselt cremetui automatisch darauf, aber nie während einer Anfrage.
 Wechsel in beide Richtungen werden kurz gemeldet.
 Das Modell lässt sich pro Backend und pro Funktion festlegen.
 
@@ -183,12 +183,12 @@ Alles liegt unter `%APPDATA%\creme`. Mit der Umgebungsvariable `CREME_HOME` läs
 
 Die verbindlichen Regeln für neue Plugins und Themes stehen in **[AGENTS.md](AGENTS.md)**:
 Rahmenbedingungen, Vorgehen, Theme-Vorgaben und Definition of Done. KI-Coding-Tools lesen die
-Datei automatisch (Claude Code über `CLAUDE.md`). Für private Plugins legt creme einen
+Datei automatisch (Claude Code über `CLAUDE.md`). Für private Plugins legt cremetui einen
 Leitfaden in `%APPDATA%\creme\plugins\AGENTS.md` ab.
 
 ## Ein Plugin schreiben
 
-Datei `%APPDATA%\creme\plugins\hallo.py` anlegen und creme neu starten:
+Datei `%APPDATA%\creme\plugins\hallo.py` anlegen und cremetui neu starten:
 
 ```python
 from creme.api import Plugin, Param, Setting, CommandContext, CommandError

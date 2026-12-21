@@ -4,7 +4,7 @@ Ablauf (ca. 6 s, jede Taste oder ein Klick überspringt):
 
 1. **POST**: Zeilen wie beim BIOS- bzw. systemd-Start, mit den echten Plugins (`[  OK  ]`,
    `[ AUS  ]`, `[FEHLER]`).
-2. **Logo**: Das grosse creme-Logo baut sich spaltenweise auf, mit leuchtender Vorderkante,
+2. **Logo**: Das grosse cremetui-Logo baut sich spaltenweise auf, mit leuchtender Vorderkante,
    danach läuft ein Schimmer darüber. Darunter füllt sich der Ladebalken.
 3. **Ausblenden**: Alle Farben laufen in den Hintergrund aus, dann erscheint die Hauptansicht.
 
@@ -35,15 +35,16 @@ if TYPE_CHECKING:
 
 STEP = 0.04  # Sekunden pro Animationsschritt (25 Bilder/s)
 
-LOGO = [
-    " ██████ ██████  ███████ ███    ███ ███████",
-    "██      ██   ██ ██      ████  ████ ██     ",
-    "██      ██████  █████   ██ ████ ██ █████  ",
-    "██      ██   ██ ██      ██  ██  ██ ██     ",
-    " ██████ ██   ██ ███████ ██      ██ ███████",
+LOGO = [  # „creme“ in der Akzentfarbe, „tui“ (ab TUI_COL) in der Hauptfarbe
+    " ██████ ██████  ███████ ███    ███ ███████ ████████ ██    ██ ██",
+    "██      ██   ██ ██      ████  ████ ██         ██    ██    ██ ██",
+    "██      ██████  █████   ██ ████ ██ █████      ██    ██    ██ ██",
+    "██      ██   ██ ██      ██  ██  ██ ██         ██    ██    ██ ██",
+    " ██████ ██   ██ ███████ ██      ██ ███████    ██     ██████  ██",
 ]
+TUI_COL = 43
 LOGO_WIDTH = max(len(r) for r in LOGO)
-TAGLINE = "Werkzeugkasten fürs Terminal"
+TAGLINE = "Dein Toolset fürs Terminal"
 BAR_WIDTH = 40
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 STAGES = [  # (ab Fortschritt, Meldung)
@@ -70,7 +71,7 @@ class PostLine:
 def post_lines(registry: Registry | None, theme_label: str = "") -> list[PostLine]:
     """Zeilen des Startprotokolls aus den tatsächlich geladenen Plugins."""
     lines = [
-        PostLine("head", f"creme BIOS v{__version__}"),
+        PostLine("head", f"cremetui BIOS v{__version__}"),
         PostLine("info", f"Python {platform.python_version()} · {platform.system() or sys.platform}"),
         PostLine("info", "Kaffeemaschine", "vorgeheizt"),
         PostLine("info", "Plugins suchen …"),
@@ -88,7 +89,7 @@ def post_lines(registry: Registry | None, theme_label: str = "") -> list[PostLin
         lines += [PostLine("fail", err.source, err.message) for err in registry.errors]
     if theme_label:
         lines.append(PostLine("info", "Theme", theme_label))
-    lines.append(PostLine("start", "Starte creme …"))
+    lines.append(PostLine("start", "Starte cremetui …"))
     return lines
 
 
@@ -258,7 +259,7 @@ class BootScreen(Screen[None]):
                 if col > reveal_col or ch == " ":
                     text.append(" ")
                     continue
-                color = c["primary"].blend(c["accent"], (col + row * 2) / (LOGO_WIDTH + 8))
+                color = c["accent"] if col < TUI_COL else c["primary"]
                 if reveal_col - col < 2 and t < REVEAL:  # leuchtende Vorderkante
                     color = c["foreground"]
                 elif abs(col - row - shimmer) < 2.5:
@@ -266,16 +267,22 @@ class BootScreen(Screen[None]):
                 text.append(ch, Style(color=color.rich_color, bold=True))
             text.append("\n")
         text.append("\n")
+        # Feste Einzüge statt Zentrieren pro Zeile: So wandert beim Einblenden nichts
+        version = f"  v{__version__}"
+        bar_indent = " " * ((LOGO_WIDTH - BAR_WIDTH - 6) // 2)  # 6 = " 100 %"
+        text.append(" " * ((LOGO_WIDTH - len(TAGLINE + version)) // 2))
         tag_visible = int(len(TAGLINE) * min(max(t - REVEAL // 2, 0) / (REVEAL // 2), 1.0))
         text.append(TAGLINE[:tag_visible].ljust(len(TAGLINE)), Style(color=c["muted"].rich_color, italic=True))
-        text.append(f"  v{__version__}\n\n", Style(color=c["muted"].rich_color))
+        text.append(f"{version}\n\n", Style(color=c["muted"].rich_color))
         frac = min(max(t - REVEAL, 0) / LOAD, 1.0)
         done, rest = progress_bar(frac)
+        text.append(bar_indent)
         text.append(done, Style(color=c["primary"].rich_color))
         text.append(rest, Style(color=c["panel"].rich_color))
         text.append(f" {int(frac * 100):>3} %\n", Style(color=c["muted"].rich_color))
         spin = "✔" if frac >= 1.0 else SPINNER[t % len(SPINNER)]
         spin_color = c["success"] if frac >= 1.0 else c["accent"]
+        text.append(bar_indent)
         text.append(spin + " ", Style(color=spin_color.rich_color, bold=True))
         text.append(stage_text(frac).ljust(24), Style(color=c["foreground"].rich_color))
         return text

@@ -108,7 +108,7 @@ def test_user_guide_updated_in_collections_but_never_created(creme_home):
 
 
 def test_user_guide_left_alone_in_git_collections(creme_home):
-    """Eine Sammlung mit eigenem Git-Repo pflegt ihre AGENTS.md selbst. Würde creme sie
+    """Eine Sammlung mit eigenem Git-Repo pflegt ihre AGENTS.md selbst. Würde cremetui sie
     überschreiben, wäre das Repo „geändert“ und `git pull` im Plugin-Update bräche ab."""
     from creme import paths
     repo = creme_home / "plugins" / "common"

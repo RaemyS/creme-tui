@@ -201,7 +201,7 @@ async def test_broken_openai_answer_is_a_technical_error():
 
 @pytest.mark.parametrize("reply", [chat("   "), chat("<think>nur Gedanken, abgeschnitten")])
 async def test_empty_answer_does_not_fall_back(reply):
-    """Bug: Reasoning-Modell denkt alle Tokens auf → „leer“ galt als technischer Fehler, creme fiel
+    """Bug: Reasoning-Modell denkt alle Tokens auf → „leer“ galt als technischer Fehler, cremetui fiel
     auf die Cloud zurück und meldete danach ständig „KI wechselt auf strata“."""
     routes = {("POST", ":8080/v1/chat/completions"): reply,
               ("POST", "/v1/messages"): {"content": [{"type": "text", "text": "Cloud"}]}}

@@ -104,7 +104,7 @@ def header(engine: AchievementEngine) -> Content:
 
 
 EMPTY = {
-    "earned": "Noch keine Achievements. Einfach creme benutzen – manches passiert ganz von allein.\n"
+    "earned": "Noch keine Achievements. Einfach cremetui benutzen – manches passiert ganz von allein.\n"
               "F zeigt alle, die es zu holen gibt.",
     "open": "Alles erreicht. Wirklich alles. Respekt – oder Langeweile?",
     "all": "Keine Achievements vorhanden.",

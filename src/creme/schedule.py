@@ -1,11 +1,11 @@
-"""Trigger: Befehle nach Zeitplan (Cron) oder beim Starten/Beenden von creme ausführen.
+"""Trigger: Befehle nach Zeitplan (Cron) oder beim Starten/Beenden von cremetui ausführen.
 
 Reine Logik ohne UI. Die Oberfläche (Tab „Trigger“, Dialog) liegt in ``ui/triggers.py``, der Ablauf
 in ``app.py``. Grundsätze:
 
-* Zeitpläne laufen nur, solange creme offen ist. Verpasstes wird beim nächsten Start nicht nachgeholt.
+* Zeitpläne laufen nur, solange cremetui offen ist. Verpasstes wird beim nächsten Start nicht nachgeholt.
   War der Rechner im Standby, wird höchstens **ein** Lauf je Trigger nachgeholt.
-* Sind mehrere creme-Fenster offen, führt nur eines die Zeitpläne aus (:class:`InstanceLock`).
+* Sind mehrere cremetui-Fenster offen, führt nur eines die Zeitpläne aus (:class:`InstanceLock`).
 * Trigger liegen in ``triggers.json``, nicht in ``settings.json``: Jede Änderung liest die Datei zuerst
   neu. So überschreiben sich mehrere Fenster nicht, und Änderungen gelten sofort in allen.
 """
@@ -190,9 +190,9 @@ class Trigger:
 
     def describe(self) -> str:
         if self.kind == START:
-            return "Beim Starten von creme"
+            return "Beim Starten von cremetui"
         if self.kind == EXIT:
-            return "Beim Beenden von creme"
+            return "Beim Beenden von cremetui"
         return describe_cron(self.cron)
 
     def next_run(self, now: datetime) -> datetime | None:
@@ -300,7 +300,7 @@ def due(triggers: Iterable[Trigger], last: datetime, now: datetime) -> list[Trig
 
 
 class InstanceLock:
-    """Sperre über alle creme-Fenster desselben Benutzers. Das System gibt sie frei, wenn creme endet
+    """Sperre über alle cremetui-Fenster desselben Benutzers. Das System gibt sie frei, wenn cremetui endet
     (auch nach einem Absturz), danach übernimmt das nächste Fenster."""
 
     def __init__(self, path: Path | None = None) -> None:

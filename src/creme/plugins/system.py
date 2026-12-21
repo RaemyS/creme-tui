@@ -1,4 +1,4 @@
-"""System – Hilfsbefehle rund um creme selbst."""
+"""System – Hilfsbefehle rund um cremetui selbst."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from creme.api import CommandContext, CommandError, Param, Plugin, agent_param, 
 plugin = Plugin(
     id="system",
     name="System",
-    description="Konfiguration, Logs, Plugin-Ordner und Troubleshooting von creme.",
+    description="Konfiguration, Logs, Plugin-Ordner und Troubleshooting von cremetui.",
     icon="⚙",
     version="1.0.0",
 )
@@ -24,7 +24,7 @@ plugin = Plugin(
 async def open_config(ctx: CommandContext) -> None:
     file = paths.config_file()
     if not file.exists():
-        raise CommandError(f"Datei fehlt: {file}", hint="creme neu starten, dann wird sie angelegt.")
+        raise CommandError(f"Datei fehlt: {file}", hint="cremetui neu starten, dann wird sie angelegt.")
     editor = os.environ.get("EDITOR")
     try:
         if editor:
@@ -127,38 +127,38 @@ async def plugin_repo_add(ctx: CommandContext) -> None:
 
 @plugin.command(
     "restart",
-    "creme neu starten",
-    "Beendet creme und startet es im selben Terminal neu, z.B. nach Änderungen an Plugins oder "
+    "cremetui neu starten",
+    "Beendet cremetui und startet es im selben Terminal neu, z.B. nach Änderungen an Plugins oder "
     "config.toml. Offene Sessions und ihre Ausgaben werden geschlossen (der Verlauf bleibt). Läuft in "
-    "einer anderen Session noch ein Befehl, fragt creme vorher nach.",
+    "einer anderen Session noch ein Befehl, fragt cremetui vorher nach.",
     aliases=["restart", "neustart", "reload"],
 )
 async def restart(ctx: CommandContext) -> None:
     ctx.request_restart()
-    ctx.success("creme startet neu …")
+    ctx.success("cremetui startet neu …")
 
 
 @plugin.command(
     "updates",
     "Nach Updates prüfen",
-    "Fragt origin/main nach einer neueren creme-Version und die Git-Repos im Plugin-Ordner nach neuen "
+    "Fragt origin/main nach einer neueren cremetui-Version und die Git-Repos im Plugin-Ordner nach neuen "
     "Commits (git fetch, ändert noch nichts). Gibt es etwas, erscheint oben in der Befehlsliste "
-    "„creme aktualisieren“ bzw. „Plugins aktualisieren“.",
+    "„cremetui aktualisieren“ bzw. „Plugins aktualisieren“.",
     aliases=["check-update", "updates"],
 )
 async def check_updates(ctx: CommandContext) -> None:
-    ctx.step("Frage creme und die Plugin-Repos nach Neuerungen …")
+    ctx.step("Frage cremetui und die Plugin-Repos nach Neuerungen …")
     status = await ctx.check_for_updates()
     plugins = getattr(status, "plugins", {}) or {}
     problems = getattr(status, "plugin_problems", []) or []
     if not status.checked and not plugins and not problems:
         raise CommandError(f"Update-Prüfung nicht möglich: {status.reason}", hint=status.hint or None)
     if not status.checked:
-        ctx.warn(f"creme: nicht geprüft – {status.reason}")
+        ctx.warn(f"cremetui: nicht geprüft – {status.reason}")
     elif status.commits:
-        _list(ctx, "creme", status.commits)
+        _list(ctx, "cremetui", status.commits)
     else:
-        ctx.out("  creme ist aktuell.")
+        ctx.out("  cremetui ist aktuell.")
     for name, commits in plugins.items():
         _list(ctx, f"Plugins „{name}“", commits)
     for problem in problems:
@@ -179,7 +179,7 @@ def _list(ctx: CommandContext, what: str, commits: list[str]) -> None:
 
 
 def troubleshoot_prompt(problem: str, home: Path, repo: Path | None) -> str:
-    """Erste Nachricht an den Agent: Problem, wo creme seine Daten hat, und wie vorgehen."""
+    """Erste Nachricht an den Agent: Problem, wo cremetui seine Daten hat, und wie vorgehen."""
     logs = home / "logs"
     places = [
         f"Log: {logs / 'creme.log'} (jede Ausgabezeile, Fehler mit Traceback)",
@@ -189,9 +189,9 @@ def troubleshoot_prompt(problem: str, home: Path, repo: Path | None) -> str:
         f"Eigene Plugins: {home / 'plugins'} (Sammlungen in Unterordnern, oft je ein Git-Repo)",
     ]
     if repo is not None:
-        places.append(f"creme-Quellcode: {repo} (Leitfaden {repo / 'AGENTS.md'})")
+        places.append(f"cremetui-Quellcode: {repo} (Leitfaden {repo / 'AGENTS.md'})")
     return "\n".join([
-        "Hilf mir bei einem Problem mit creme, meinem Terminal-UI (Python, Textual).",
+        "Hilf mir bei einem Problem mit cremetui, meinem Terminal-UI (Python, Textual).",
         f"Problem: {problem}",
         "Wichtige Orte: " + "; ".join(places) + ".",
         "Analysiere zuerst: Lies die neuesten Einträge im Log und im Verlauf, prüfe die Einstellungen und "
@@ -206,9 +206,9 @@ def troubleshoot_prompt(problem: str, home: Path, repo: Path | None) -> str:
 @plugin.command(
     "troubleshoot",
     "Problem analysieren",
-    "Öffnet einen Coding-Agent in einem neuen Terminal im creme-Datenordner. Erste Nachricht: dein "
+    "Öffnet einen Coding-Agent in einem neuen Terminal im cremetui-Datenordner. Erste Nachricht: dein "
     "Problem samt Hinweis auf Log, Verlauf, Einstellungen und Code, mit dem Auftrag, zuerst nur zu "
-    "analysieren. creme selbst ändert nichts; der Agent fragt vor Änderungen nach.",
+    "analysieren. cremetui selbst ändert nichts; der Agent fragt vor Änderungen nach.",
     aliases=["troubleshooting", "debug", "fehler", "hilfe"],
     params=[
         agent_param(prompt=True),

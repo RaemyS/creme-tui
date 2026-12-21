@@ -84,7 +84,7 @@ VARIANT_CHOICES = [("both", "Hell und dunkel"), ("dark", "Nur dunkle Varianten")
 
 
 def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
-    """Pseudo-Plugin mit den Darstellungs-Einstellungen von creme (für den Einstellungs-Dialog).
+    """Pseudo-Plugin mit den Darstellungs-Einstellungen von cremetui (für den Einstellungs-Dialog).
 
     Wird nicht registriert – es nutzt nur dieselbe Einstellungs-Mechanik wie Plugins.
     """
@@ -94,7 +94,7 @@ def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
     return Plugin(
         APPEARANCE_ID,
         "Darstellung",
-        "Theme-Auswahl und Anzeige von creme.",
+        "Theme-Auswahl und Anzeige von cremetui.",
         icon="◐",
         settings=[
             Setting("random_theme", "Zufälliges Theme bei jedem Start",

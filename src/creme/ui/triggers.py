@@ -84,7 +84,7 @@ class TriggerPanel(Vertical):
             head = f"Trigger für „{command_title}“ ({len(triggers)} von insgesamt {total})"
         else:
             head = f"Links eine Aktion wählen, um Trigger anzulegen (insgesamt {total})"
-        hint = note or "Zeitpläne laufen, solange creme offen ist."
+        hint = note or "Zeitpläne laufen, solange cremetui offen ist."
         self.query_one("#trigger-head", Static).update(Text.assemble((head, "bold"), "\n", (hint, "dim")))
         self.query_one("#trigger-new", Button).disabled = command_title is None
         self.query_one("#trigger-all", Button).label = "Gewählte" if self.all_commands else "Alle"
@@ -139,8 +139,8 @@ class TriggerDialog(ModalScreen[Trigger | None]):
         # (Wert, Text): Wert ist ein Cron-Ausdruck, START, EXIT oder CUSTOM
         self.options = [(cron, label) for label, cron in PRESETS] + [
             (self.CUSTOM, "Eigener Zeitplan (Cron)"),
-            (START, "Beim Starten von creme"),
-            (EXIT, "Beim Beenden von creme"),
+            (START, "Beim Starten von cremetui"),
+            (EXIT, "Beim Beenden von cremetui"),
         ]
 
     def _option_for(self, kind: str, cron: str) -> str:
@@ -189,9 +189,9 @@ class TriggerDialog(ModalScreen[Trigger | None]):
         try:
             trigger = self._current()
             if trigger.kind == START:
-                text = "Läuft jedes Mal, wenn creme gestartet ist (auch nach einem Neustart)."
+                text = "Läuft jedes Mal, wenn cremetui gestartet ist (auch nach einem Neustart)."
             elif trigger.kind == EXIT:
-                text = ("creme wartet mit dem Beenden, bis die Aktion fertig ist. Nochmals Ctrl+Q beendet "
+                text = ("cremetui wartet mit dem Beenden, bis die Aktion fertig ist. Nochmals Ctrl+Q beendet "
                         "sofort. Wird nur das Terminalfenster geschlossen, läuft sie nicht.")
             else:
                 cron, when, runs = Cron.parse(trigger.cron), self.now(), []

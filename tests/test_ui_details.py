@@ -68,7 +68,7 @@ async def test_settings_without_settings_plugin(make_app):
 def test_cli_version_and_usage(monkeypatch, capsys):
     from creme.__main__ import main
     monkeypatch.setattr(sys, "argv", ["creme", "--version"])
-    assert main() == 0 and "creme" in capsys.readouterr().out
+    assert main() == 0 and "cremetui 1." in capsys.readouterr().out
     monkeypatch.setattr(sys, "argv", ["creme", "quatsch"])
     assert main() == 2
 

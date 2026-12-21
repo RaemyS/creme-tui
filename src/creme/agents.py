@@ -2,7 +2,7 @@
 
 Plugins nutzen das nur über die öffentliche API: ``creme.api.installed_agents()``,
 ``creme.api.agent_param()``, ``ctx.find_agent()`` und ``ctx.launch_agent()``.
-Agents brauchen ein interaktives Terminal. Sie laufen deshalb nicht in creme, sondern in einem
+Agents brauchen ein interaktives Terminal. Sie laufen deshalb nicht in cremetui, sondern in einem
 neuen Tab bzw. Fenster (Windows Terminal, tmux oder ein Linux-Terminal).
 
 Die gemeinsamen Einstellungen (Standard-Agent, Terminal, Shell offen lassen, Zusatzargumente)
@@ -175,7 +175,7 @@ def build_launch(
 
 
 def popen(args: list[str], options: dict[str, Any]) -> None:
-    """Startet ein Programm losgelöst von creme (kein Warten, keine Ausgabe)."""
+    """Startet ein Programm losgelöst von cremetui (kein Warten, keine Ausgabe)."""
     try:
         subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, **options)

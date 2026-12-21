@@ -1,6 +1,6 @@
 """Werkstatt-Plugin: Prompt, Zielordner, Plugin/Theme-Erkennung und Start des Agents.
 
-Agents werden nie gestartet (``run_command`` → ``result.launches``). Das creme-Repo ist ein
+Agents werden nie gestartet (``run_command`` → ``result.launches``). Das cremetui-Repo ist ein
 temporärer Ordner (``paths.source_repo`` ersetzt), eigene Plugins liegen im temporären CREME_HOME.
 """
 
@@ -19,7 +19,7 @@ PLUGIN_SRC = '@plugin.command("go", "Los", "…")\n'
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    """Falsches creme-Repo mit zwei eingebauten Plugins."""
+    """Falsches cremetui-Repo mit zwei eingebauten Plugins."""
     root = tmp_path / "creme-repo"
     (root / ".git").mkdir(parents=True)
     builtin = werkstatt.builtin_dir(root)
@@ -75,7 +75,7 @@ def test_choices(repo, client):
     assert labels == ["Client · fs24", "Client · common · notes", "Global · system"]
     assert werkstatt.scope_choices({}) == [("client:common", "Client · common (Git-Repo)"),
                                            ("client", "Client · Hauptordner (ohne Sammlung)"),
-                                           ("global", "Global (creme-Repo, für alle Clients)")]
+                                           ("global", "Global (cremetui-Repo, für alle Clients)")]
     assert werkstatt.default_scope({}) == "client:common"
 
 
@@ -99,7 +99,7 @@ def test_prompt_new_plugin_global(tmp_path):
     repo = tmp_path / "r"
     text = build_prompt("plugin", " Docker neu starten ", scope="global", folder=werkstatt.builtin_dir(repo),
                         repo=repo)
-    assert text.startswith("Erstelle ein neues creme-Plugin. Wunsch: Docker neu starten")
+    assert text.startswith("Erstelle ein neues cremetui-Plugin. Wunsch: Docker neu starten")
     assert "AGENTS.md im Repo" in text and "3, 4 und 6" in text
     assert "uv run pytest --cov" in text and "BUILTIN" in text
     assert "pushen" not in text and "Snapshot" not in text
@@ -108,7 +108,7 @@ def test_prompt_new_plugin_global(tmp_path):
 def test_prompt_new_theme_client_with_git(tmp_path):
     repo, folder = tmp_path / "r", tmp_path / "plugins"
     text = build_prompt("theme", "Bergsee", scope="client", folder=folder, repo=repo, git=True)
-    assert "creme-Theme" in text and str(paths.user_plugin_dir() / "AGENTS.md") in text and "3, 5 und 6" in text
+    assert "cremetui-Theme" in text and str(paths.user_plugin_dir() / "AGENTS.md") in text and "3, 5 und 6" in text
     assert str(werkstatt.builtin_dir(repo) / "faultier.py") not in text  # Ordner + Dateinamen
     assert str(werkstatt.builtin_dir(repo)) in text and "faultier.py" in text
     assert "4,5:1" in text and "Achievement-Sprüche" in text
@@ -119,11 +119,11 @@ def test_prompt_new_theme_client_with_git(tmp_path):
 def test_prompt_edit(tmp_path):
     file = tmp_path / "faultier.py"
     text = build_prompt("theme", "wärmer", scope="global", folder=tmp_path, repo=tmp_path, file=file)
-    assert text.startswith(f"Ändere das bestehende creme-Theme in {file}. Änderungswunsch: wärmer")
+    assert text.startswith(f"Ändere das bestehende cremetui-Theme in {file}. Änderungswunsch: wärmer")
     assert "nicht umbenennen" in text and "Snapshot" in text and "BUILTIN" not in text
     text = build_prompt("plugin", "x", scope="client", folder=tmp_path, repo=None, file=file)
-    assert "ändere nichts im creme-Repo" in text and "creme check keine Probleme" in text
-    assert "AGENTS.md im creme-Repo (" in text and "src/creme/plugins" in text.replace("\\", "/")
+    assert "ändere nichts im cremetui-Repo" in text and "creme check keine Probleme" in text
+    assert "AGENTS.md im cremetui-Repo (" in text and "src/creme/plugins" in text.replace("\\", "/")
 
 
 # --------------------------------------------------------------------------- Befehle
@@ -144,7 +144,7 @@ async def test_new_in_collection_with_git_asks_for_push(repo, client):
     assert result.ok and result.has("info", "Git-Repo")
     launch = result.launches[0]
     assert launch.cwd == client / "common"
-    assert "pushen" in launch.command[1] and "creme-Theme" in launch.command[1]
+    assert "pushen" in launch.command[1] and "cremetui-Theme" in launch.command[1]
     assert str(client / "AGENTS.md") in launch.command[1]  # Leitfaden im Hauptordner
 
 
@@ -156,7 +156,7 @@ async def test_collection_must_exist(repo, client):
 async def test_new_global_runs_in_repo(repo, client):
     result = await run("plugin-new", {"scope": "global", "wish": "x"})
     assert result.ok and result.launches[0].cwd == repo
-    assert result.has("info", f"creme-Repo {repo}")
+    assert result.has("info", f"cremetui-Repo {repo}")
 
 
 async def test_new_creates_missing_client_folder(repo, creme_home):
@@ -201,7 +201,7 @@ async def test_errors(repo, client, monkeypatch):
     assert "Kein Coding-Agent" in result.message
     monkeypatch.setattr(werkstatt.paths, "source_repo", lambda: None)
     result = await run("plugin-new", {"scope": "global", "wish": "x"})
-    assert "creme-Repo nicht gefunden" in result.message
+    assert "cremetui-Repo nicht gefunden" in result.message
 
 
 async def test_client_folder_not_creatable(repo, creme_home, monkeypatch):
