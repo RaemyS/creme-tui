@@ -289,6 +289,7 @@ async def test_second_quit_does_not_wait(trg_app):
         await wait_until(pilot, lambda: plug(app).runs == ["slow"])
         await pilot.press("ctrl+q")
         await wait_until(pilot, lambda: app.return_code == 0)
+    assert app.trophies.is_unlocked("ich_muss_los")
 
 
 async def test_cancelled_exit_trigger_still_quits(trg_app):
@@ -515,3 +516,22 @@ async def test_columns_always_fit_the_text(trg_app):
         table = app.query_one("#trigger-table")
         widths = [c.get_render_width(table) - 2 * table.cell_padding for c in table.ordered_columns]
         assert widths[1] >= len("◇ Mit Parameter") and widths[2] >= len("Beim Beenden von creme")
+
+
+async def test_app_reports_trigger_events_to_achievements(trg_app):
+    own, slow = Trigger("trg.go", cron="0 8 * * *"), Trigger("trg.slow", cron="0 8 * * *")
+    app = trg_app(own, slow, Trigger("trg.again", kind=START), Trigger("trg.go", kind=EXIT))
+    async with app.run_test(size=(120, 44)) as pilot:
+        await wait_until(pilot, lambda: app.trophies.is_unlocked("perpetuum_mobile"))
+        await idle(app, pilot)
+        await app._fire(own, "Test")
+        await idle(app, pilot)
+        await app._fire(slow, "Test")
+        await app._fire(slow, "Test")
+        await wait_until(pilot, lambda: app.trophies.is_unlocked("stau"))
+        plug(app).release = True
+        await idle(app, pilot)
+        assert not app.trophies.is_unlocked("erster_schritt")  # nichts davon selbst gestartet
+        app.request_run("trg.again")
+        await wait_until(pilot, lambda: app.return_code == RESTART_CODE)
+    assert app.trophies.is_unlocked("it_support") and app.trophies.is_unlocked("letzte_worte")

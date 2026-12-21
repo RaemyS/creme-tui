@@ -195,6 +195,10 @@ def track(stats: Stats, event: AppEvent) -> None:
         stats.put("start_hours", at.hour)
     elif kind == "run.end":
         _track_run(stats, event)
+    elif kind == "trigger.run":
+        # bewusst getrennt von run.*: Automatik zählt nicht als eigene Leistung
+        if event.get("source") != "hand":
+            stats.add(f"trigger.{event.get('status')}")
     elif kind == "theme.change":
         stats.put("themes", event.get("theme"))
         stats.put("families", event.get("family"))

@@ -46,8 +46,8 @@ def fail(bus, command="obsidian.status", duration=1.0, **extra):
 # --------------------------------------------------------------------------- Umfang & Redundanz
 
 
-def test_up_to_200_achievements_with_a_healthy_mix():
-    assert 150 <= len(CATALOG) <= 200
+def test_up_to_220_achievements_with_a_healthy_mix():
+    assert 150 <= len(CATALOG) <= 220
     kinds = [a.kind for a in CATALOG]
     assert kinds.count("real") >= 50 and kinds.count("fun") >= 50
     assert 5 <= sum(a.secret for a in CATALOG) <= 25
@@ -261,3 +261,47 @@ def test_track_keeps_only_bounded_sequences():
         track(stats, AppEvent.make("run.end", T, status="ok", command=f"c{i}"))
     assert len(stats.info["keys_seq"]) <= 12 and len(stats.info["cmd_seq"]) <= 12
     assert len(stats.recent["key"]) <= Stats.RECENT
+
+
+# --------------------------------------------------------------------------- Trigger, Meldungen, Neustart, KI
+
+
+@pytest.mark.parametrize("event, data, expected", [
+    ("trigger.save", {"source": "cron", "cron": "*/30 * * * *", "custom": False}, {"autopilot"}),
+    ("trigger.save", {"source": "cron", "cron": "* * * * *", "custom": True},
+     {"autopilot", "cronjuwelen", "sind_wir_schon_da"}),
+    ("trigger.save", {"source": "cron", "cron": "0 0 29 2 *", "custom": True},
+     {"autopilot", "cronjuwelen", "alle_jubeljahre"}),
+    ("trigger.save", {"source": "cron", "cron": "@yearly", "custom": True},
+     {"autopilot", "cronjuwelen", "alle_jubeljahre"}),
+    ("trigger.save", {"source": "exit", "cron": "", "custom": False}, {"autopilot"}),
+    ("trigger.run", {"source": "exit", "status": "ok"}, {"letzte_worte"}),
+    ("trigger.run", {"source": "exit", "status": "error"}, set()),
+    ("trigger.skip", {}, {"stau"}),
+    ("trigger.loop", {"source": "start"}, {"perpetuum_mobile"}),
+    ("quit.impatient", {}, {"ich_muss_los"}),
+    ("notify.sent", {"sticky": False}, {"ding_dong"}),
+    ("notify.sent", {"sticky": True}, {"ding_dong", "klebezettel"}),
+    ("notify.save", {"everything": False}, set()),
+    ("notify.save", {"everything": True}, {"dauerbeschallung"}),
+    ("app.restart", {}, {"it_support"}),
+    ("ai.answer", {"action": "explain"}, {"orakel"}),
+])
+def test_automation_achievements(event, data, expected):
+    engine, bus = make()
+    bus.emit(event, **data)
+    assert set(engine.unlocked) - {"blitzsammler"} == expected  # drei auf einmal: Blitzsammler kommt dazu
+
+
+def test_scheduled_runs_do_not_count_as_own_work():
+    clock = Clock(T.replace(hour=3))
+    engine, bus = make(clock)
+    for _ in range(24):
+        bus.emit("trigger.run", source="cron", command="a.b", status="ok", duration=0.01, lines=0, background=True)
+        clock.tick(60)
+    for _ in range(5):  # von Hand ausgelöst oder gescheitert: zählt nicht als Automatik-Erfolg
+        bus.emit("trigger.run", source="hand", command="a.b", status="ok")
+        bus.emit("trigger.run", source="cron", command="a.b", status="error")
+    assert set(engine.unlocked) == {"schlafwandler"}  # keine „Nachteule“, kein „Papagei“, …
+    bus.emit("trigger.run", source="cron", command="a.b", status="ok")
+    assert engine.is_unlocked("heinzelmaennchen") and not engine.is_unlocked("erster_schritt")

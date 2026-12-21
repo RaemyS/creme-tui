@@ -637,7 +637,7 @@ ach("detektiv", "Detektiv", "Einen fehlgeschlagenen Lauf nochmals angeschaut.",
     "Wer Fehler versteht, macht sie seltener.", ("medal", "plain", "magnifier"), where(status="error"),
     on="history.view", kind="real")
 ach("tab_tourist", "Tab-Tourist", "Hundertmal die Tabs gewechselt.",
-    "Ausgabe, Verlauf, Plugins, Achievements – und wieder von vorn.", ("tile", "fun", "tabs"),
+    "Ausgabe, Verlauf, Trigger, Plugins, Achievements – und wieder von vorn.", ("tile", "fun", "tabs"),
     total("tab.switch", 100), on="tab.switch")
 ach("plugin_tourist", "Plugin-Tourist", "Fünfmal im Tab „Plugins“ vorbeigeschaut.",
     "Was steckt eigentlich alles drin?", ("tile", "fun", "puzzle"),
@@ -736,3 +736,59 @@ ach("eigenbau", "Eigenbau", "Einen Befehl aus einem eigenen Plugin ausgeführt."
     "creme kann mehr, als es mitbringt.", ("medal", "plain", "hammer"),
     lambda e, s: str(e.get("plugin")) not in BUILTIN_PLUGINS and e.get("status") == "ok", on="run.end",
     kind="real")
+
+
+# --------------------------------------------------------------------------- Trigger, Meldungen, Neustart, KI
+
+
+def _rare_cron(e: AppEvent, _s: Stats) -> bool:
+    """Tag und Monat festgelegt: läuft nur an ganz wenigen Tagen im Jahr."""
+    cron = str(e.get("cron") or "")
+    parts = cron.split()
+    return cron in ("@yearly", "@annually") or (len(parts) == 5 and "*" not in parts[2] + parts[3])
+
+
+ach("autopilot", "Autopilot", "Der erste Trigger. Ab jetzt arbeitet creme auch ohne dich.",
+    "Man muss nicht alles selber drücken.", ("medal", "plain", "robot"), total("trigger.save", 1),
+    on="trigger.save", kind="real")
+ach("heinzelmaennchen", "Heinzelmännchen", "25 Mal heimlich erledigt. Bloss nicht hinschauen!",
+    "Wer erledigt das eigentlich alles, wenn niemand schaut?", ("medal", "bronze", "robot"),
+    total("trigger.ok", 25), on="trigger.run", kind="real")
+ach("weltherrschaft", "Weltherrschaft", "Tausend automatische Läufe. Sie brauchen dich nicht mehr.",
+    "Erst übernehmen sie die kleinen Aufgaben …", ("medal", "gold", "robot"), total("trigger.ok", 1000),
+    on="trigger.run", kind="real")
+ach("cronjuwelen", "Cronjuwelen", "Einen eigenen Cron-Ausdruck geschliffen. Fünf Felder, reinstes Karat.",
+    "Die Vorlagen sind nur Modeschmuck.", ("medal", "plain", "crown"), where(custom=True), on="trigger.save",
+    kind="real")
+ach("sind_wir_schon_da", "Sind wir schon da?", "Ein Trigger, jede Minute. Sind wir jetzt da? Und jetzt?",
+    "Auf langen Autofahrten fragt jemand immer dasselbe.", ("tile", "fun", "metronome"),
+    lambda e, s: e.get("cron") in ("* * * * *", "*/1 * * * *"), on="trigger.save")
+ach("alle_jubeljahre", "Alle Jubeljahre", "Dieser Trigger läuft so selten, dass ihn bis dahin alle vergessen haben.",
+    "Manche Termine sind sehr, sehr weit weg.", ("tile", "fun", "calendar"), _rare_cron, on="trigger.save")
+ach("schlafwandler", "Schlafwandler", "Mitten in der Nacht lief etwas. Du warst es nicht.",
+    "Nachts, wenn alles schläft, tippt trotzdem jemand.", ("tile", "fun", "bed"),
+    lambda e, s: e.get("source") == "cron" and 1 <= e.at.hour < 5, on="trigger.run")
+ach("stau", "Stau am Gotthard", "Der nächste Trigger kam, da war der letzte noch nicht durch.",
+    "Wer zu dicht auffährt, steht.", ("tile", "fun", "cone"), total("trigger.skip", 1), on="trigger.skip")
+ach("letzte_worte", "Letzte Worte", "Schnell noch etwas erledigt, dann Licht aus.",
+    "Beim Gehen fällt einem immer noch etwas ein.", ("tile", "fun", "candle"),
+    where(source="exit", status="ok"), on="trigger.run")
+ach("ich_muss_los", "Ich muss los!", "creme wollte noch aufräumen. Du hattest es eiliger.",
+    "Einmal Beenden ist höflich, zweimal ist deutlich.", ("tile", "fun", "door"), total("quit.impatient", 1),
+    on="quit.impatient")
+ach("perpetuum_mobile", "Perpetuum mobile", "Beim Starten neu starten, beim Starten neu starten … Netter Versuch.",
+    "Was passiert, wenn der Anfang wieder der Anfang ist?", ("shield", "secret", "infinity"),
+    total("trigger.loop", 1), on="trigger.loop", secret=True)
+ach("ding_dong", "Ding, dong!", "Die erste Meldung ausserhalb von creme. Post ist da.",
+    "creme kann auch anklopfen.", ("medal", "plain", "bell"), total("notify.sent", 1), on="notify.sent",
+    kind="real")
+ach("klebezettel", "Klebezettel", "Eine Meldung, die nicht weggeht, bis man sie abkratzt.",
+    "Was klebt, wird nicht vergessen.", ("tile", "fun", "sticky_note"), where(sticky=True), on="notify.sent")
+ach("dauerbeschallung", "Dauerbeschallung", "Jede Aktion meldet einfach alles. Viel Spass mit den Nachbarn.",
+    "Mehr Häkchen passen nicht in die Tabelle.", ("tile", "fun", "megaphone"), where(everything=True),
+    on="notify.save")
+ach("it_support", "IT-Support", "Haben Sie es schon mit Aus- und Einschalten versucht? Ja.",
+    "Die erste Frage jeder Hotline.", ("tile", "fun", "headset"), total("app.restart", 1), on="app.restart")
+ach("orakel", "Das Orakel spricht", "Die KI hat geantwortet. Ob es stimmt, ist eine andere Frage.",
+    "Frag jemanden, der auf alles eine Antwort hat.", ("tile", "fun", "crystal_ball"), total("ai.answer", 1),
+    on="ai.answer")

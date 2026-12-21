@@ -165,6 +165,7 @@ async def test_explain_last_error(make_app, configure):
         assert model == "gross" and "Zahl verdoppeln (demo.double)" in prompt and "[error] kaputt" in prompt
         assert app.query_one(TopBar).ai_text == "✦ strata · gross (lokal)"
         assert not app.session.busy
+        assert app.trophies.is_unlocked("orakel")
 
 
 async def test_explain_reports_unreachable_backend(make_app, configure):

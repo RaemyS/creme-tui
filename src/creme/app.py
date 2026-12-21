@@ -43,6 +43,7 @@ ACHIEVEMENT_SEVERITY = "achievement"  # Textual macht daraus die CSS-Klasse „-
 TOAST_FRAME_INTERVAL = 0.2  # ≥ 0.2 s: dezent (AGENTS.md), eine Runde = 0.8 s
 STATUS_LABEL = {"ok": "✔ ok", "error": "✖ Fehler", "cancelled": "■ abgebrochen", "running": "… läuft"}
 STATE_FILE = "state.json"
+BY_HAND = "Von Hand ausgelöst"  # Trigger über „Jetzt“ gestartet
 SCHEDULE_INTERVAL = 5.0  # Sekunden: so genau starten Zeitpläne
 
 
@@ -543,6 +544,7 @@ class CremeApp(App[int]):
             self._set_status(session, "Neustart abgebrochen")
             return
         log.info("Neustart auf Wunsch")
+        self._ach("app.restart")
         self._leave(updater.RESTART_CODE)
 
     # ------------------------------------------------------------------ Auswahl & Details
@@ -743,8 +745,9 @@ class CremeApp(App[int]):
                 out.add_line(OutputLine("info", f"◷ Trigger: {note}"))
             mascot.set_state("working")
             status(f"{cmd.title} läuft …  (Esc bricht ab)", busy=True)
-            self._ach("run.start", command=cmd.full_id, plugin=cmd.plugin.id, params=len(params),
-                      busy=lambda: sum(1 for s in self.sessions() if s.busy))
+            if trigger is None:
+                self._ach("run.start", command=cmd.full_id, plugin=cmd.plugin.id, params=len(params),
+                          busy=lambda: sum(1 for s in self.sessions() if s.busy))
             self._q(SessionBar).relabel()
 
             restarts: list[bool] = []  # Wunsch über ctx.request_restart()
@@ -753,12 +756,14 @@ class CremeApp(App[int]):
                 self._updates_for_plugin, self.agent_launcher, self.ai_access,
                 lambda: restarts.append(True), self._notifier_for(cmd),
             )
-            self._finish(record, session, triggered=trigger is not None)
+            source = "" if trigger is None else "hand" if note == BY_HAND else trigger.kind
+            self._finish(record, session, triggered=source)
             if record.command_id == updater.UPDATE_ID and record.status == "ok":
                 await self._after_update()
             elif restarts and record.status == "ok":
                 if trigger is not None and trigger.kind != schedule.CRON:
                     # sonst startete creme endlos neu (Start) bzw. liesse sich nicht beenden
+                    self._ach("trigger.loop", source=trigger.kind)
                     out.add_line(OutputLine("warn", "Neustart ausgelassen: Der Trigger hängt selbst am "
                                                     "Starten oder Beenden von creme."))
                 else:
@@ -863,6 +868,8 @@ class CremeApp(App[int]):
         self._notify_failed = False
         self.notify("Einstellungen für Benachrichtigungen gespeichert.", timeout=3)
         self._ach("settings.save", plugin=notifications.NOTIFY_ID, first_run=False)
+        self._ach("notify.save", everything=bool(values) and all(len(r.on) == len(notifications.EVENTS)
+                                                                 for r in values.values()))
         return True
 
     async def _edit_ai(self, enable: bool = False) -> bool:
@@ -978,7 +985,7 @@ class CremeApp(App[int]):
             # wenn creme gleich danach beendet wird (z.B. „creme neu starten“).
             future = asyncio.get_running_loop().run_in_executor(
                 None, notifications.try_send, title, body, kind, rule.sticky)
-            future.add_done_callback(self._after_notify)
+            future.add_done_callback(lambda done: self._after_notify(done, rule.sticky))
         except Exception:  # noqa: BLE001 – darf den Ablauf nie stören
             log.exception("Benachrichtigung fehlgeschlagen")
 
@@ -993,25 +1000,31 @@ class CremeApp(App[int]):
             title, body = notifications.plugin_message(text, title, kind, cmd.plugin.name if cmd.plugin else "creme")
             error = await asyncio.to_thread(notifications.try_send, title, body,
                                             "ok" if kind == "info" else kind, rule.sticky)
-            self._report_notify_error(error)
+            self._report_notification(error, rule.sticky)
             return error is None
         return notifier
 
-    def _after_notify(self, future: asyncio.Future[str | None]) -> None:
-        self._report_notify_error(None if future.cancelled() else future.result())
+    def _after_notify(self, future: asyncio.Future[str | None], sticky: bool) -> None:
+        if not future.cancelled():
+            self._report_notification(future.result(), sticky)
 
-    def _report_notify_error(self, error: str | None) -> None:
+    def _report_notification(self, error: str | None, sticky: bool) -> None:
+        if error is None:
+            self._ach("notify.sent", sticky=sticky)
         if error and not self._notify_failed and self.is_running:
             self._notify_failed = True
             self.notify(error, title="Benachrichtigung nicht angezeigt", severity="warning", timeout=8,
                         markup=False)
 
-    def _finish(self, record: RunRecord, session: SessionView | None = None, triggered: bool = False) -> None:
+    def _finish(self, record: RunRecord, session: SessionView | None = None, triggered: str = "") -> None:
+        """Lauf auswerten. ``triggered``: Auslöser (cron, start, exit, hand), leer = normal gestartet."""
         session = session or self.session
         self.history.append(record)
         self._refresh_history()
         self._notify_system(record)
-        self._ach("run.end", command=record.command_id, plugin=record.command_id.split(".")[0],
+        # Trigger-Läufe sind ein eigenes Ereignis: Ein Zeitplan verdient keine „Nachteule“
+        self._ach("trigger.run" if triggered else "run.end", source=triggered,
+                  command=record.command_id, plugin=record.command_id.split(".")[0],
                   status=record.status, duration=record.duration, lines=len(record.lines),
                   errors=sum(1 for l in record.lines if l.level == "error"),
                   warnings=sum(1 for l in record.lines if l.level == "warn"),
@@ -1117,7 +1130,7 @@ class CremeApp(App[int]):
                 if what == "edit":
                     await self._edit_trigger(cmd, trigger)
                 else:
-                    await self._fire(trigger, "Von Hand ausgelöst")
+                    await self._fire(trigger, BY_HAND)
             else:
                 self.notify(f"{trigger.command} ist nicht geladen.", severity="warning")
         except OSError as exc:
@@ -1154,6 +1167,8 @@ class CremeApp(App[int]):
                 f"{cmd.confirm}\n\nDer Trigger führt das jedes Mal aus, ohne noch einmal zu fragen.")):
             return
         self.triggers.put(edited)
+        self._ach("trigger.save", source=edited.kind, cron=edited.cron,
+                  custom=edited.kind == schedule.CRON and all(edited.cron != c for _l, c in schedule.PRESETS))
         self.notify(f"{cmd.title}: {edited.describe()}", title="Trigger gespeichert", timeout=4, markup=False)
 
     async def _prepare_trigger(self, cmd: Command, trigger: schedule.Trigger) -> tuple[Command, dict[str, Any]]:
@@ -1212,6 +1227,7 @@ class CremeApp(App[int]):
         session = await self._trigger_session(trigger)
         if session is None:
             log.warning("Trigger %s (%s) ausgelassen: Session belegt", trigger.id, trigger.command)
+            self._ach("trigger.skip")
             self.notify(f"{cmd.title} ({trigger.describe()}): Die Session ist noch beschäftigt oder es sind "
                         "schon alle offen.", title="Trigger ausgelassen", severity="warning", timeout=6,
                         markup=False)
@@ -1261,6 +1277,7 @@ class CremeApp(App[int]):
     def _leave(self, return_code: int = 0) -> None:
         """creme beenden, vorher die Beenden-Trigger ausführen. Ein zweiter Aufruf beendet sofort."""
         if self._leaving:
+            self._ach("quit.impatient")
             self.exit(return_code=return_code)
             return
         self._leaving = True
@@ -1559,6 +1576,7 @@ class CremeApp(App[int]):
             self.refresh_bindings()
             try:
                 answer = await self.ai.ask(prompt, system=ai.ADVISORY, action=action)
+                self._ach("ai.answer", action=action)
             except CommandError as exc:
                 out.add_line(OutputLine("error", str(exc)))
                 if exc.hint:
@@ -1633,6 +1651,7 @@ class CremeApp(App[int]):
             try:
                 catalog, choices = await asyncio.to_thread(self._command_catalog)
                 answer = await self.ai.ask(ai.command_prompt(wish, catalog), system=ai.ADVISORY, action="command")
+                self._ach("ai.answer", action="command")
             except CommandError as exc:
                 self.notify(f"{exc}" + (f"\n{exc.hint}" if exc.hint else ""), title="KI", severity="error",
                             timeout=8)

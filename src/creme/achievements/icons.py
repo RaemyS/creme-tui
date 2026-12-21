@@ -360,6 +360,17 @@ _MORE = {
     "flame": ("...r....", "...rr...", "..rrr...", "..ryrr..", ".rryyrr.", ".ryyyyr.", ".ryyyyr.", "..rrrr.."),
     "cmdk": ("oooooooo", "o.mm...o", "om..m..o", "om..m..o", "o.mm...o", "o...m..o", "o....m.o", "oooooooo"),
     "keyboard": ("........", "........", "oooooooo", "oaoaoaoo", "ooaoaoao", "oaaaaaoo", "oooooooo", "........"),
+    # Trigger, Benachrichtigungen, Neustart, KI
+    "robot": ("...rr...", "...mm...", ".mmmmmm.", ".maamam.", ".mmmmmm.", "mmoooomm", ".mmmmmm.", ".mm..mm."),
+    "metronome": ("...s..o.", "..sss.o.", "..ssso..", ".ssoos..", ".ssosss.", ".sossss.", "ssyyysss", "ssssssss"),
+    "bed": (".....ooo", "......o.", "m....ooo", "m.......", "myy.....", "mssppppp", "mmmmmmmm", "m......m"),
+    "cone": ("...rr...", "...rr...", "..oooo..", "..rrrr..", ".oooooo.", ".rrrrrr.", ".rrrrrr.", "yyyyyyyy"),
+    "candle": ("...y....", "..yry...", "...y....", "...m....", "..ooo...", "..ooo.s.", "..ooos.s", "sssssss."),
+    "megaphone": ("......r.", "....rr.r", "..rrrr.r", "rrrrrr.r", "rrrrrr.r", "..rrrr.r", ".mm.rr.r", ".mm...r."),
+    "sticky_note": ("...rr...", "yyyrryyy", "yyyyyyyy", "ymmmmyyy", "yyyyyyyy", "ymmmmmyy", "yyyyyyss", "yyyyyys."),
+    "headset": ("..mmmm..", ".m....m.", "m......m", "aa....aa", "aa....aa", "aa....aa", ".......m", "...ommm."),
+    "crystal_ball": ("..pppp..", ".poappp.", "poappppp", "papppppp", "pppppapp", ".pppapp.", "..ssss..", ".ssssss."),
+    "infinity": ("........", ".gg..gg.", "g..gg..g", "g..gg..g", "g..gg..g", ".gg..gg.", "........", "........"),
     # Maskottchen der Themes
     "sloth": ("gggggggg", ".s....s.", ".ssssss.", "saoaaoas", "saaaaaas", "saaooaas", ".saaaas.", "..ssss.."),
     "noodle": ("o......o", ".o....o.", "..yyyy..", ".ysyysy.", "yyyyyyyy", "y.y..y.y", "y..y.y.y", ".y.y..y."),

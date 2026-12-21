@@ -401,3 +401,19 @@ async def test_dialog_plugin_column(sig_app):
         stored = app.registry.store.get(n.NOTIFY_ID)
         assert stored == {"sig.prs": {"on": [], "sticky": False, "plugin": True}}
         assert n.load_rules(stored) == {"sig.prs": Rule(plugin=True)}
+
+
+async def test_notifications_reach_achievements(sig_app):
+    app = sig_app()
+    async with app.run_test(size=(110, 44)) as pilot:
+        dlg = await open_dialog(app, pilot)
+        dlg.rules["sig.ok"] = Rule(frozenset(n.EVENTS), sticky=True)  # erst eine Aktion meldet alles
+        await pilot.press("ctrl+s")
+        await wait_until(pilot, lambda: len(app.screen_stack) == 1)
+        app.request_run("sig.ok")
+        await wait_until(pilot, lambda: app.trophies.is_unlocked("klebezettel"))
+        assert app.trophies.is_unlocked("ding_dong") and not app.trophies.is_unlocked("dauerbeschallung")
+        dlg = await open_dialog(app, pilot)
+        dlg.rules = dict.fromkeys(dlg.rules, Rule(frozenset(n.EVENTS)))
+        await pilot.press("ctrl+s")
+        await wait_until(pilot, lambda: app.trophies.is_unlocked("dauerbeschallung"))

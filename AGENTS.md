@@ -273,6 +273,8 @@ Ein bewusst unsinniges (und ab und zu ernstes) Abzeichen-System im Kern, kein Pl
   Rückgabewerte nutzen, keine App-Objekte in Ereignisse legen (nur `str/int/float/bool/None`).
   Werte, deren Berechnung scheitern könnte, als `lambda` übergeben (`count=lambda: len(...)`).
   Getippte Zeichen werden nie gespeichert, nur Namen von Sondertasten.
+- **Läufe:** `run.end` ist ein Lauf, den der Nutzer gestartet hat. Trigger melden stattdessen `trigger.run`
+  und zählen bei allen `run.*`-Regeln nicht mit: Ein Zeitplan soll keine Achievements ersitzen.
 - **Neues Ereignis:** an der passenden Stelle in `app.py` `self._ach(...)` aufrufen; braucht es
   Statistik, `track()` in `achievements/engine.py` ergänzen.
 - **Neues Achievement:** in `achievements/catalog.py` mit `ach(id, titel, spruch, tipp,
