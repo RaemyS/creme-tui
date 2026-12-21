@@ -42,6 +42,18 @@ async def open_config(ctx: CommandContext) -> None:
     ctx.info(plugin.t("Changes take effect on the next start."))
 
 
+@plugin.command(
+    "appearance",
+    "Appearance settings",
+    "Opens the settings for language, random theme on start and achievements (the same as Ctrl+P → “Settings: "
+    "Appearance”). Changing the theme directly: Ctrl+T.",
+    aliases=["darstellung", "sprache", "language", "theme-settings"],
+)
+async def appearance(ctx: CommandContext) -> None:
+    ctx.open_settings("appearance")
+    ctx.success(plugin.t("Opening the appearance settings …"))
+
+
 @plugin.command("logs", "Open log folder", "Opens the folder with creme.log and history.jsonl.")
 async def open_logs(ctx: CommandContext) -> None:
     open_path(paths.log_dir())

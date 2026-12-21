@@ -46,6 +46,9 @@ TOAST_FRAME_INTERVAL = 0.2  # ≥ 0.2 s: dezent (AGENTS.md), eine Runde = 0.8 s
 STATUS_LABEL = {"ok": tr("✔ ok"), "error": tr("✖ error"), "cancelled": tr("■ cancelled"), "running": tr("… running")}
 STATE_FILE = "state.json"
 MIGRATION_DECLINED = "migration_declined"  # Schlüssel in state.json: Version, für die „Nein“ gewählt wurde
+# ctx.open_settings(): Bereich → Einstellungs-Dialog des Kerns
+SETTINGS_IDS = {"appearance": APPEARANCE_ID, "agents": agents.AGENTS_ID, "ai": ai.AI_ID,
+                "notifications": notifications.NOTIFY_ID}
 BY_HAND = tr("Started by hand")  # Trigger über „Jetzt“ gestartet
 SCHEDULE_INTERVAL = 5.0  # Sekunden: so genau starten Zeitpläne
 
@@ -814,10 +817,11 @@ class CremeApp(App[int]):
             self._q(SessionBar).relabel()
 
             restarts: list[bool] = []  # Wunsch über ctx.request_restart()
+            opened: list[str] = []  # Wunsch über ctx.open_settings()
             record = await execute(
                 cmd, params, config, lambda _r, line: out.add_line(line), self._copy_for_plugin,
                 self._updates_for_plugin, self.agent_launcher, self.ai_access,
-                lambda: restarts.append(True), self._notifier_for(cmd),
+                lambda: restarts.append(True), self._notifier_for(cmd), opened.append,
             )
             source = "" if trigger is None else "hand" if note == BY_HAND else trigger.kind
             self._finish(record, session, triggered=source)
@@ -831,6 +835,9 @@ class CremeApp(App[int]):
                                                        "starts or quits.")))
                 else:
                     await self._restart(session)
+            elif opened and record.status == "ok" and trigger is None:  # unbeaufsichtigt nie ein Dialog
+                area = opened[-1]
+                self._settings_flow(SETTINGS_IDS.get(area) or cmd.plugin.id)
         except Exception:  # noqa: BLE001 – UI-Ablauf darf die App nie beenden
             log.exception("Fehler im Ausführungsablauf von %s", cmd.full_id)
             self.notify(tr("Internal error – details in creme.log"), severity="error")

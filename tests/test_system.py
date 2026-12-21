@@ -179,6 +179,31 @@ async def test_troubleshoot_home_not_creatable(monkeypatch, tmp_path):
     assert res.status == "error" and "nicht anlegbar" in res.message
 
 
+async def test_appearance_opens_the_settings():
+    res = await run_command(plugin, "appearance")
+    assert res.ok and res.settings == ["appearance"] and not res.restart
+
+
+async def test_open_settings_checks_area_and_app():
+    from creme.api import Plugin
+    from creme.runner import execute
+    p = Plugin("x", "X", "Test.")
+
+    @p.command("bad", "Bad", "Opens unknown settings.")
+    async def bad(ctx):
+        ctx.open_settings("quatsch")
+
+    @p.command("own", "Own", "Opens its own settings.")
+    async def own(ctx):
+        ctx.open_settings()
+
+    res = await run_command(p, "bad")
+    assert not res.ok and "quatsch" in res.message and not res.settings
+    assert (await run_command(p, "own")).settings == [""]
+    record = await execute(p.commands[1], {}, {}, lambda _r, _l: None)
+    assert record.status == "error" and "nicht öffnen" in record.message
+
+
 async def test_restart_requests_restart():
     res = await run_command(plugin, "restart")
     assert res.ok and res.restart and res.has("success", "startet neu")

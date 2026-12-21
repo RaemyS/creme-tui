@@ -71,7 +71,7 @@ stehen, bis alle eigenen Plugins mit `core="<version>"` als angepasst markiert s
 | Plugin | Befehle |
 |---|---|
 | ⊕ **Werkstatt** | Plugin erstellen/bearbeiten, Theme erstellen/bearbeiten: öffnet den Coding-Agent mit deinem Wunsch und den Leitfäden als erster Nachricht, wahlweise global im cremetui-Repo oder in einer Sammlung dieses Clients. Ist die Sammlung ein Git-Repo, fragt der Agent am Ende, ob er pushen soll |
-| ⚙ **System** | Konfiguration, Log-Ordner und Plugin-Ordner öffnen, cremetui neu starten, Nach Updates prüfen (cremetui und Plugin-Repos), Plugin-Repo hinzufügen (klont ein Git-Repo als neue Sammlung) |
+| ⚙ **System** | Darstellung einstellen (Sprache, Zufalls-Theme, Achievements), Konfiguration, Log-Ordner und Plugin-Ordner öffnen, cremetui neu starten, Nach Updates prüfen (cremetui und Plugin-Repos), Plugin-Repo hinzufügen (klont ein Git-Repo als neue Sammlung) |
 | ❦ **Faultier-Themes** | Standard-Theme mit dem Faultier am Ast |
 
 **Coding** (Repo wählen, IDE und Coding-Agent starten, Worktrees, F8), **Obsidian Notes**

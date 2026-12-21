@@ -58,6 +58,7 @@ __all__ = [
     "pixel_art",
 ]
 
+SETTINGS_AREAS = ("appearance", "agents", "ai", "notifications")  # für CommandContext.open_settings
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 Level = Literal["out", "err", "cmd", "info", "step", "success", "warn", "error"]
 ParamKind = Literal["str", "int", "float", "bool", "choice", "multi"]
@@ -745,6 +746,7 @@ class CommandContext:
         ai: AiAccess | None = None,
         restart: Callable[[], None] | None = None,
         notifier: Notifier | None = None,
+        settings: Callable[[str], None] | None = None,
     ) -> None:
         self.command = command
         self.params = params
@@ -756,6 +758,7 @@ class CommandContext:
         self._ai = ai
         self._restart = restart
         self._notifier = notifier
+        self._settings = settings
 
     # ---- Sprache
     def t(self, text: str, /, **values: Any) -> str:
@@ -880,6 +883,22 @@ class CommandContext:
             raise CommandError(tr("Restarting is not possible here."),
                                hint=tr("Only possible in the running cremetui app."))
         self._restart()
+
+    # ---- Einstellungen
+    def open_settings(self, area: str | None = None) -> None:
+        """Öffnet nach diesem Befehl einen Einstellungs-Dialog (additiv ergänzt, optional).
+
+        ``area``: ``"appearance"``, ``"agents"``, ``"ai"``, ``"notifications"`` (Einstellungen des Kerns) oder
+        ``None`` für die Einstellungen des eigenen Plugins. Wie bei :meth:`request_restart` läuft der Befehl zu
+        Ende, der Dialog erscheint erst danach und nur bei Erfolg, nie bei einem Lauf durch einen Trigger.
+        Wirft ``CommandError`` bei unbekanntem ``area`` oder ohne laufende App. Unter
+        ``creme.testing.run_command`` stehen die Wünsche in ``CommandResult.settings``.
+        """
+        if area is not None and area not in SETTINGS_AREAS:
+            raise CommandError(tr("Unknown settings: {area!r}", area=area), hint=", ".join(SETTINGS_AREAS))
+        if self._settings is None:
+            raise CommandError(tr("Settings cannot be opened here."), hint=tr("Only possible in the running cremetui app."))
+        self._settings(area or "")
 
     # ---- Benachrichtigung des Betriebssystems
     async def notify(self, text: str, title: str | None = None, *, kind: NotifyKind = "info") -> bool:

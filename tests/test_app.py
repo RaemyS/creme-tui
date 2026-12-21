@@ -379,3 +379,14 @@ async def test_param_dialog_with_choices(make_app, creme_home):
         await pilot.press("enter")
         await wait_idle(app, pilot)
         assert "env=beta" in output(app)
+
+
+async def test_system_action_opens_appearance_settings(make_app):
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        app._q("#commands").select_command("system.appearance")
+        await pilot.press("enter")
+        await wait_idle(app, pilot)
+        await pilot.pause(0.3)
+        assert isinstance(app.screen, SettingsDialog) and app.screen.plugin.id == "creme"
+        assert "Darstellung einstellen" in [r.title for r in app.history]

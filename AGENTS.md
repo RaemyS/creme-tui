@@ -80,6 +80,8 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    `run_command(..., updates=UpdateStatus(...))`.
    **cremetui neu starten** nur über `ctx.request_restart()` (wirkt nach erfolgreichem Befehl, fragt nach,
    wenn andere Sessions noch arbeiten). In Tests steht der Wunsch in `result.restart`.
+   **Einstellungs-Dialog öffnen** nur über `ctx.open_settings("appearance" | "agents" | "ai" | "notifications" | None)`
+   (öffnet nach erfolgreichem Befehl, nie bei Triggern; `None` = eigenes Plugin). In Tests: `result.settings`.
    **Benachrichtigungen des Betriebssystems** stellt der Nutzer pro Befehl ein (Ctrl+P →
    „Einstellungen: Benachrichtigungen“, Standard: aus). Die Meldung am Ende eines Laufs verschickt
    der Kern. Massgebend ist das Ergebnis: `CommandError` oder `ctx.error` = Fehler, `ctx.warn` =

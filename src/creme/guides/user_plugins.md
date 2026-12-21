@@ -42,6 +42,9 @@ check of cremetui (`git pull --ff-only`).
 - Never solve recurring things (e.g. “check every 30 minutes”) with your own timers or loops: the command checks once,
   the user creates the schedule in the “Triggers” tab. Commands must therefore work unattended.
 - Restart cremetui after the command: `ctx.request_restart()` (only on success; in tests `result.restart`).
+- Open a settings dialog after the command: `ctx.open_settings("appearance")` (also `"agents"`, `"ai"`,
+  `"notifications"`, or no argument for the plugin's own settings; only on success, never from a trigger; in tests
+  `result.settings`).
 - Start a coding agent: `await ctx.launch_agent(ctx.params.get("agent"), folder, prompt="…")` with `agent_param()` as
   parameter (import from `creme.api`). The agent runs in a new terminal; if it does not accept a prompt, the prompt ends
   up in the clipboard. The user configures terminal and default agent under “Settings: Coding agents”. In tests with

@@ -709,3 +709,13 @@ async def test_app_reports_trigger_events_to_achievements(trg_app):
         app.request_run("trg.again")
         await wait_until(pilot, lambda: app.return_code == RESTART_CODE)
     assert app.trophies.is_unlocked("it_support") and app.trophies.is_unlocked("letzte_worte")
+
+
+async def test_trigger_never_opens_a_settings_dialog(trg_app):
+    go = Trigger("system.appearance", cron="* * * * *")
+    app = trg_app(go)
+    async with app.run_test(size=(120, 44)) as pilot:
+        await app._fire(go, "Test")
+        await idle(app, pilot)
+        await pilot.pause(0.3)
+        assert len(app.screen_stack) == 1 and app.history[-1].status == "ok"
