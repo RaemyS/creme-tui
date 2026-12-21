@@ -1,10 +1,12 @@
 """Mehrere Sessions: Ctrl+N, Tabs ab zwei Sessions, wechseln, schliessen, parallele Läufe."""
 
+import asyncio
+
 import pytest
 
 from conftest import wait_idle, wait_until
 from creme.ui.dialogs import ConfirmDialog
-from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionView
+from creme.ui.sessions import MAX_SESSIONS, SessionBar, SessionTab, SessionView
 from creme.updater import RESTART_CODE
 
 SLOW = ("import asyncio\nfrom creme.api import Plugin\nplugin = Plugin('slow', 'Slow', 'Langsam.')\n"
@@ -283,3 +285,14 @@ async def test_restart_asks_when_another_session_is_busy(slow_app, answer, resta
             _slow_plugin(app).release = True
             await wait_until(pilot, lambda: not app.sessions()[0].busy, what="Ende von slow")
     assert app.return_code == (RESTART_CODE if restarted else None)
+
+
+async def test_concurrent_updates_never_create_a_tab_twice(make_app):
+    """Starten zwei Läufe gleichzeitig, passen beide die Tab-Leiste an (DuplicateIds)."""
+    app = make_app()
+    async with app.run_test(size=(120, 44)) as pilot:
+        await app._open_session()
+        await app._open_session()
+        await asyncio.gather(*(app._sync_session_bar() for _ in range(3)))
+        await pilot.pause()
+        assert [t.number for t in app.query(SessionTab)] == [s.number for s in app.sessions()]

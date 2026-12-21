@@ -84,8 +84,9 @@ Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
    in `result.notifications` (`run_command(..., notifications=False)` = ausgeschaltet).
    **Zeitpläne** gehören dem Kern: keine eigenen Timer oder Endlosschleifen, der Nutzer legt Trigger im Tab
    „Trigger“ an. Jeder Befehl kann deshalb **unbeaufsichtigt** laufen: Parameter kommen dann aus dem Trigger,
-   fehlende aus `default`, `confirm` wurde schon beim Anlegen bestätigt. Wer Neues meldet, merkt sich
-   selbst, was schon gemeldet ist.
+   fehlende aus `default`, `confirm` wurde schon beim Anlegen bestätigt. Gleichzeitig fällige Trigger laufen
+   nacheinander, der nächste wartet höchstens 30 s (`schedule.run_queue`): keine eigenen Wartezeiten
+   dafür einbauen. Wer Neues meldet, merkt sich selbst, was schon gemeldet ist.
    **Coding-Agents** (Claude Code, Codex, OpenCode …) nur über `await ctx.launch_agent(agent_id, cwd,
    prompt=…, resume=…)` starten: neues Terminal, erste Nachricht inklusive (sonst Zwischenablage).
    Auswahl im Dialog mit `agent_param()`, Vorabprüfung mit `ctx.find_agent(agent_id)`. Terminal,

@@ -1,5 +1,6 @@
 """Trigger: Cron, triggers.json, Sperre, Tab, Dialog und Ablauf in der App."""
 
+import asyncio
 import json
 from datetime import datetime, timedelta
 
@@ -148,6 +149,77 @@ def test_only_one_window_gets_the_lock(creme_home):
     assert not s.InstanceLock(creme_home).acquire()  # Ordner statt Datei: kein Absturz
 
 
+# --------------------------------------------------------------------------- Warteschlange
+
+
+class Runs:
+    """Läufe für ``run_queue``, die erst auf Kommando enden."""
+
+    def __init__(self, *names):
+        self.started, self.gates = [], {n: asyncio.Event() for n in names}
+
+    async def __call__(self, trigger):
+        self.started.append(trigger.command)
+        await self.gates[trigger.command].wait()
+
+    def queue(self, max_wait):
+        return asyncio.create_task(s.run_queue([Trigger(n) for n in self.gates], self, max_wait))
+
+
+async def test_queue_runs_one_after_the_other():
+    runs = Runs("a", "b", "c")
+    task = runs.queue(60)
+    for i, name in enumerate("abc", 1):
+        await asyncio.sleep(0.03)
+        assert runs.started == list("abc")[:i]
+        runs.gates[name].set()
+    await asyncio.wait_for(task, 5)
+
+
+async def test_queue_second_place_waits_only_for_a_while():
+    """a hängt: b startet nach der Wartezeit, c erst nach einer weiteren."""
+    runs = Runs("a", "b", "c")
+    loop = asyncio.get_running_loop()
+    begin, times = loop.time(), []
+
+    async def run(trigger):
+        times.append(loop.time() - begin)
+        await runs(trigger)
+    task = asyncio.create_task(s.run_queue([Trigger(n) for n in "abc"], run, 0.2))
+    while len(times) < 3:
+        await asyncio.sleep(0.01)
+    assert times[0] < 0.15 and times[1] >= 0.18 and times[2] - times[1] >= 0.18
+    assert not task.done()  # wartet auf alle
+    for gate in runs.gates.values():
+        gate.set()
+    await asyncio.wait_for(task, 5)
+
+
+async def test_queue_survives_errors_and_cancels_with_its_task():
+    seen = []
+
+    async def run(trigger):
+        seen.append(trigger.command)
+        if trigger.command == "kaputt":
+            raise RuntimeError("Absicht")
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            seen.append("abgebrochen")
+            raise
+    task = asyncio.create_task(s.run_queue([Trigger("kaputt"), Trigger("b"), Trigger("c")], run, 60))
+    await asyncio.sleep(0.05)
+    assert seen == ["kaputt", "b"]
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    await asyncio.sleep(0)
+    assert seen == ["kaputt", "b", "abgebrochen"]
+
+
+def test_queue_wait_is_thirty_seconds():
+    assert s.QUEUE_WAIT == 30
+
+
 # --------------------------------------------------------------------------- App
 
 
@@ -174,7 +246,7 @@ def text_of(session):
 
 
 async def idle(app, pilot):
-    await wait_until(pilot, lambda: not any(x.busy for x in app.sessions()), what="Ruhe")
+    await wait_until(pilot, lambda: not app._trigger_queue and not any(x.busy for x in app.sessions()), what="Ruhe")
 
 
 async def test_schedule_runs_in_background_and_reuses_session(trg_app):
@@ -253,6 +325,67 @@ async def test_same_command_with_other_params_is_not_skipped(trg_app):
         await app._fire(two, "Test")
         await idle(app, pilot)
         assert len(app.sessions()) == count and len(plug(app).runs) == 3
+
+
+@pytest.mark.parametrize("kind", [s.CRON, START])
+async def test_simultaneous_triggers_run_one_after_the_other(trg_app, kind):
+    cron = "*/30 * * * *" if kind == s.CRON else ""
+    app = trg_app(*(Trigger(f"trg.{c}", kind=kind, cron=cron) for c in ("slow", "go", "danger")))
+    async with app.run_test(size=(120, 44)) as pilot:
+        await app._check_schedule(NOW + timedelta(minutes=30))
+        await wait_until(pilot, lambda: plug(app).runs == ["slow"])
+        await pilot.pause(0.2)
+        assert plug(app).runs == ["slow"] and len(app.sessions()) == 2
+        head = str(app.query_one("#trigger-head").render())
+        assert "In der Warteschlange" in head and "Läuft" in head and "Gefährlich" in head
+        plug(app).release = True
+        await idle(app, pilot)
+        assert plug(app).runs == ["slow", "go", "danger"]
+        assert "Warteschlange" not in str(app.query_one("#trigger-head").render())
+
+
+@pytest.mark.parametrize("kind", [s.CRON, EXIT])
+async def test_waiting_trigger_starts_in_parallel_after_a_while(trg_app, monkeypatch, kind):
+    monkeypatch.setattr(s, "QUEUE_WAIT", 0.2)
+    cron = "*/30 * * * *" if kind == s.CRON else ""
+    app = trg_app(*(Trigger(f"trg.{c}", kind=kind, cron=cron) for c in ("slow", "go")))
+    async with app.run_test(size=(120, 44)) as pilot:
+        if kind == EXIT:
+            await pilot.press("ctrl+q")
+        else:
+            await app._check_schedule(NOW + timedelta(minutes=30))
+        await wait_until(pilot, lambda: sorted(plug(app).runs) == ["go", "slow"])
+        assert app.return_code is None and any(x.busy for x in app.sessions())  # „Langsam“ läuft noch
+        plug(app).release = True
+        if kind == EXIT:
+            await wait_until(pilot, lambda: app.return_code == 0)
+        else:
+            await idle(app, pilot)
+
+
+async def test_waiting_trigger_is_not_queued_twice_and_can_be_switched_off(trg_app):
+    go = Trigger("trg.go", cron="*/30 * * * *")
+    app = trg_app(Trigger("trg.slow", cron="*/30 * * * *"), go, Trigger("trg.go", cron="0 * * * *"),
+                  Trigger("trg.danger", cron="*/30 * * * *"))
+    async with app.run_test(size=(120, 44)) as pilot:
+        await app._check_schedule(NOW + timedelta(minutes=30))  # 10:00: beide „go“ sind fällig
+        await wait_until(pilot, lambda: [t.command for t in app._trigger_queue] == ["trg.go", "trg.danger"])
+        assert any("wartet bereits" in n.message for n in app._notifications)
+        app.triggers.toggle(go.id)
+        plug(app).release = True
+        await idle(app, pilot)
+        assert plug(app).runs == ["slow", "danger"]
+
+
+async def test_waiting_triggers_expire_when_leaving(trg_app):
+    app = trg_app(Trigger("trg.slow", kind=START), Trigger("trg.danger", kind=START),
+                  Trigger("trg.slow", kind=EXIT), Trigger("trg.go", kind=EXIT))
+    async with app.run_test(size=(120, 44)) as pilot:
+        await wait_until(pilot, lambda: plug(app).runs == ["slow"])
+        await pilot.press("ctrl+q")
+        plug(app).release = True
+        await wait_until(pilot, lambda: app.return_code == 0)
+        assert plug(app).runs == ["slow", "slow", "go"]
 
 
 async def test_exit_trigger_waits_for_running_same_command(trg_app):

@@ -10,6 +10,8 @@ Ctrl+←/→ wechselt, Klick auf ``×`` schliesst.
 
 from __future__ import annotations
 
+import asyncio
+
 from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
@@ -165,6 +167,7 @@ class SessionBar(Horizontal):
         self.tick = 0
         self.sessions: list[SessionView] = []
         self.active: int | None = None
+        self._tabs_lock = asyncio.Lock()  # gleichzeitige Läufe legen sonst denselben Tab doppelt an
         self.display = False
 
     def on_mount(self) -> None:
@@ -179,15 +182,16 @@ class SessionBar(Horizontal):
     async def show_sessions(self, sessions: list[SessionView], active: int) -> None:
         """Tabs an die offenen Sessions anpassen (hinzufügen, entfernen, beschriften)."""
         self.sessions, self.active = sessions, active
-        wanted = [s.number for s in sessions]
-        for tab in list(self.query(SessionTab)):
-            if tab.number not in wanted:
-                await tab.remove()
-        have = {t.number for t in self.query(SessionTab)}
-        for number in wanted:
-            if number not in have:
-                await self.mount(SessionTab(number))
-        self.display = len(sessions) >= 2
+        async with self._tabs_lock:
+            wanted = [s.number for s in self.sessions]  # nach dem Warten: neuester Stand
+            for tab in list(self.query(SessionTab)):
+                if tab.number not in wanted:
+                    await tab.remove()
+            have = {t.number for t in self.query(SessionTab)}
+            for number in wanted:
+                if number not in have:
+                    await self.mount(SessionTab(number))
+        self.display = len(self.sessions) >= 2
         self.relabel()
 
     def relabel(self) -> None:

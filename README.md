@@ -101,6 +101,12 @@ Entf löschen, F alle Trigger zeigen. Möglich sind:
 Aktionen mit aktivem Trigger tragen links in der Liste ein ◷. Ist eine davon gewählt, zeigt auch der Tab
 ihre Anzahl („Trigger ◷ 2“). Ausgeschaltete Trigger zählen nicht.
 
+Sind mehrere Trigger gleichzeitig fällig (gleicher Zeitpunkt, Starten oder Beenden), laufen sie **nacheinander**,
+damit z.B. Azure DevOps nicht alle Anfragen auf einmal bekommt. Der Nächste in der Warteschlange wartet
+höchstens 30 Sekunden, dann startet er parallel zu dem, was noch läuft. Danach rückt der Übernächste nach und
+wartet wieder höchstens 30 Sekunden. Was wartet, steht im Tab „Trigger“. Beim Beenden von cremetui verfallen
+wartende Zeitplan- und Start-Trigger.
+
 Jede Aktion hat für ihre Trigger eine gemeinsame Session im Hintergrund (Tab mit ◷), die bei jedem Lauf
 wiederverwendet wird. Läuft dort noch dasselbe, wird der neue Lauf ausgelassen; mit anderen Parametern läuft er
 in einer eigenen Session. Beim Beenden wird stattdessen gewartet. Parameter und Sicherheitsabfrage werden beim

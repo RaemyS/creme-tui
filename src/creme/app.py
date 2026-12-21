@@ -108,6 +108,7 @@ class CremeApp(App[int]):
         self._schedule_checked = datetime.now()
         self._schedule_shown: tuple[Any, ...] | None = None  # zuletzt gezeichneter Stand
         self._other_schedules = False
+        self._trigger_queue: list[schedule.Trigger] = []  # fällig, warten aber noch auf den Start
         self._leaving = False  # wird gerade beendet (Beenden-Trigger laufen)
         self._notify_failed = False  # Fehler der System-Benachrichtigung nur einmal melden
         self._update: Command | None = None  # verfügbares Update (Hintergrund-Prüfung beim Start)
@@ -541,6 +542,7 @@ class CremeApp(App[int]):
     async def _restart(self, session: SessionView) -> None:
         """Neustart auf Wunsch eines Befehls (im Worker). Fragt nach, wenn anderswo noch etwas läuft."""
         busy = [s.title for s in self.sessions() if s.busy and s is not session]
+        busy += [f"{self._command_title(t.command)} (wartet)" for t in self._trigger_queue]
         if busy and not await self.push_screen_wait(ConfirmDialog(
                 "Trotzdem neu starten?", f"In anderen Sessions läuft noch etwas: {', '.join(busy)}. "
                                          "Ein Neustart bricht das ab.")):
@@ -1129,6 +1131,8 @@ class CremeApp(App[int]):
         triggers = self.triggers.all()
         active = [t.command for t in triggers if t.enabled]
         note = ("Zeitpläne führt gerade ein anderes cremetui-Fenster aus." if self._other_schedules else "")
+        if self._trigger_queue:
+            note = f"In der Warteschlange: {', '.join(self._command_title(t.command) for t in self._trigger_queue)}"
         for view in [session] if session else self.sessions():
             panel = view.query_one(TriggerPanel)
             menu = view.query_one(CommandMenu)
@@ -1271,11 +1275,7 @@ class CremeApp(App[int]):
             return None
         session = await self._trigger_session(trigger)
         if session is None:
-            log.warning("Trigger %s (%s) ausgelassen: Session belegt", trigger.id, trigger.command)
-            self._ach("trigger.skip")
-            self.notify(f"{cmd.title} ({trigger.describe()}): Die Session ist noch beschäftigt oder es sind "
-                        "schon alle offen.", title="Trigger ausgelassen", severity="warning", timeout=6,
-                        markup=False)
+            self._skip_trigger(trigger, "Die Session ist noch beschäftigt oder es sind schon alle offen.")
             return None
         log.info("Trigger %s: %s (%s)", trigger.id, trigger.command, reason)
         session.busy = True
@@ -1284,6 +1284,57 @@ class CremeApp(App[int]):
         session.worker = worker = self._run_flow(cmd, session, trigger=trigger, note=reason)
         await self._sync_session_bar()
         return worker
+
+    def _skip_trigger(self, trigger: schedule.Trigger, why: str) -> None:
+        log.warning("Trigger %s (%s) ausgelassen: %s", trigger.id, trigger.command, why)
+        self._ach("trigger.skip")
+        self.notify(f"{self._command_title(trigger.command)} ({trigger.describe()}): {why}",
+                    title="Trigger ausgelassen", severity="warning", timeout=6, markup=False)
+
+    def _enqueue(self, triggers: Iterable[schedule.Trigger]) -> list[schedule.Trigger]:
+        """Gleichzeitig fällige Trigger vormerken. Wartet dieselbe Aktion (gleiche Parameter) schon, genügt das."""
+        added = []
+        for trigger in triggers:
+            if any(t.command == trigger.command and t.params == trigger.params for t in self._trigger_queue):
+                self._skip_trigger(trigger, "Dieselbe Aktion wartet bereits in der Warteschlange.")
+            else:
+                self._trigger_queue.append(trigger)
+                added.append(trigger)
+        return added
+
+    def _dequeue(self, trigger: schedule.Trigger) -> None:
+        self._trigger_queue = [t for t in self._trigger_queue if t is not trigger]
+        try:
+            self._refresh_triggers()
+        except NoMatches:  # beim Beenden, oder eine Session wird gerade auf- oder abgebaut
+            pass
+
+    @work(group="trigger-queue", exit_on_error=False)
+    async def _run_triggers(self, triggers: list[schedule.Trigger]) -> None:
+        """Vorgemerkte Trigger abarbeiten: nacheinander, nach ``QUEUE_WAIT`` Sekunden parallel."""
+        await schedule.run_queue(triggers, self._run_queued)
+
+    async def _run_queued(self, trigger: schedule.Trigger) -> None:
+        """Ein Trigger aus der Warteschlange, bis zum Ende seines Laufs."""
+        try:
+            if self._leaving:
+                return
+            # Während des Wartens ausgeschaltet oder gelöscht?
+            if not any(t.id == trigger.id and t.enabled for t in self.triggers.all()):
+                log.info("Trigger %s (%s) entfällt: inzwischen aus oder gelöscht", trigger.id, trigger.command)
+                return
+            worker = await self._fire(trigger, trigger.describe())
+        finally:
+            self._dequeue(trigger)
+        await self._wait_for(worker)
+
+    @staticmethod
+    async def _wait_for(worker: Worker | None) -> None:
+        if worker is not None:
+            try:
+                await worker.wait()
+            except WorkerError:  # z.B. mit Esc abgebrochen: weiter zum nächsten
+                pass
 
     async def _check_schedule(self, now: datetime | None = None) -> None:
         """Alle paar Sekunden: fällige Zeitpläne auslösen."""
@@ -1297,8 +1348,8 @@ class CremeApp(App[int]):
             if any(t.kind == schedule.CRON and t.enabled for t in triggers):
                 other = not self._schedule_lock.acquire()
             if not other:
-                for trigger in schedule.due(triggers, last, now):
-                    await self._fire(trigger, trigger.describe())
+                if queued := self._enqueue(schedule.due(triggers, last, now)):
+                    self._run_triggers(queued)
             # „Nächster Lauf“ und Änderungen aus anderen Fenstern nachführen
             state = (now.replace(second=0, microsecond=0), triggers, other)
             if state != self._schedule_shown:
@@ -1307,12 +1358,10 @@ class CremeApp(App[int]):
         except Exception:  # noqa: BLE001 – der Zeitplan darf die App nie beenden
             log.exception("Zeitplan konnte nicht geprüft werden")
 
-    @work(group="trigger-start", exit_on_error=False)
-    async def _fire_start_triggers(self) -> None:
+    def _fire_start_triggers(self) -> None:
         try:
-            for trigger in self.triggers.all():
-                if trigger.kind == schedule.START and trigger.enabled:
-                    await self._fire(trigger, trigger.describe())
+            if queued := self._enqueue(t for t in self.triggers.all() if t.kind == schedule.START and t.enabled):
+                self._run_triggers(queued)
         except Exception:  # noqa: BLE001
             log.exception("Start-Trigger fehlgeschlagen")
 
@@ -1326,6 +1375,7 @@ class CremeApp(App[int]):
             self.exit(return_code=return_code)
             return
         self._leaving = True
+        self._trigger_queue.clear()  # was noch wartet, startet nicht mehr
         triggers = [t for t in self.triggers.all() if t.kind == schedule.EXIT and t.enabled
                     and self._triggerable(t.command)]
         if triggers:
@@ -1338,28 +1388,28 @@ class CremeApp(App[int]):
         try:
             self.notify("Aktionen beim Beenden laufen noch. Ctrl+Q beendet sofort.", title="cremetui wird beendet",
                         timeout=30)
-            for trigger in triggers:  # nacheinander, damit man jeden Lauf sieht
-                # Läuft dieselbe Aktion noch (z.B. per Zeitplan), erst abwarten statt auslassen
-                for running in [s.worker for s in self.sessions() if s.busy and s.worker and s.trigger
-                                and s.trigger.command == trigger.command]:
-                    try:
-                        await running.wait()
-                    except WorkerError:
-                        pass
-                worker = await self._fire(trigger, trigger.describe())
-                if worker is None:
-                    continue
-                view = next((s for s in self.sessions() if s.trigger and s.trigger.id == trigger.id), None)
-                if view is not None:
-                    await self.switch_session(view.number)
-                try:
-                    await worker.wait()
-                except WorkerError:  # mit Esc abgebrochen: weiter zum nächsten
-                    pass
+            await schedule.run_queue(self._enqueue(triggers), self._run_at_exit)
         except Exception:  # noqa: BLE001 – beendet wird in jedem Fall
             log.exception("Beenden-Trigger fehlgeschlagen")
         finally:
             self.exit(return_code=return_code)
+
+    async def _run_at_exit(self, trigger: schedule.Trigger) -> None:
+        """Ein Beenden-Trigger, bis zum Ende seines Laufs. Seine Session wird gezeigt."""
+        try:
+            # Läuft dieselbe Aktion noch (z.B. per Zeitplan), erst abwarten statt auslassen
+            for running in [s.worker for s in self.sessions() if s.busy and s.worker and s.trigger
+                            and s.trigger.command == trigger.command and s.trigger.params == trigger.params]:
+                await self._wait_for(running)
+            worker = await self._fire(trigger, trigger.describe())
+        finally:
+            self._dequeue(trigger)
+        if worker is None:
+            return
+        view = next((s for s in self.sessions() if s.trigger and s.trigger.id == trigger.id), None)
+        if view is not None:
+            await self.switch_session(view.number)
+        await self._wait_for(worker)
 
     # ------------------------------------------------------------------ Tasten
 

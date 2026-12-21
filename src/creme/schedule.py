@@ -6,17 +6,20 @@ in ``app.py``. Grundsätze:
 * Zeitpläne laufen nur, solange cremetui offen ist. Verpasstes wird beim nächsten Start nicht nachgeholt.
   War der Rechner im Standby, wird höchstens **ein** Lauf je Trigger nachgeholt.
 * Sind mehrere cremetui-Fenster offen, führt nur eines die Zeitpläne aus (:class:`InstanceLock`).
+* Gleichzeitig fällige Trigger laufen nacheinander (:func:`run_queue`), damit sie z.B. dieselbe API nicht
+  alle auf einmal belasten. Ein langer Lauf hält die anderen aber nicht beliebig auf.
 * Trigger liegen in ``triggers.json``, nicht in ``settings.json``: Jede Änderung liest die Datei zuerst
   neu. So überschreiben sich mehrere Fenster nicht, und Änderungen gelten sofort in allen.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
 import uuid
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -31,6 +34,7 @@ FILE_NAME = "triggers.json"
 LOCK_NAME = "scheduler.lock"
 CRON, START, EXIT = "cron", "start", "exit"
 KINDS = (CRON, START, EXIT)
+QUEUE_WAIT = 30.0  # Sekunden: so lange wartet der Zweite in der Warteschlange höchstens
 
 # --------------------------------------------------------------------------- Cron
 
@@ -294,6 +298,35 @@ def due(triggers: Iterable[Trigger], last: datetime, now: datetime) -> list[Trig
         if when is not None and when <= now:
             result.append(trigger)
     return result
+
+
+async def run_queue(triggers: Iterable[Trigger], run: Callable[[Trigger], Awaitable[None]],
+                    max_wait: float | None = None) -> None:
+    """Gleichzeitig fällige Trigger nacheinander ausführen. Kehrt zurück, wenn alle fertig sind.
+
+    ``run`` umfasst den ganzen Lauf. Der nächste Trigger startet, sobald keiner aus dieser Warteschlange
+    mehr läuft, spätestens aber ``max_wait`` Sekunden nach dem Start des vorherigen (dann parallel dazu).
+    """
+    async def guarded(trigger: Trigger) -> None:
+        try:
+            await run(trigger)
+        except Exception:  # noqa: BLE001 – ein Fehler darf die anderen nicht aufhalten
+            log.exception("Trigger %s (%s) fehlgeschlagen", trigger.id, trigger.command)
+
+    running: set[asyncio.Task[None]] = set()
+    try:
+        for trigger in triggers:
+            if running:
+                _done, running = await asyncio.wait(running, timeout=QUEUE_WAIT if max_wait is None else max_wait)
+                if running:
+                    log.info("Trigger %s (%s) startet parallel: Der vorherige läuft noch", trigger.id,
+                             trigger.command)
+            running.add(asyncio.create_task(guarded(trigger)))
+        if running:
+            await asyncio.wait(running)
+    finally:  # nur beim Abbruch (cremetui endet) läuft hier noch etwas
+        for task in running:
+            task.cancel()
 
 
 # --------------------------------------------------------------------------- Nur ein Fenster
