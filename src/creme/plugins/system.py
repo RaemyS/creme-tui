@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 from creme import paths
@@ -22,32 +19,12 @@ plugin = Plugin(
 )
 
 
-@plugin.command("config", "Open configuration", "Opens config.toml in the editor.", aliases=["settings"])
-async def open_config(ctx: CommandContext) -> None:
-    file = paths.config_file()
-    if not file.exists():
-        raise CommandError(plugin.t("File is missing: {file}", file=file),
-                           hint=plugin.t("Restart cremetui, then it will be created."))
-    editor = os.environ.get("EDITOR")
-    try:
-        if editor:
-            subprocess.Popen([editor, str(file)])
-        elif sys.platform == "win32":
-            subprocess.Popen(["notepad.exe", str(file)])
-        else:
-            open_path(file)
-    except OSError as exc:
-        raise CommandError(plugin.t("The editor could not be started: {exc}", exc=exc)) from exc
-    ctx.success(plugin.t("Opened: {file}", file=file))
-    ctx.info(plugin.t("Changes take effect on the next start."))
-
-
 @plugin.command(
     "appearance",
     "Appearance settings",
-    "Opens the settings for language, random theme on start and achievements (the same as Ctrl+P → “Settings: "
-    "Appearance”). Changing the theme directly: Ctrl+T.",
-    aliases=["darstellung", "sprache", "language", "theme-settings"],
+    "Opens the settings for language, animations, start screen, random theme, achievements and the update check (the "
+    "same as Ctrl+P → “Settings: Appearance”). Changing the theme directly: Ctrl+T.",
+    aliases=["darstellung", "sprache", "language", "theme-settings", "settings", "config"],
 )
 async def appearance(ctx: CommandContext) -> None:
     ctx.open_settings("appearance")
@@ -143,7 +120,7 @@ async def plugin_repo_add(ctx: CommandContext) -> None:
 @plugin.command(
     "restart",
     "Restart cremetui",
-    "Quits cremetui and starts it again in the same terminal, e.g. after changes to plugins or config.toml. Open "
+    "Quits cremetui and starts it again in the same terminal, e.g. after changes to plugins. Open "
     "sessions and their output are closed (the history remains). If a command is still running in another session, "
     "cremetui asks first.",
     aliases=["restart", "neustart", "reload"],
@@ -202,8 +179,7 @@ def troubleshoot_prompt(problem: str, home: Path, repo: Path | None) -> str:
     places = [
         plugin.t("Log: {file} (every output line, errors with traceback)", file=logs / 'creme.log'),
         plugin.t("History: {file} (executed commands with status)", file=logs / 'history.jsonl'),
-        plugin.t("App settings: {file}", file=home / 'config.toml'),
-        plugin.t("Plugin settings: {file}", file=home / 'settings.json'),
+        plugin.t("Settings of cremetui and the plugins: {file}", file=home / 'settings.json'),
         plugin.t("Your own plugins: {folder} (collections in subfolders, often one Git repo each)",
                  folder=home / 'plugins'),
     ]

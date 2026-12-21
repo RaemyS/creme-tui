@@ -73,7 +73,7 @@ class SettingsProvider(Provider):
     def _entries(self):
         app: CremeApp = self.app  # type: ignore[assignment]
         yield (tr("Settings: ◐ Appearance (language, random theme)"),
-               tr("Language, random theme on every start, variants (light/dark), exclude themes"), "creme")
+               tr("Language, animations, start screen, random theme, achievements, update check"), "creme")
         yield (tr("Settings: λ Coding agents"),
                tr("Default agent, terminal, keep the shell open, extra arguments (applies to all plugins)"),
                "creme.agents")
@@ -83,6 +83,9 @@ class SettingsProvider(Provider):
         yield (tr("Settings: ♪ Notifications"),
                tr("Operating system notification after an action: per action, on success, warnings, errors"),
                "creme.notifications")
+        yield (tr("Settings: ⊞ Plugins (switch off)"), tr("Switch plugins off and on again, takes effect after a restart"),
+               "creme.plugins")
+        yield (tr("Settings: ⌗ Keyboard shortcuts"), tr("F keys for commands, by plugin"), "creme.hotkeys")
         for loaded in app.registry.plugins.values():
             p = loaded.plugin
             if p.settings:
@@ -114,6 +117,8 @@ class SettingsProvider(Provider):
             app.action_ai_settings()
         elif plugin_id == "creme.notifications":
             app.action_notification_settings()
+        elif plugin_id in ("creme.plugins", "creme.hotkeys"):
+            app.action_core_settings(plugin_id)
         else:
             app.action_settings(plugin_id)
 

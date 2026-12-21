@@ -36,11 +36,13 @@ def check() -> int:
     from creme.logs import setup_logging
     from creme.migration import find
     from creme.registry import discover
+    from creme.settings import SettingsStore
     from creme.testing import check_registry
 
     paths.ensure_dirs()
     setup_logging()
-    registry = discover(load_config())
+    store = SettingsStore()
+    registry = discover(load_config(store), store=store)
     for loaded in registry.plugins.values():
         p = loaded.plugin
         print(tr("  {id:<12} v{version:<7} {count} commands, {themes} themes  ({source})",

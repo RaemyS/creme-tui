@@ -54,13 +54,10 @@ def test_needs_setup():
 
 
 def test_effective_config_priority(creme_home, configure, sample_plugins):
-    (creme_home / "config.toml").write_text(
-        '[plugins.obsidian]\ndefault_commit_message = "aus toml"\nnetwork_timeout = 5\n', encoding="utf-8")
     configure("obsidian", default_commit_message="aus settings")
     reg = discover(load_config())
     cfg = reg.plugins["obsidian"].config
-    assert cfg["default_commit_message"] == "aus settings"   # settings.json > config.toml
-    assert cfg["network_timeout"] == 5                        # config.toml > Default
+    assert cfg["default_commit_message"] == "aus settings"   # settings.json > Default
     assert cfg["conflict_files"]                               # Default
 
 

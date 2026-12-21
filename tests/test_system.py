@@ -13,21 +13,6 @@ async def test_open_logs_and_plugins(monkeypatch):
     assert opened == [paths.log_dir(), paths.user_plugin_dir()]
 
 
-async def test_open_config_uses_editor(monkeypatch):
-    from creme.config import load_config
-    load_config()
-    started = []
-    monkeypatch.setenv("EDITOR", "myeditor")
-    monkeypatch.setattr("creme.plugins.system.subprocess.Popen", lambda args: started.append(args))
-    res = await run_command(plugin, "config")
-    assert res.ok and started == [["myeditor", str(paths.config_file())]]
-
-
-async def test_open_config_missing_file():
-    res = await run_command(plugin, "config")
-    assert res.status == "error" and "fehlt" in res.message
-
-
 async def test_check_updates_current():
     from creme.api import UpdateStatus
     res = await run_command(plugin, "updates", updates=UpdateStatus())

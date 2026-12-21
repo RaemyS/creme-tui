@@ -58,7 +58,7 @@ __all__ = [
     "pixel_art",
 ]
 
-SETTINGS_AREAS = ("appearance", "agents", "ai", "notifications")  # für CommandContext.open_settings
+SETTINGS_AREAS = ("appearance", "agents", "ai", "notifications", "plugins", "hotkeys")  # für CommandContext.open_settings
 ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 Level = Literal["out", "err", "cmd", "info", "step", "success", "warn", "error"]
 ParamKind = Literal["str", "int", "float", "bool", "choice", "multi"]
@@ -888,7 +888,8 @@ class CommandContext:
     def open_settings(self, area: str | None = None) -> None:
         """Öffnet nach diesem Befehl einen Einstellungs-Dialog (additiv ergänzt, optional).
 
-        ``area``: ``"appearance"``, ``"agents"``, ``"ai"``, ``"notifications"`` (Einstellungen des Kerns) oder
+        ``area``: ``"appearance"``, ``"agents"``, ``"ai"``, ``"notifications"``, ``"plugins"`` (abschalten),
+        ``"hotkeys"`` (Tastenkürzel; diese Einstellungen gehören dem Kern) oder
         ``None`` für die Einstellungen des eigenen Plugins. Wie bei :meth:`request_restart` läuft der Befehl zu
         Ende, der Dialog erscheint erst danach und nur bei Erfolg, nie bei einem Lauf durch einen Trigger.
         Wirft ``CommandError`` bei unbekanntem ``area`` oder ohne laufende App. Unter

@@ -181,7 +181,8 @@ async def test_appearance_dialog_saves(make_app, creme_home):
         await pilot.press("ctrl+s"); await pilot.pause(0.3)
     saved = json.loads((creme_home / "settings.json").read_text(encoding="utf-8"))["creme"]
     assert saved == {"random_theme": True, "random_variants": "dark", "random_exclude": ["faultier"],
-                     "achievements": True, "language": "de"}
+                     "achievements": True, "language": "de", "animations": True, "splash": True,
+                     "update_check": True}
 
 
 async def test_appearance_defaults_button(make_app, creme_home):

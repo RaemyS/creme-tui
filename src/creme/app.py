@@ -21,11 +21,13 @@ from creme import __version__, agents, ai, clipboard, i18n, migration, notificat
 from creme.achievements import Achievement, AchievementBus, AchievementEngine
 from creme.achievements import default_catalog
 from creme.api import AiAnswer, Command, CommandError, Notifier, UpdateStatus
+from creme import config as app_config
 from creme.config import Config, load_config
 from creme.i18n import tr, trn
 from creme.logs import get_logger, load_history, setup_logging
 from creme.registry import Registry, discover
 from creme.runner import OutputLine, RunRecord, execute
+from creme.settings import SettingsStore
 from creme.terminal_title import TerminalTitle
 from creme.themes import APPEARANCE_ID, appearance_settings, appearance_values, pick_random
 from creme.ui.dialogs import (ConfirmDialog, HelpScreen, ParamDialog, SettingsDialog, SuggestionDialog,
@@ -48,7 +50,8 @@ STATE_FILE = "state.json"
 MIGRATION_DECLINED = "migration_declined"  # Schlüssel in state.json: Version, für die „Nein“ gewählt wurde
 # ctx.open_settings(): Bereich → Einstellungs-Dialog des Kerns
 SETTINGS_IDS = {"appearance": APPEARANCE_ID, "agents": agents.AGENTS_ID, "ai": ai.AI_ID,
-                "notifications": notifications.NOTIFY_ID}
+                "notifications": notifications.NOTIFY_ID, "plugins": app_config.PLUGINS_ID,
+                "hotkeys": app_config.HOTKEYS_ID}
 BY_HAND = tr("Started by hand")  # Trigger über „Jetzt“ gestartet
 SCHEDULE_INTERVAL = 5.0  # Sekunden: so genau starten Zeitpläne
 
@@ -95,8 +98,9 @@ class CremeApp(App[int]):
         super().__init__()
         paths.ensure_dirs()
         setup_logging()
-        self.config = config or load_config()
-        self.registry = registry or discover(self.config)
+        store = registry.store if registry is not None else SettingsStore()
+        self.config = config or load_config(store)
+        self.registry = registry or discover(self.config, store=store)
         try:
             if agents.migrate(self.registry.store):
                 log.info("Agent-Einstellungen vom Coding-Plugin übernommen")
@@ -366,7 +370,7 @@ class CremeApp(App[int]):
                 return spec.name
             self._theme_note = (tr("Random theme: no matching variant – all excluded? Ctrl+P → “Settings: "
                                    "Appearance”."), "warning")
-        for candidate in (self.state.get("theme"), self.config.theme, "faultier"):
+        for candidate in (self.state.get("theme"), "faultier"):
             if candidate and candidate in self.registry.themes:
                 return candidate
         return next(iter(self.registry.themes), "textual-dark")
@@ -887,7 +891,7 @@ class CremeApp(App[int]):
         return True
 
     async def _edit_appearance(self) -> bool:
-        language = self.appearance_values()["language"]
+        before = self.appearance_values()
         values = await self.push_screen_wait(SettingsDialog(self.appearance, self.appearance_values()))
         if values is None:
             return False
@@ -902,17 +906,77 @@ class CremeApp(App[int]):
         self._apply_achievements_visibility()
         self._ach("appearance.save", random=bool(values.get("random_theme")),
                   achievements=bool(values.get("achievements", True)))
-        if values.get("language", language) != language:
-            await self._offer_language_restart()
+        self.config.data["update"] = {"check": bool(values.get("update_check", True))}
+        if any(values.get(key, before[key]) != before[key] for key in ("language", "animations")):
+            # Texte entstehen teils beim Import, Animationen beim Aufbau: beides gilt erst nach einem Neustart
+            await self._offer_restart(tr("The change takes effect after a restart. Restart now?"))
         return True
 
-    async def _offer_language_restart(self) -> None:
-        """Texte entstehen teils beim Import: Eine neue Sprache gilt erst nach einem Neustart."""
-        text = tr("The new language takes effect after a restart. Restart now?")
+    async def _edit_plugins(self) -> bool:
+        """Plugins abschalten. Gilt beim nächsten Start (abgeschaltete werden gar nicht geladen)."""
+        def choices() -> list[tuple[str, str]]:
+            loaded = sorted(self.registry.plugins.values(), key=lambda l: (l.plugin.name.casefold(), l.plugin.id))
+            found = [(l.plugin.id, f"{l.plugin.icon} {l.plugin.name} ({l.plugin.id})") for l in loaded]
+            return found + [(pid, pid) for pid in sorted(self.registry.skipped)]
+
+        before = sorted(self.config.disabled_plugins)
+        values = await self.push_screen_wait(SettingsDialog(app_config.plugins_settings(choices),
+                                                            {"disabled": before}))
+        if values is None:
+            return False
+        disabled = sorted(values.get("disabled") or [])
+        try:
+            self.registry.store.set(app_config.PLUGINS_ID, {"disabled": disabled})
+        except OSError as exc:
+            log.exception("Abgeschaltete Plugins nicht gespeichert")
+            self.notify(tr("Saving failed: {exc}", exc=exc), severity="error")
+            return False
+        self.config.data["plugins"] = {"disabled": disabled}
+        self.notify(tr("Plugins saved."), timeout=3)
+        if disabled != before:
+            await self._offer_restart(tr("Switched-off plugins take effect after a restart. Restart now?"))
+        return True
+
+    def _hotkey_commands(self) -> list[Command]:
+        """Befehle in der Reihenfolge der Befehlsliste (ohne Update und Migration)."""
+        plugins = sorted(self.registry.plugins.values(), key=lambda l: (l.plugin.name.casefold(), l.plugin.id))
+        return [c for loaded in plugins for c in loaded.plugin.commands]
+
+    async def _edit_hotkeys(self) -> bool:
+        commands = self._hotkey_commands()
+        saved = self.registry.store.get(app_config.HOTKEYS_ID) or {}
+        values = await self.push_screen_wait(SettingsDialog(app_config.hotkey_settings(commands),
+                                                            app_config.hotkey_values(saved)))
+        if values is None:
+            return False
+        keep = {k: v for k, v in saved.items() if k not in self.registry.commands}  # Plugin gerade abgeschaltet
+        hotkeys = {**keep, **app_config.hotkeys_from(values, commands)}
+        try:
+            self.registry.store.set(app_config.HOTKEYS_ID, hotkeys)
+        except OSError as exc:
+            log.exception("Tastenkürzel nicht gespeichert")
+            self.notify(tr("Saving failed: {exc}", exc=exc), severity="error")
+            return False
+        self.config.data["hotkeys"] = hotkeys
+        errors = list(self.registry.errors)
+        self.registry.resolve_hotkeys(hotkeys)
+        clashes = [e.message for e in self.registry.errors[len(errors):]]
+        self.registry.errors[:] = errors  # Kollisionen sind kein Ladefehler, nur ein Hinweis
+        for session in self.sessions():
+            self._populate(session)
+            self._update_detail(session)
+        if clashes:
+            self.notify("\n".join(clashes), title=tr("Keyboard shortcuts"), severity="warning", timeout=8)
+        else:
+            self.notify(tr("Keyboard shortcuts saved."), timeout=3)
+        return True
+
+    async def _offer_restart(self, text: str) -> None:
+        """Neustart anbieten, wenn eine Einstellung erst beim nächsten Start wirkt."""
         if any(s.busy for s in self.sessions()):
             text += " " + tr("Running commands will be cancelled.")
         if await self.push_screen_wait(ConfirmDialog(tr("Restart?"), text, tr("Yes (Y)"), tr("No (N)"))):
-            log.info("Neustart nach Sprachwechsel")
+            log.info("Neustart nach geänderter Einstellung")
             self._leave(updater.RESTART_CODE)
 
     async def _edit_agents(self) -> bool:
@@ -1010,6 +1074,13 @@ class CremeApp(App[int]):
             return
         self._settings_flow(APPEARANCE_ID)
 
+    def action_core_settings(self, settings_id: str) -> None:
+        """Einstellungs-Dialog des Kerns, z.B. ``creme.plugins`` (Palette)."""
+        if self._busy:
+            self.notify(tr("Please wait until the running command has finished."), severity="warning")
+            return
+        self._settings_flow(settings_id)
+
     def action_agent_settings(self) -> None:
         if self._busy:
             self.notify(tr("Please wait until the running command has finished."), severity="warning")
@@ -1076,6 +1147,10 @@ class CremeApp(App[int]):
                 await self._edit_ai()
             elif plugin_id == notifications.NOTIFY_ID:
                 await self._edit_notifications(only)
+            elif plugin_id == app_config.PLUGINS_ID:
+                await self._edit_plugins()
+            elif plugin_id == app_config.HOTKEYS_ID:
+                await self._edit_hotkeys()
             else:
                 await self._edit_settings(plugin_id)
         except Exception:  # noqa: BLE001
@@ -1572,6 +1647,7 @@ class CremeApp(App[int]):
                       f"  {', '.join(parts) or tr('empty')} · {tr('Source')}: `{loaded.source}`")
         if self.registry.skipped:
             md += ["", tr("**Disabled:** ") + ", ".join(f"`{s}`" for s in self.registry.skipped)]
+        md += ["", tr("Switch plugins off or on: Ctrl+P → “Settings: Plugins”.")]
         if self.registry.errors:
             md += ["", tr("## ⚠ Problems"), ""]
             md += [f"- `{e.source}`: {e.message}" for e in self.registry.errors]

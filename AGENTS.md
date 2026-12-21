@@ -43,7 +43,8 @@ src/creme/
   guides/         user_plugins.md (Leitfaden im Plugin-Ordner), migrations/<version>.md (Migrationsanleitungen)
   runner.py       Ausführung, Fehler-Abfang, Logging jeder Ausgabezeile, Verlauf
   settings.py     settings.json (Plugin-Einstellungen, atomar geschrieben)
-  config.py       config.toml (App-Einstellungen: Theme, Animationen, deaktivierte Plugins, Hotkeys)
+  config.py       App-Einstellungen aus settings.json (Animationen, Update-Prüfung, abgeschaltete Plugins,
+                  Tastenkürzel) samt Dialogen; übernimmt einmalig eine alte config.toml (gibt es seit 2.2 nicht mehr)
   app.py          Hauptanwendung (Layout, Ablauf: Erstkonfiguration → Parameter → Bestätigung → Lauf)
   app.tcss        Layout-CSS, ausschliesslich mit Theme-Variablen ($primary, $surface …)
   ui/             Widgets, Dialoge, Command-Palette-Provider, Tab „Achievements“ (trophies.py)
@@ -55,7 +56,7 @@ tests/            pytest-Suite inkl. UI-Pilot-Tests und SVG-Snapshots
 ```
 
 Benutzerdaten liegen unter `%APPDATA%\creme` (überschreibbar mit `CREME_HOME`):
-`config.toml`, `settings.json`, `triggers.json`, `state.json`, `achievements.json`, `plugins\`, `logs\creme.log`,
+`settings.json`, `triggers.json`, `state.json`, `achievements.json`, `plugins\`, `logs\creme.log`,
 `logs\history.jsonl`.
 
 ## 3. Rahmenbedingungen für Plugins (MUSS)

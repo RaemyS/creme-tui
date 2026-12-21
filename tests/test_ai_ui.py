@@ -110,7 +110,7 @@ async def test_ai_settings_dialog_has_tabs_and_shows_errors(make_app, creme_home
 async def test_settings_without_groups_have_no_tabs(make_app):
     app = make_app()
     async with app.run_test(size=(110, 44)) as pilot:
-        app.action_appearance()
+        app.action_core_settings("creme.plugins")  # ein Feld, keine Gruppen
         await wait_until(pilot, lambda: isinstance(app.screen, SettingsDialog), what="Dialog")
         assert not app.screen.query("#settings-tabs")
         assert app.screen.collect() is not None

@@ -102,18 +102,29 @@ def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
         icon="◐",
         settings=[
             Setting("language", "Language / Sprache", tr("Takes effect after a restart."), kind="choice",
-                    default=i18n.language(), choices=i18n.languages),
+                    default=i18n.language(), choices=i18n.languages, group=tr("Display")),
+            Setting("animations", tr("Animations"),
+                    tr("Mascot, logo and small effects. Off = calm interface. Takes effect after a restart."),
+                    kind="bool", default=True, group=tr("Display")),
+            Setting("splash", tr("Start screen"),
+                    tr("Animated start log with all plugins (about 6 s, any key skips it)."), kind="bool",
+                    default=True, group=tr("Display")),
             Setting("random_theme", tr("Random theme on every start"),
-                    tr("Picks one of the available themes at random on start."), kind="bool", default=False),
+                    tr("Picks one of the available themes at random on start."), kind="bool", default=False,
+                    group=tr("Random theme")),
             Setting("random_variants", tr("Variants for the random pick"),
                     tr("Which variants are eligible."), kind="choice", default="both",
-                    choices=VARIANT_CHOICES),
+                    choices=VARIANT_CHOICES, group=tr("Random theme")),
             Setting("random_exclude", tr("Exclude from the random pick"),
                     tr("Marked themes are never picked at random (you can still select them by hand)."),
-                    kind="multi", default=[], choices=family_choices),
+                    kind="multi", default=[], choices=family_choices, group=tr("Random theme")),
             Setting("achievements", tr("Show achievements"),
                     tr("Messages, mascot quips and the “Achievements” tab. When off, counting continues silently "
-                       "and nothing is lost."), kind="bool", default=True),
+                       "and nothing is lost."), kind="bool", default=True, group=tr("Display")),
+            Setting("update_check", tr("Check for updates on start"),
+                    tr("Asks origin/main and the plugin repos in the background (only when installed from git). If there "
+                       "is something, “Update cremetui” appears at the top of the list."),
+                    kind="bool", default=True, group=tr("Updates")),
         ],
     )
 
@@ -121,7 +132,7 @@ def appearance_settings(registry_getter: Callable[[], Registry]) -> Plugin:
 def appearance_values(store_entry: dict[str, Any] | None) -> dict[str, Any]:
     values: dict[str, Any] = {"language": i18n.language(), "random_theme": False,
                               "random_variants": "both", "random_exclude": [],
-                              "achievements": True}
+                              "achievements": True, "animations": True, "splash": True, "update_check": True}
     values.update(store_entry or {})
     if values["language"] not in dict(i18n.languages()):  # z.B. entferntes Sprachpaket
         values["language"] = i18n.language()

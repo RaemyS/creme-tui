@@ -48,8 +48,7 @@ class LoadError:
 class LoadedPlugin:
     plugin: Plugin
     source: str
-    config: dict[str, Any]  # wirksame Werte: Defaults < config.toml < settings.json
-    toml: dict[str, Any] = field(default_factory=dict)
+    config: dict[str, Any]  # wirksame Werte: Defaults < settings.json
     path: Path | None = None  # Datei bzw. Ordner eines eigenen Plugins
     external: bool = False    # nicht mit cremetui ausgeliefert (eigenes Plugin oder Paket)
 
@@ -64,9 +63,8 @@ class Registry:
     skipped: list[str] = field(default_factory=list)  # deaktivierte Plugin-IDs
     store: SettingsStore = field(default_factory=SettingsStore)
 
-    def _effective(self, plugin: Plugin, toml: dict[str, Any]) -> dict[str, Any]:
+    def _effective(self, plugin: Plugin) -> dict[str, Any]:
         merged = plugin.defaults
-        merged.update(toml)
         merged.update(self.store.get(plugin.id) or {})
         return merged
 
@@ -81,7 +79,7 @@ class Registry:
         loaded = self.plugins[plugin_id]
         keys = {st.key for st in loaded.plugin.settings}
         self.store.set(plugin_id, {k: v for k, v in values.items() if k in keys})
-        loaded.config = self._effective(loaded.plugin, loaded.toml)
+        loaded.config = self._effective(loaded.plugin)
 
     def config_for(self, command: Command) -> dict[str, Any]:
         assert command.plugin is not None
@@ -92,7 +90,7 @@ class Registry:
             external: bool = False) -> None:
         if plugin.id in config.disabled_plugins:
             self.skipped.append(plugin.id)
-            log.info("Plugin %s deaktiviert (config)", plugin.id)
+            log.info("Plugin %s deaktiviert (Einstellungen)", plugin.id)
             return
         if plugin.id in self.plugins:
             raise ValueError(
@@ -116,8 +114,7 @@ class Registry:
             log.error("Plugin %s (%s): %s", plugin.id, source, message)
             self.errors.append(LoadError(f"{source} (Theme)", message))
 
-        toml = config.plugin_config(plugin.id, {})
-        self.plugins[plugin.id] = LoadedPlugin(plugin, source, self._effective(plugin, toml), toml, path, external)
+        self.plugins[plugin.id] = LoadedPlugin(plugin, source, self._effective(plugin), path, external)
         for cmd in plugin.commands:
             self.commands[cmd.full_id] = cmd
         for spec in valid_themes:
@@ -141,7 +138,7 @@ class Registry:
             self.hotkeys[key] = full_id
         for full_id in overrides:
             if full_id not in self.commands:
-                self.errors.append(LoadError("config [hotkeys]", tr("Unknown command {full_id}", full_id=full_id)))
+                self.errors.append(LoadError(tr("Keyboard shortcuts"), tr("Unknown command {full_id}", full_id=full_id)))
 
     def key_for(self, full_id: str) -> str | None:
         return next((k for k, v in self.hotkeys.items() if v == full_id), None)

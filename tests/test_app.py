@@ -1,5 +1,7 @@
 """TUI-Tests: Bedienabläufe über die echte Oberfläche (headless) per Pilot."""
 
+import json
+
 from textual.command import CommandList
 
 from conftest import wait_idle
@@ -390,3 +392,44 @@ async def test_system_action_opens_appearance_settings(make_app):
         await pilot.pause(0.3)
         assert isinstance(app.screen, SettingsDialog) and app.screen.plugin.id == "creme"
         assert "Darstellung einstellen" in [r.title for r in app.history]
+
+
+async def test_switching_off_plugins_offers_a_restart(make_app, creme_home):
+    from creme import updater
+    app = make_app()
+    async with app.run_test(size=(120, 44)) as pilot:
+        app.action_core_settings("creme.plugins"); await pilot.pause(0.4)
+        assert isinstance(app.screen, SettingsDialog)
+        app.screen.query_one("#s-disabled").select("werkstatt")
+        await pilot.press("ctrl+s"); await pilot.pause(0.3)
+        assert isinstance(app.screen, ConfirmDialog)
+        await pilot.press("j"); await pilot.pause(0.3)
+    assert app.return_code == updater.RESTART_CODE
+    saved = json.loads((creme_home / "settings.json").read_text(encoding="utf-8"))
+    assert saved["creme.plugins"] == {"disabled": ["werkstatt"]}
+
+
+async def test_hotkeys_can_be_changed_and_take_effect_at_once(make_app, creme_home):
+    app = make_app()
+    async with app.run_test(size=(120, 44)) as pilot:
+        app.action_core_settings("creme.hotkeys"); await pilot.pause(0.5)
+        dlg = app.screen
+        assert isinstance(dlg, SettingsDialog)
+        dlg.query_one("#s-system__restart").value = "F9"
+        dlg.query_one("#s-obsidian__pull").value = "-"
+        await pilot.press("ctrl+s"); await pilot.pause(0.3)
+        assert len(app.screen_stack) == 1
+        assert app.registry.hotkeys["f9"] == "system.restart" and "f5" not in app.registry.hotkeys
+        app.action_core_settings("creme.hotkeys"); await pilot.pause(0.5)
+        app.screen.query_one("#s-demo__double").value = "F9"  # schon belegt → Hinweis
+        await pilot.press("ctrl+s"); await pilot.pause(0.3)
+        assert any(n.title == "Tastenkürzel" and "schon belegt" in n.message for n in app._notifications)
+        assert not any("schon belegt" in e.message for e in app.registry.errors)
+    saved = json.loads((creme_home / "settings.json").read_text(encoding="utf-8"))["creme.hotkeys"]
+    assert saved["system.restart"] == "f9" and saved["obsidian.pull"] == ""
+
+
+def test_hotkey_field_validation():
+    from creme.config import _check_key
+    assert _check_key("F12") is None and _check_key("-") is None and _check_key("") is None
+    assert _check_key("f1") and _check_key("ctrl+x") and _check_key("f13")

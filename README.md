@@ -25,7 +25,7 @@ Nötig ist Python 3.11 oder neuer, empfohlen 3.14. Eine bestehende Installation 
 Läuft cremetui aus dem git-Klon (wie oben), prüft es beim Start im Hintergrund, ob `origin/main`
 neuer ist. Dann steht **„cremetui aktualisieren“** hervorgehoben zuoberst in der Befehlsliste. Der Befehl
 führt `git pull --ff-only` aus (bei lokalen Änderungen bricht er ab) und bietet danach einen Neustart an.
-Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das in `config.toml` mit `[update] check = false`.
+Geprüft wird nur auf dem Branch `main`. Abschalten lässt sich das unter Ctrl+P → „Einstellungen: Darstellung“ → „Updates“.
 
 Ebenso geprüft werden die **Git-Repos im Plugin-Ordner** (jede Sammlung mit `.git`, gegen ihren
 Upstream-Branch). Haben sie neue Commits, heisst der Eintrag „Plugins aktualisieren“ bzw.
@@ -93,6 +93,12 @@ Ctrl+P → „Einstellungen: Darstellung“; gezählt wird dann still weiter. Ct
 „Achievements zurücksetzen“ löscht alle erhaltenen Achievements samt Zählern (mit Rückfrage).
 
 ### Einstellungen & Erstkonfiguration
+
+Alle Einstellungen werden in cremetui selbst gemacht, eine Konfigurationsdatei zum Bearbeiten gibt es nicht mehr
+(eine alte `config.toml` übernimmt cremetui einmalig und löscht sie). Unter Ctrl+P → „Einstellungen: …“:
+**Darstellung** (Sprache, Animationen, Startbildschirm, Zufalls-Theme, Achievements, Update-Prüfung; auch über
+System → „Darstellung einstellen“), **Plugins** (abschalten, gilt nach einem Neustart), **Tastenkürzel** (F2–F12 je
+Befehl, nach Plugin in Tabs), dazu Coding-Agents, KI-Funktionen und Benachrichtigungen.
 
 Plugins deklarieren ihre Einstellungen selbst, z.B. den Repository-Pfad oder die Dateiliste für
 „Konflikte lösen“. Fehlen Pflichtangaben, öffnet cremetui beim **ersten Aufruf** automatisch die
@@ -200,8 +206,7 @@ Alles liegt unter `%APPDATA%\creme`. Mit der Umgebungsvariable `CREME_HOME` läs
 
 | Pfad | Inhalt |
 |---|---|
-| `config.toml` | App-Konfiguration (Theme, Animationen, deaktivierte Plugins, Hotkeys) |
-| `settings.json` | Plugin-Einstellungen (verwaltet über Ctrl+E) |
+| `settings.json` | alle Einstellungen von cremetui und den Plugins (verwaltet über die Dialoge, Ctrl+E und Ctrl+P → „Einstellungen: …“) |
 | `triggers.json` | Trigger (verwaltet im Tab „Trigger“) |
 | `plugins\` | eigene Plugins (`*.py` oder Paket-Ordner) samt Leitfaden `AGENTS.md`; Unterordner ohne `__init__.py` sind **Sammlungen** (z.B. je ein Git-Repo), deren Plugins ebenfalls geladen werden |
 | `logs\creme.log` | App-Log inkl. **jeder Ausgabezeile** jedes Befehls (rotierend) |
@@ -282,10 +287,10 @@ plugin.add_theme_family(
 - Pflicht sind mindestens 3 Sprüche für erreichte Achievements: `quips={"achievement": [...]}`
   (`{title}` wird durch den Titel ersetzt).
 - Der Kontrast Schrift/Hintergrund muss mindestens 4,5:1 betragen. `creme check` prüft das.
-- Mit `animations = false` in der config.toml bleibt die Oberfläche ruhig.
+- Mit „Animationen“ aus (Ctrl+P → „Einstellungen: Darstellung“) bleibt die Oberfläche ruhig.
 - Beim Start erscheint ein animierter Startbildschirm (Startprotokoll mit allen Plugins, Logo,
-  Ladebalken; ca. 6 s). Jede Taste oder ein Klick überspringt ihn, `splash = false` schaltet ihn ab.
-  Ohne Angabe folgt er `animations`.
+  Ladebalken; ca. 6 s). Jede Taste oder ein Klick überspringt ihn. Abschalten: „Startbildschirm“ in
+  den Darstellungs-Einstellungen.
 
 ### Zufalls-Theme
 

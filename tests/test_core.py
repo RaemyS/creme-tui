@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sys
 
 import pytest
@@ -26,12 +27,33 @@ def test_plugin_validation():
         p.command("sync", "S", "d")(lambda ctx: None)
 
 
-def test_config_created_and_broken(creme_home):
+def test_no_config_file_is_created(creme_home):
     cfg = load_config()
-    assert cfg.error is None and cfg.theme == "faultier"
+    assert cfg.error is None and cfg.animations and cfg.update_check and not cfg.disabled_plugins
+    assert not (creme_home / "config.toml").exists()
+
+
+def test_old_config_toml_is_taken_over_and_deleted(creme_home, configure):
+    configure("creme", animations=True)  # schon Gespeichertes hat Vorrang
+    (creme_home / "config.toml").write_text(
+        'theme = "kiesel"\nanimations = false\nsplash = false\n[update]\ncheck = false\n'
+        '[plugins]\ndisabled = ["system", "werkstatt"]\n[plugins.obsidian]\nnetwork_timeout = 5\n'
+        '[hotkeys]\n"system.restart" = "F9"\n', encoding="utf-8")
+    cfg = load_config()
+    assert cfg.error is None and not (creme_home / "config.toml").exists()
+    assert cfg.animations and not cfg.splash and not cfg.update_check
+    assert cfg.disabled_plugins == {"system", "werkstatt"} and cfg.hotkeys == {"system.restart": "f9"}
+    saved = json.loads((creme_home / "settings.json").read_text(encoding="utf-8"))
+    assert saved["obsidian"] == {"network_timeout": 5}
+    assert load_config().disabled_plugins == {"system", "werkstatt"}  # bleibt ohne Datei erhalten
+
+
+def test_broken_old_config_toml_is_kept_as_backup(creme_home):
     (creme_home / "config.toml").write_text("theme = [kaputt", encoding="utf-8")
     cfg = load_config()
-    assert cfg.error and cfg.theme == "faultier"
+    assert cfg.error and "config.toml.bak" in cfg.error
+    assert (creme_home / "config.toml.bak").exists() and not (creme_home / "config.toml").exists()
+    assert load_config().error is None
 
 
 def test_discover_builtin_and_broken_user_plugin(creme_home, sample_plugins):
@@ -53,9 +75,8 @@ def test_discover_builtin_and_broken_user_plugin(creme_home, sample_plugins):
     assert reg.hotkeys["f5"] == "obsidian.pull"
 
 
-def test_disabled_plugin(creme_home):
-    load_config()
-    (creme_home / "config.toml").write_text('[plugins]\ndisabled = ["system"]\n', encoding="utf-8")
+def test_disabled_plugin(creme_home, configure):
+    configure("creme.plugins", disabled=["system"])
     reg = discover(load_config())
     assert "system" in reg.skipped and not any(k.startswith("system.") for k in reg.commands)
 
