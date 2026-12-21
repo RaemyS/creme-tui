@@ -14,7 +14,7 @@ from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.screen import Screen
-from textual.widgets import ContentSwitcher, DataTable, Footer, Markdown, OptionList, Static, TabbedContent
+from textual.widgets import Button, ContentSwitcher, DataTable, Footer, Markdown, OptionList, Static, TabbedContent
 from textual.worker import Worker, WorkerError
 
 from creme import __version__, agents, ai, clipboard, notifications, paths, schedule, updater
@@ -195,7 +195,7 @@ class CremeApp(App[int]):
         out = session.query_one(OutputView)
         if session.number == 1:
             out.add_line(OutputLine("step", f"Willkommen bei creme {__version__}"))
-            out.add_line(OutputLine("info", "↑/↓ Befehl wählen · Enter ausführen · Ctrl+P suchen · F1 Hilfe"))
+            out.add_line(OutputLine("info", "↑/↓ oder Klick: wählen · Enter oder ►: ausführen · Ctrl+P suchen · F1 Hilfe"))
         else:
             out.add_line(OutputLine("step", "Neue Session"))
             out.add_line(OutputLine("info", "Läuft unabhängig von den anderen Sessions. Oben per Klick "
@@ -564,6 +564,11 @@ class CremeApp(App[int]):
         if data and not data.startswith("plugin:"):
             self.request_run(data)
 
+    @on(Button.Pressed, "#run-button")
+    def _on_run_button(self) -> None:
+        self._q(CommandMenu).focus()
+        self.action_run_selected()
+
     def _selected_id(self) -> str | None:
         return self._q(CommandMenu).selected_id
 
@@ -599,6 +604,7 @@ class CremeApp(App[int]):
         self._refresh_notify_rules(session)
         detail = session.query_one("#detail", Static)
         sel = session.query_one(CommandMenu).selected_id
+        session.runnable = bool(sel) and not sel.startswith("plugin:")
         if not sel:
             detail.update("[$text-muted]Kein Befehl ausgewählt.[/]")
             return
@@ -1444,8 +1450,8 @@ class CremeApp(App[int]):
         md = [
             "## Bedienung", "",
             "| Taste | Aktion |", "|---|---|",
-            "| ↑ ↓ / Maus | Befehl auswählen |",
-            "| Enter | Ausgewählten Befehl ausführen |",
+            "| ↑ ↓ / Klick | Befehl auswählen (startet ihn noch nicht) |",
+            "| Enter / ► Ausführen | Ausgewählten Befehl ausführen |",
             "| Ctrl+P | Befehle suchen (Titel, Alias wie *nup*, ID) |",
             "| Ctrl+E | Einstellungen des gewählten Plugins |",
             "| Ctrl+P → „Darstellung“ | Zufalls-Theme beim Start, Varianten, Ausschlüsse |",

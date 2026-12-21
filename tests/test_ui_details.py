@@ -5,6 +5,7 @@ import sys
 from textual.command import CommandInput
 from textual.widgets import Markdown
 
+from conftest import wait_until
 from creme.ui.widgets import MascotView, TopBar
 
 
@@ -83,6 +84,7 @@ def test_no_accidental_overrides_of_textual_internals():
     classes = [CremeApp, widgets.TopBar, widgets.MascotView, widgets.CommandMenu, widgets.OutputView,
                dialogs.ParamDialog, dialogs.ConfirmDialog, dialogs.HelpScreen, dialogs.SettingsDialog,
                sessions.SessionView, sessions.SessionBar, sessions.SessionTab, sessions.SessionClose,
+               sessions.RunButton,
                splash.BootScreen, notify.NotifyDialog, notify.NotifyTable,
                triggers.TriggerPanel, triggers.TriggerDialog]
     clashes = []
@@ -275,3 +277,65 @@ async def test_agent_settings_taken_over_from_coding(make_app, creme_home):
         assert isinstance(app.screen, SettingsDialog)
         await pilot.press("escape"); await pilot.pause(0.2)
         assert not isinstance(app.screen, SettingsDialog)
+
+
+async def _click_command(app, pilot, full_id):
+    """Klick auf die Zeile eines Befehls (jeder Eintrag der Liste ist eine Zeile hoch)."""
+    menu = app._q("#commands")
+    y = menu.get_option_index(full_id) - menu.scroll_offset.y
+    assert 0 <= y < menu.size.height, "Eintrag nicht sichtbar"
+    await pilot.click(menu, offset=(6, y))
+    await pilot.pause()
+
+
+async def test_click_only_selects_and_enter_runs(make_app, monkeypatch):
+    app = make_app()
+    async with app.run_test(size=(110, 60)) as pilot:
+        await pilot.pause()
+        started = []
+        monkeypatch.setattr(app, "request_run", started.append)
+        app._q("#commands").select_command("obsidian.push")
+        await _click_command(app, pilot, "demo.double")
+        assert app._selected_id() == "demo.double"
+        await _click_command(app, pilot, "demo.double")   # auch der zweite Klick löst nichts aus
+        await _click_command(app, pilot, "plugin:demo")   # Kopfzeile: Auswahl bleibt
+        assert app._selected_id() == "demo.double" and started == []
+        assert app.focused is app._q("#commands")
+        await pilot.press("enter"); await pilot.pause()
+        assert started == ["demo.double"]
+
+
+async def test_run_button_runs_selection_from_every_tab(make_app, monkeypatch):
+    from textual.widgets import TabbedContent
+    app = make_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause()
+        started = []
+        monkeypatch.setattr(app, "request_run", started.append)
+        app._q("#commands").select_command("demo.double")
+        for tab in ("tab-output", "tab-history", "tab-plugins"):
+            app._q(TabbedContent).active = tab
+            await pilot.pause()
+            button = app._q("#run-button")  # während des Druckeffekts ignoriert Textual weitere Klicks
+            await wait_until(pilot, lambda: not button.has_class("-active"), what="Druckeffekt vorbei")
+            await pilot.click("#run-button"); await pilot.pause()
+            assert app.focused is app._q("#commands")     # Tastatur geht danach nahtlos weiter
+        assert started == ["demo.double"] * 3
+
+
+async def test_run_button_is_disabled_while_busy_or_without_selection(make_app):
+    app = make_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause()
+        button = app._q("#run-button")
+        assert not button.disabled and "Ausführen" in str(button.label)
+        app.session.busy = True
+        await pilot.pause()
+        assert button.disabled and "läuft" in str(button.label)
+        app.session.busy = False
+        await pilot.pause()
+        assert not button.disabled and "Ausführen" in str(button.label)
+        app._q("#commands").highlighted = None
+        app._update_detail()
+        await pilot.pause()
+        assert button.disabled

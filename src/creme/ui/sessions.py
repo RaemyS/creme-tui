@@ -15,7 +15,8 @@ from textual import events
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.message import Message
-from textual.widgets import DataTable, Markdown, Static, TabbedContent, TabPane
+from textual.reactive import reactive
+from textual.widgets import Button, DataTable, Markdown, Static, TabbedContent, TabPane
 
 from creme.api import Mascot
 from creme.ui.notify import NotifyPanel
@@ -29,15 +30,29 @@ OUTCOME_MARK = {"ok": "✔", "error": "✖", "cancelled": "■"}
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 
+class RunButton(Button):
+    """► neben der Beschreibung: führt den gewählten Befehl aus, wie Enter in der Befehlsliste.
+
+    Nicht fokussierbar: Der Fokus bleibt in der Befehlsliste, Pfeiltasten und Enter gehen weiter.
+    """
+
+    can_focus = False
+
+    def __init__(self) -> None:
+        super().__init__("► Ausführen", id="run-button", variant="success")
+
+
 class SessionView(Horizontal):
     """Ein Arbeitsbereich mit eigenem Zustand (läuft gerade ein Befehl? welcher?)."""
+
+    busy = reactive(False, init=False)      # läuft gerade ein Befehl?
+    runnable = reactive(False, init=False)  # ist ein ausführbarer Eintrag gewählt?
 
     def __init__(self, number: int, mascot: Mascot | None, animations: bool = True) -> None:
         super().__init__(id=f"session-{number}", classes="session")
         self.number = number
         self.mascot = mascot
         self.animations = animations
-        self.busy = False
         self.worker = None
         self.closing = False
         self.trigger_id: str | None = None  # Session gehört zu diesem Trigger (jeder Lauf hier)
@@ -52,7 +67,9 @@ class SessionView(Horizontal):
             yield CommandMenu()
             yield MascotView(self.mascot, animations=self.animations)
         with Vertical(id="main"):
-            yield Static(id="detail")
+            with Horizontal(id="detail-card"):
+                yield Static(id="detail")
+                yield RunButton()
             with TabbedContent(id="tabs"):
                 with TabPane("Ausgabe", id="tab-output"):
                     yield OutputView()
@@ -66,6 +83,17 @@ class SessionView(Horizontal):
                     yield Markdown(id="plugins-info")
                 with TabPane("Achievements", id="tab-trophies"):
                     yield TrophyCase()
+
+    def watch_busy(self) -> None:
+        self._sync_run_button()
+
+    def watch_runnable(self) -> None:
+        self._sync_run_button()
+
+    def _sync_run_button(self) -> None:
+        for button in self.query(RunButton):  # leer, solange die Session auf- oder abgebaut wird
+            button.disabled = self.busy or not self.runnable
+            button.label = "… läuft" if self.busy else "► Ausführen"
 
     def label(self, position: int, tick: int = 0) -> str:
         """Tab-Beschriftung, z.B. ``2 ⠹ Notes holen`` oder ``1 ✔ Status``."""

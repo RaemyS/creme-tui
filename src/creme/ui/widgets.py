@@ -327,6 +327,16 @@ class CommandMenu(OptionList):
         self.notifying: frozenset[str] = frozenset()  # Befehle mit eingeschalteter Meldung (♪ davor)
         self._command_rows: dict[str, tuple[str, str]] = {}  # full_id → (Titel, Taste)
 
+    def on_click(self, event: events.Click) -> None:
+        """Ein Klick wählt nur aus, wie die Pfeiltasten. Ausgeführt wird mit Enter oder dem ►-Knopf.
+
+        Die Basisklasse würde den Eintrag beim Klick gleich auslösen, deshalb ``prevent_default``.
+        """
+        event.prevent_default()
+        index = event.style.meta.get("option")
+        if index is not None and not self.get_option_at_index(index).disabled:
+            self.highlighted = index
+
     def _command_row(self, full_id: str) -> Table:
         title, key = self._command_rows[full_id]
         row = Table.grid(expand=True, padding=0)

@@ -82,15 +82,16 @@ Screen {
 /* ---------------------------------------------------------------- Hauptbereich */
 #main { width: 1fr; }
 
-#detail {
+#detail-card {
     height: auto;
     min-height: 5;
     max-height: 9;
     margin: 1 2 0 2;
-    padding: 0 2;
     background: $surface;
     border-left: thick $accent;
 }
+#detail { width: 1fr; height: auto; padding: 0 2; }
+#run-button { width: 17; margin: 1 2 1 0; }
 
 #tabs { height: 1fr; margin: 0 1; }
 #tabs ContentTabs { background: $background; }
