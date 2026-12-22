@@ -124,6 +124,7 @@ def make_app(monkeypatch, creme_home, sample_plugins):
     # Feste Versionsnummer: Sonst wären nach jeder neuen Version alle Snapshots mit der Nummer rot.
     monkeypatch.setattr(creme.app, "__version__", "1.0.0")
     monkeypatch.setattr(splash, "__version__", "1.0.0")
+    monkeypatch.setattr(widgets, "__version__", "1.0.0")
     # Ctrl+C in Tests nie in die echte Zwischenablage: Der Text steht danach in app.clipboard
     async def no_native(_text):
         return False

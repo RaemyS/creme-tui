@@ -417,3 +417,10 @@ async def test_plugin_header_detail_counts_singular(make_app):
         app.query_one("#commands").select_command("plugin:demo"); await pilot.pause()
         text = str(app.query_one("#detail").render())
         assert "1 Befehl" in text and "1 Befehle" not in text
+
+
+async def test_top_bar_shows_the_version_next_to_the_name(make_app):
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert "cremetui v1.0.0" in str(app.query_one("#logo").render())

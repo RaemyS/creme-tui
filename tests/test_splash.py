@@ -131,4 +131,4 @@ async def test_top_bar_shows_name_in_two_colours(make_app):
     async with app.run_test() as pilot:
         await pilot.pause()
         text = app.query_one("#logo").render()
-        assert str(text).strip().endswith("cremetui") and app.title == "cremetui"
+        assert str(text).strip().endswith("cremetui v1.0.0") and app.title == "cremetui"

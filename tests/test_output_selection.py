@@ -195,3 +195,33 @@ async def test_right_click_copies_and_clears_selection(make_app):
         await app.workers.wait_for_complete([w for w in app.workers if w.group == "clipboard"])
         assert app.clipboard == "hello"
         assert app.screen.get_selected_text() is None
+
+
+@pytest.mark.parametrize("hidden_by", ["session", "tab"])
+async def test_output_written_while_hidden_uses_the_full_width(make_app, hidden_by):
+    app = make_app()
+    text = " ".join(f"word{i}" for i in range(40))
+    async with app.run_test(size=(120, 40)) as pilot:
+        out = await _ready(app, pilot, ("out", text))
+        expected = [strip.text for strip in out.lines]
+        first, tabs = app.session, app._q("#tabs")
+        out.clear_all()
+        if hidden_by == "session":
+            await pilot.press("ctrl+n")
+        else:
+            tabs.active = "tab-history"
+        await pilot.pause()
+        assert not out.region.width
+        out.add_line(OutputLine("out", text))
+        out.add_line(OutputLine("out", "end"))
+        out.rerender()  # z.B. Theme-Wechsel, während die Ausgabe verborgen ist
+        await pilot.pause()
+        if hidden_by == "session":
+            await app.switch_session(first.number)
+        else:
+            tabs.active = "tab-output"
+        await pilot.pause()
+        await pilot.pause()
+        out.add_line(OutputLine("out", "after"))
+        assert [strip.text.rstrip() for strip in out.lines] == [*(row.rstrip() for row in expected), "  end", "  after"]
+        assert len(out._joins) == len(out.lines)

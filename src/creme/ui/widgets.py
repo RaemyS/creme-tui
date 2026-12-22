@@ -27,6 +27,7 @@ from rich.table import Table
 from textual.widgets import OptionList, RichLog, Static
 from textual.widgets.option_list import Option
 
+from creme import __version__
 from creme.api import Command, Mascot
 from creme.i18n import tr
 from creme.runner import OutputLine, RunRecord
@@ -70,7 +71,7 @@ def _parse_markup(markup: str) -> Content:
 
 
 class TopBar(Horizontal):
-    """Logo (mit gelegentlichem Schimmer), Statuszeile, KI-Anzeige (nur wenn KI an), Uhr."""
+    """Logo (mit gelegentlichem Schimmer) samt Version, Statuszeile, KI-Anzeige (nur wenn KI an), Uhr."""
 
     class AiClicked(Message):
         """Klick auf die KI-Anzeige – die App öffnet die KI-Einstellungen."""
@@ -157,6 +158,7 @@ class TopBar(Horizontal):
         for i, ch in enumerate(first + second):
             base = accent if i < len(first) else primary
             text.append(ch, glow if i == self._shimmer - 1 else base)
+        text.append(f" v{__version__}", theme_style(self, "foreground", dim=True))
         self.query_one("#logo", Static).update(text)
 
     def _render_status(self) -> None:
@@ -548,13 +550,25 @@ class OutputView(RichLog):
         # Solange etwas markiert ist, nicht unter der Maus wegscrollen
         if scroll_end is None and self.is_attached and self.text_selection is not None:
             scroll_end = False
+        # Verborgen (andere Session, anderer Tab) ist die Breite 0, der Text würde auf min_width umbrochen:
+        # zurückstellen wie vor dem ersten Layout, on_show holt es nach
+        if self._size_known and not self.scrollable_content_region.width:
+            self._size_known = False
         before = len(self.lines)
         super().write(content, width, expand, shrink, scroll_end, animate)
-        # Vor dem ersten Layout stellt RichLog zurück und ruft write später nochmals auf (dann keine neuen Zeilen)
+        # Ohne bekannte Breite stellt RichLog zurück und ruft write später nochmals auf (dann keine neuen Zeilen)
         if len(self.lines) > before:
             plain = content.plain if isinstance(content, Text) else str(content)
             self._joins += self._line_joins(plain, [strip.text for strip in self.lines[before:]])
         return self
+
+    def on_show(self) -> None:
+        """Wieder sichtbar: Zurückgestelltes schreiben. Bei gleicher Grösse kommt kein ``Resize`` von Textual."""
+        if self._size_known or not self.scrollable_content_region.width:
+            return
+        self._size_known = True
+        while self._deferred_renders:
+            self.write(*self._deferred_renders.popleft())
 
     @staticmethod
     def _line_joins(plain: str, rows: list[str]) -> list[str]:
