@@ -63,6 +63,7 @@ JSON file in `src/creme/locales`.
 | <kbd>Ctrl+N</kbd> | New session: keep working while a command runs (tabs appear, <kbd>Ctrl+←/→</kbd> switches) |
 | <kbd>Esc</kbd> | Cancel the running command / close a dialog |
 | <kbd>F1</kbd> | Help with all commands and aliases |
+| Drag with the mouse, then <kbd>Ctrl+C</kbd> | Select and copy output |
 | <kbd>Ctrl+L</kbd> | Clear the output |
 | <kbd>Ctrl+Q</kbd> | Quit |
 

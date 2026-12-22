@@ -861,16 +861,33 @@ class CremeApp(App[int]):
                     pass
 
     async def _copy_for_plugin(self, text: str) -> bool:
-        """Zwischenablage für ``ctx.copy_to_clipboard``: Systemprogramm, sonst OSC 52."""
+        """Zwischenablage für ``ctx.copy_to_clipboard``."""
+        ok = await self._write_clipboard(text)
+        self._ach("clipboard.copy", ok=ok, size=len(text))
+        return ok
+
+    async def _write_clipboard(self, text: str) -> bool:
+        """Systemprogramm, sonst OSC 52."""
         if await clipboard.copy_native(text):
-            self._ach("clipboard.copy", ok=True, size=len(text))
             return True
         if not clipboard.osc52_supported():
-            self._ach("clipboard.copy", ok=False, size=len(text))
             return False
-        self.copy_to_clipboard(text)
-        self._ach("clipboard.copy", ok=True, size=len(text))
+        super().copy_to_clipboard(text)
         return True
+
+    def copy_to_clipboard(self, text: str) -> None:
+        """Ctrl+C (markierter Text, Eingabefelder): gleicher Weg wie bei Plugins, mit Rückmeldung."""
+        if not text:
+            return
+        self._clipboard = text  # Ctrl+V in den Eingabefeldern von Textual liest von hier
+
+        async def copy() -> None:
+            if await self._write_clipboard(text):
+                self.notify(tr("Copied to the clipboard."), timeout=2)
+            else:
+                self.notify(tr("Copying did not work: no clipboard available."), severity="warning")
+
+        self.run_worker(copy(), group="clipboard")
 
     async def _edit_settings(self, plugin_id: str, first_run: bool = False) -> bool:
         """Zeigt den Einstellungs-Dialog (muss in einem Worker laufen). True = gespeichert."""
@@ -1678,6 +1695,7 @@ class CremeApp(App[int]):
             tr("| Ctrl+P → “AI functions” | Optional AI (read-only): backends, models, fallback |"),
             tr("| Ctrl+T | Change theme |"),
             tr("| Esc | Cancel the running command / close a dialog |"),
+            tr("| Drag with the mouse, then Ctrl+C | Select and copy output |"),
             tr("| Ctrl+L | Clear output |"),
             tr("| Ctrl+N | New session (work in parallel while a command is running) |"),
             tr("| Ctrl+← / Ctrl+→ | Previous / next session |"),

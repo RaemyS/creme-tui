@@ -10,12 +10,16 @@ from datetime import datetime
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
+from rich.cells import cell_len
+from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
 from textual import events
 from textual.color import Color
 from textual.content import Content
 from textual.message import Message
+from textual.selection import Selection
+from textual.strip import Strip
 from textual.containers import Horizontal
 from textual.timer import Timer
 from rich.table import Table
@@ -478,12 +482,21 @@ class CommandMenu(OptionList):
 
 
 class OutputView(RichLog):
-    """Ausgabe aller Läufe; merkt sich die Zeilen, um beim Theme-Wechsel neu zu färben."""
+    """Ausgabe aller Läufe; merkt sich die Zeilen, um beim Theme-Wechsel neu zu färben.
+
+    Text lässt sich mit der Maus markieren (``RichLog`` kann das von sich aus nicht) und mit Ctrl+C kopieren.
+    Kopiert wird der ursprüngliche Text: ohne Symbole und Einrückung am Zeilenanfang und ohne die Umbrüche, die nur
+    wegen der Fensterbreite entstanden sind.
+    """
 
     MAX_ENTRIES = 5000
     ICONS = {"info": "› ", "step": "▸ ", "success": "✔ ", "warn": "▲ ", "error": "✖ ", "cmd": "$ "}
+    # Markiert Symbol und Einrückung in den gerenderten Zeilen: gehören nicht zum Text
+    PREFIX = Style(meta={"creme_prefix": True})
 
     def __init__(self) -> None:
+        # Pro Bildschirmzeile: was im Original bis zur nächsten steht ("\n", oder beim Umbruch "" bzw. Leerzeichen)
+        self._joins: list[str] = []
         super().__init__(id="output", wrap=True, markup=False, highlight=False, min_width=20)
         self._entries: deque[tuple[str, object]] = deque(maxlen=self.MAX_ENTRIES)
 
@@ -517,16 +530,110 @@ class OutputView(RichLog):
             body = Text(line.text, self._style(line.level))
         prefix = self.ICONS.get(line.level)
         if prefix:
-            body = Text.assemble((prefix, self._style(line.level)), body)
+            body = Text.assemble((prefix, self._style(line.level) + self.PREFIX), body)
         elif line.level in ("out", "err"):
-            body = Text.assemble("  ", body)
+            body = Text.assemble(("  ", self.PREFIX), body)
         self.write(body)
 
     def _add(self, kind: str, payload: object) -> None:
         self._entries.append((kind, payload))
         self._render_entry(kind, payload)
 
+    def write(self, content: Any, width: int | None = None, expand: bool = False, shrink: bool = True,
+              scroll_end: bool | None = None, animate: bool = False) -> OutputView:
+        # Solange etwas markiert ist, nicht unter der Maus wegscrollen
+        if scroll_end is None and self.is_attached and self.text_selection is not None:
+            scroll_end = False
+        before = len(self.lines)
+        super().write(content, width, expand, shrink, scroll_end, animate)
+        # Vor dem ersten Layout stellt RichLog zurück und ruft write später nochmals auf (dann keine neuen Zeilen)
+        if len(self.lines) > before:
+            plain = content.plain if isinstance(content, Text) else str(content)
+            self._joins += self._line_joins(plain, [strip.text for strip in self.lines[before:]])
+        return self
+
+    @staticmethod
+    def _line_joins(plain: str, rows: list[str]) -> list[str]:
+        """Text, der beim Umbrechen von ``plain`` in ``rows`` jeweils nach einer Zeile weggefallen ist."""
+        joins = []
+        pos = 0
+        for i, row in enumerate(rows):
+            if not plain.startswith(row, pos):  # unerwartet umgeformt (z.B. Tabs): normale Zeilenumbrüche
+                return joins + ["\n"] * (len(rows) - i)
+            pos += len(row)
+            end = pos
+            while end < len(plain) and plain[end] == " ":
+                end += 1
+            if end < len(plain) and plain[end] == "\n":
+                joins.append("\n")
+                pos = end + 1
+            else:
+                following = rows[i + 1] if i + 1 < len(rows) else ""
+                # Leerzeichen, mit denen die nächste Zeile beginnt, sind nicht weggefallen
+                end -= min(end - pos, len(following) - len(following.lstrip(" ")))
+                joins.append(plain[pos:end])
+                pos = end
+        joins[-1] = "\n"
+        return joins
+
+    def clear(self) -> OutputView:
+        self._drop_selection()
+        self._joins.clear()
+        super().clear()
+        return self
+
+    def _drop_selection(self) -> None:
+        if self.is_attached and self.text_selection is not None:
+            self.screen.clear_selection()
+
+    def _selected_span(self, selection: Selection, y: int) -> tuple[int, int] | None:
+        """Markierte Zeichen (von, bis) der Zeile ``y``, ohne Symbol und Einrückung."""
+        span = selection.get_span(y)
+        if span is None:
+            return None
+        strip = self.lines[y]
+        prefix = 0
+        for segment in strip:
+            if segment.style is None or "creme_prefix" not in segment.style.meta:
+                break
+            prefix += len(segment.text)
+        length = len(strip.text)
+        start = max(span[0], prefix)
+        end = length if span[1] < 0 else min(span[1], length)
+        return (start, end) if start < end else (start, start)
+
+    def render_line(self, y: int) -> Strip:
+        strip = super().render_line(y)
+        scroll_x, scroll_y = self.scroll_offset
+        row = scroll_y + y
+        if row >= len(self.lines):
+            return strip
+        selection = self.text_selection
+        span = self._selected_span(selection, row) if selection is not None else None
+        if span is not None and span[0] < span[1]:
+            text = self.lines[row].text
+            width = strip.cell_length
+            start, end = (min(max(cell_len(text[:pos]) - scroll_x, 0), width) for pos in span)
+            if start < end:
+                style = self.screen.get_component_rich_style("screen--selection")
+                marked = Strip(Segment.apply_style(strip.crop(start, end), post_style=style), end - start)
+                strip = Strip.join([strip.crop(0, start), marked, strip.crop(end, width)])
+        # Damit weiss Textual, welches Zeichen unter der Maus liegt
+        return strip.apply_offsets(scroll_x, row)
+
+    def get_selection(self, selection: Selection) -> tuple[str, str] | None:
+        parts: list[str] = []
+        join = ""
+        for y in range(len(self.lines)):
+            span = self._selected_span(selection, y)
+            if span is None:
+                continue
+            parts += [join, self.lines[y].text[span[0]:span[1]]]
+            join = self._joins[y]
+        return ("".join(parts), "\n") if parts else None
+
     def add_rule(self, title: str, when: datetime) -> None:
+        self._drop_selection()  # neuer Lauf: der Ausgabe wieder folgen
         self._add("rule", (title, when.strftime("%H:%M:%S")))
 
     def add_line(self, line: OutputLine) -> None:
