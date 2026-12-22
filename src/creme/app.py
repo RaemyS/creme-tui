@@ -96,6 +96,7 @@ class CremeApp(App[int]):
 
     def __init__(self, config: Config | None = None, registry: Registry | None = None) -> None:
         super().__init__()
+        self._right_click_copied = False  # zugehöriges Loslassen ebenfalls schlucken
         paths.ensure_dirs()
         setup_logging()
         store = registry.store if registry is not None else SettingsStore()
@@ -875,8 +876,27 @@ class CremeApp(App[int]):
         super().copy_to_clipboard(text)
         return True
 
+    async def on_event(self, event: events.Event) -> None:
+        """Rechtsklick kopiert den markierten Text und hebt die Markierung auf, wie in vielen Terminals.
+
+        Muss hier passieren: Textual hebt die Markierung bei jedem Klick auf, bevor ein Widget davon erfährt.
+        Ohne Markierung bleibt der Rechtsklick ein normaler Klick.
+        """
+        if isinstance(event, (events.MouseDown, events.MouseUp)) and event.button == 3 and not event.is_forwarded:
+            if isinstance(event, events.MouseDown):
+                text = self.screen.get_selected_text()
+                self._right_click_copied = bool(text)
+                if text:
+                    self.copy_to_clipboard(text)
+                    self.screen.clear_selection()
+                    return
+            elif self._right_click_copied:
+                self._right_click_copied = False
+                return
+        await super().on_event(event)
+
     def copy_to_clipboard(self, text: str) -> None:
-        """Ctrl+C (markierter Text, Eingabefelder): gleicher Weg wie bei Plugins, mit Rückmeldung."""
+        """Ctrl+C und Rechtsklick (markierter Text), Eingabefelder: gleicher Weg wie bei Plugins, mit Rückmeldung."""
         if not text:
             return
         self._clipboard = text  # Ctrl+V in den Eingabefeldern von Textual liest von hier
@@ -1695,7 +1715,8 @@ class CremeApp(App[int]):
             tr("| Ctrl+P → “AI functions” | Optional AI (read-only): backends, models, fallback |"),
             tr("| Ctrl+T | Change theme |"),
             tr("| Esc | Cancel the running command / close a dialog |"),
-            tr("| Drag with the mouse, then Ctrl+C | Select and copy output |"),
+            tr("| Drag with the mouse, then Ctrl+C or right-click | Select and copy output (double-click: word, "
+               "third click: everything) |"),
             tr("| Ctrl+L | Clear output |"),
             tr("| Ctrl+N | New session (work in parallel while a command is running) |"),
             tr("| Ctrl+← / Ctrl+→ | Previous / next session |"),

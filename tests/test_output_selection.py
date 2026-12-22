@@ -7,6 +7,8 @@ import pytest
 import creme.app
 from creme.runner import OutputLine
 from creme.ui.widgets import OutputView
+from textual import events
+from textual.color import Color
 from textual.selection import SELECT_ALL
 
 
@@ -45,7 +47,7 @@ async def test_drag_and_copy_within_a_line(make_app):
         assert await _copy(app, pilot) == "brave"
         assert any("Zwischenablage" in n.message for n in app._notifications)
         # Die Markierung ist sichtbar, und zwar genau auf diesen Zeichen
-        marked = app.screen.get_component_rich_style("screen--selection").bgcolor
+        marked = out._selection_style().bgcolor
         strip = out.render_line(0)
         assert "".join(s.text for s in strip if s.style and s.style.bgcolor == marked) == "brave"
 
@@ -122,3 +124,74 @@ async def test_copy_without_clipboard_warns(make_app, monkeypatch):
         await _drag(pilot, out, (2, 0), (5, 0))
         await _copy(app, pilot)
         assert [n.severity for n in app._notifications] == ["warning"]
+
+
+async def test_selected_text_stays_readable_in_every_theme(make_app):
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        out = await _ready(app, pilot, ("out", "plain"), ("err", "dim"), ("error", "bad"))
+        out.add_line(OutputLine("out", "\x1b[7;31mreversed\x1b[0m", ansi=True))
+        for name in list(app.available_themes):
+            app.theme = name
+            await pilot.pause()
+            app.screen.selections = {out: SELECT_ALL}
+            await pilot.pause()
+            for y, text in enumerate(("plain", "dim", "bad", "reversed")):
+                style = next(s.style for s in out.render_line(y) if s.text == text)
+                assert style.color != style.bgcolor, name
+                if name.startswith("ansi"):
+                    continue
+                assert not style.dim and not style.reverse
+                fg, bg = Color.from_rich_color(style.color), Color.from_rich_color(style.bgcolor)
+                assert bg != Color.from_rich_color(out.rich_style.bgcolor), name
+                assert {fg.hex, bg.hex} == {Color.parse(app.theme_variables[v]).hex
+                                            for v in ("foreground", "background")}
+
+
+async def _mouse(app, pilot, out, x, y, button=1, clicks=1):
+    """Klicks über App.on_event (der Pilot umgeht ihn), damit auch die Klick-Kette stimmt."""
+    x, y = out.content_region.offset + (x, y)
+    for _ in range(clicks):
+        for kind in (events.MouseDown, events.MouseUp):
+            app.post_message(kind(None, x, y, 0, 0, button, False, False, False, x, y))
+        await pilot.pause()
+
+
+async def test_double_click_selects_word_third_click_everything(make_app):
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.CLICK_CHAIN_TIME_THRESHOLD = 30
+        out = await _ready(app, pilot, ("out", "see (C:\\tmp\\a.txt), ok"), ("out", "second"))
+        await _mouse(app, pilot, out, 10, 0)
+        assert app.screen.get_selected_text() is None
+        await _mouse(app, pilot, out, 10, 0)
+        assert app.screen.get_selected_text() == "C:\\tmp\\a.txt"
+        await _mouse(app, pilot, out, 10, 0)
+        assert app.screen.get_selected_text() == "see (C:\\tmp\\a.txt), ok\nsecond"
+        # Einzelner Klick hebt auf; Doppelklick auf Leerraum, Einrückung oder ins Leere markiert nichts
+        for x, y in ((5, 0), (0, 1), (40, 1), (10, 5)):
+            await _mouse(app, pilot, out, x, y, clicks=2)
+            assert not app.screen.get_selected_text()
+
+
+async def test_double_click_selects_wrapped_word(make_app):
+    app = make_app()
+    url = "https://example.com/" + "x" * 300
+    async with app.run_test(size=(120, 40)) as pilot:
+        app.CLICK_CHAIN_TIME_THRESHOLD = 30
+        out = await _ready(app, pilot, ("out", "before"), ("info", f"{url} tail"), ("out", "after"))
+        await _mouse(app, pilot, out, 5, 3, clicks=2)
+        assert app.screen.get_selected_text() == url
+
+
+async def test_right_click_copies_and_clears_selection(make_app):
+    app = make_app()
+    async with app.run_test(size=(120, 40)) as pilot:
+        out = await _ready(app, pilot, ("out", "hello world"))
+        await _mouse(app, pilot, out, 3, 0, button=3)  # nichts markiert: nichts kopieren
+        assert app.clipboard == ""
+        await _drag(pilot, out, (2, 0), (6, 0))
+        await _mouse(app, pilot, out, 20, 3, button=3)
+        await app.workers.wait_for_complete([w for w in app.workers if w.group == "clipboard"])
+        assert app.clipboard == "hello"
+        assert app.screen.get_selected_text() is None

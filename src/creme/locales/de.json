@@ -1344,7 +1344,7 @@
  "| Ctrl+Q | Quit |": "| Ctrl+Q | Beenden |",
  "| Ctrl+T | Change theme |": "| Ctrl+T | Theme wechseln |",
  "| Ctrl+← / Ctrl+→ | Previous / next session |": "| Ctrl+← / Ctrl+→ | Zur vorherigen / nächsten Session |",
- "| Drag with the mouse, then Ctrl+C | Select and copy output |": "| Mit der Maus ziehen, dann Ctrl+C | Ausgabe markieren und kopieren |",
+ "| Drag with the mouse, then Ctrl+C or right-click | Select and copy output (double-click: word, third click: everything) |": "| Mit der Maus ziehen, dann Ctrl+C oder Rechtsklick | Ausgabe markieren und kopieren (Doppelklick: Wort, dritter Klick: alles) |",
  "| Enter / double-click / ► Run | Run the selected command |": "| Enter / Doppelklick / ► Ausführen | Ausgewählten Befehl ausführen |",
  "| Esc | Cancel the running command / close a dialog |": "| Esc | Laufenden Befehl abbrechen / Dialog schliessen |",
  "| F (in the Achievements tab) | Filter: earned → all → not earned yet |": "| F (im Tab Achievements) | Filter: erhaltene → alle → noch nicht erhaltene |",

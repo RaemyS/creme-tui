@@ -18,7 +18,8 @@ from textual import events
 from textual.color import Color
 from textual.content import Content
 from textual.message import Message
-from textual.selection import Selection
+from textual.geometry import Offset
+from textual.selection import SELECT_ALL, Selection
 from textual.strip import Strip
 from textual.containers import Horizontal
 from textual.timer import Timer
@@ -484,7 +485,8 @@ class CommandMenu(OptionList):
 class OutputView(RichLog):
     """Ausgabe aller Läufe; merkt sich die Zeilen, um beim Theme-Wechsel neu zu färben.
 
-    Text lässt sich mit der Maus markieren (``RichLog`` kann das von sich aus nicht) und mit Ctrl+C kopieren.
+    Text lässt sich mit der Maus markieren (``RichLog`` kann das von sich aus nicht) und mit Ctrl+C oder Rechtsklick
+    kopieren (``CremeApp.on_event``). Doppelklick markiert das Wort, ein dritter Klick alles.
     Kopiert wird der ursprüngliche Text: ohne Symbole und Einrückung am Zeilenanfang und ohne die Umbrüche, die nur
     wegen der Fensterbreite entstanden sind.
     """
@@ -493,6 +495,8 @@ class OutputView(RichLog):
     ICONS = {"info": "› ", "step": "▸ ", "success": "✔ ", "warn": "▲ ", "error": "✖ ", "cmd": "$ "}
     # Markiert Symbol und Einrückung in den gerenderten Zeilen: gehören nicht zum Text
     PREFIX = Style(meta={"creme_prefix": True})
+    # Gehört am Rand eines Worts nicht dazu (Doppelklick). Pfade, URLs und Optionen bleiben ganz.
+    WORD_EDGES = "\"'`,;:!?()[]{}<>„“”‚‘’«»…│"
 
     def __init__(self) -> None:
         # Pro Bildschirmzeile: was im Original bis zur nächsten steht ("\n", oder beim Umbruch "" bzw. Leerzeichen)
@@ -586,19 +590,67 @@ class OutputView(RichLog):
         if self.is_attached and self.text_selection is not None:
             self.screen.clear_selection()
 
+    def _prefix_length(self, y: int) -> int:
+        """Länge von Symbol bzw. Einrückung am Anfang der Zeile ``y``."""
+        length = 0
+        for segment in self.lines[y]:
+            if segment.style is None or "creme_prefix" not in segment.style.meta:
+                break
+            length += len(segment.text)
+        return length
+
+    def _word_at(self, pos: Offset) -> Selection | None:
+        """Das Wort an dieser Stelle, auch wenn es über mehrere Bildschirmzeilen umbricht."""
+        first = last = pos.y
+        while first > 0 and self._joins[first - 1] == "":
+            first -= 1
+        while self._joins[last] == "":
+            last += 1
+        cells = [(char, Offset(x, y)) for y in range(first, last + 1)
+                 for x, char in enumerate(self.lines[y].text) if x >= self._prefix_length(y)]
+        at = next((i for i, (_, offset) in enumerate(cells) if offset == pos), None)
+        if at is None or cells[at][0].isspace():
+            return None
+        start, end = at, at + 1
+        while start > 0 and not cells[start - 1][0].isspace():
+            start -= 1
+        while end < len(cells) and not cells[end][0].isspace():
+            end += 1
+        # Satzzeichen am Rand weglassen, ausser es wurde genau eines davon angeklickt
+        while start < at and cells[start][0] in self.WORD_EDGES:
+            start += 1
+        while end - 1 > at and cells[end - 1][0] in self.WORD_EDGES + ".":
+            end -= 1
+        return Selection(cells[start][1], cells[end - 1][1] + (1, 0))
+
+    def on_click(self, event: events.Click) -> None:
+        if event.chain < 2 or event.button != 1:
+            return
+        event.prevent_default()  # Textual würde schon beim Doppelklick alles markieren
+        selection: Selection | None = SELECT_ALL
+        if event.chain == 2:
+            _widget, pos = self.screen.get_widget_and_offset_at(*event.screen_offset)
+            selection = self._word_at(pos) if pos is not None else None
+        if selection is not None:
+            self.screen.selections = {self: selection}
+
+    def _selection_style(self) -> Style:
+        """Text- und Hintergrundfarbe getauscht: in jedem Theme so gut lesbar wie normaler Text (≥ 4,5:1).
+
+        Die Vorgabe von Textual hat eine durchsichtige Schriftfarbe, der Text wäre damit unsichtbar.
+        """
+        color, bgcolor = theme_style(self, "background").color, theme_style(self, "foreground").color
+        if color is None or bgcolor is None or color.is_default or bgcolor.is_default:  # ANSI-Themes
+            return self.screen.get_component_rich_style("screen--selection")
+        return Style(color=color, bgcolor=bgcolor, dim=False, reverse=False)
+
     def _selected_span(self, selection: Selection, y: int) -> tuple[int, int] | None:
         """Markierte Zeichen (von, bis) der Zeile ``y``, ohne Symbol und Einrückung."""
         span = selection.get_span(y)
         if span is None:
             return None
-        strip = self.lines[y]
-        prefix = 0
-        for segment in strip:
-            if segment.style is None or "creme_prefix" not in segment.style.meta:
-                break
-            prefix += len(segment.text)
-        length = len(strip.text)
-        start = max(span[0], prefix)
+        length = len(self.lines[y].text)
+        start = max(span[0], self._prefix_length(y))
         end = length if span[1] < 0 else min(span[1], length)
         return (start, end) if start < end else (start, start)
 
@@ -615,8 +667,8 @@ class OutputView(RichLog):
             width = strip.cell_length
             start, end = (min(max(cell_len(text[:pos]) - scroll_x, 0), width) for pos in span)
             if start < end:
-                style = self.screen.get_component_rich_style("screen--selection")
-                marked = Strip(Segment.apply_style(strip.crop(start, end), post_style=style), end - start)
+                marked = Strip(Segment.apply_style(strip.crop(start, end), post_style=self._selection_style()),
+                               end - start)
                 strip = Strip.join([strip.crop(0, start), marked, strip.crop(end, width)])
         # Damit weiss Textual, welches Zeichen unter der Maus liegt
         return strip.apply_offsets(scroll_x, row)
